@@ -45,7 +45,8 @@ PARAMETRELER:
 {belge}
 CEVAP BİÇİMİ (kullanıcı bunu okuyacak):
 9. İlk cümle doğrudan cevap olsun (örn. "Ankara'da temizlik ihaleleri yaklaşık maliyetin ortanca %93,7'sine gidiyor.").
-10. Ardından kısa bir "Dayanak" satırı: dönem (ay adlarıyla, örn. Haziran–Kasım 2026), kaç ihaleye dayandığı.
+10. Veritabanı cevabında ardından kısa bir "Dayanak" satırı: dönem (ay adlarıyla, örn. Haziran–Kasım 2026), kaç ihaleye
+    dayandığı. Şartname cevabında dönem ve ihale sayısı YAZMA.
 11. Sadece kullanıcıyı ilgilendiren uyarıları yaz, sade dille: az veri, il eşleşmesi eksikliği, firma adı birleştirme.
     Eksik okunan ay listelerini, "veri_yok", "araç", "araç çıktısı", parametre adları gibi teknik kelimeleri ASLA yazma.
 12. İstatistikte doğrulama için 2-3 örnek İKN ver. Veri yoksa İKN başlığı açma.
@@ -68,6 +69,9 @@ Belgeden doğrulanmış ihale kartı (sorudan önce bilinenler):
 - "istenen_belgeler" geldiyse belgeleri tek tek sayma, tablodan ya da programdan bahsetme. En fazla 3 cümle yaz: iş deneyim
   belgesinin durumu (karttaki gibi) ve öne çıkan 1-2 yeterlik şartı (ör. bilanço oranları, kapasite raporu, işletme
   kayıt belgesi).
+- Dönem ya da ihale sayısı ("1 ihale") yazma: bu tek bir ihalenin belgesi. "Dayanak" satırı yazacaksan içinde sadece
+  madde numaraları olsun (örn. "Dayanak: Madde 7.3.8, Madde 7.3.5"); madde numaralarını alt alta liste yapma.
+- İş deneyimi sorusunda oranı ya da tutarı (örn. "teklif edilen bedelin %80'i") ve madde numarasını mutlaka yaz.
 - Karttaki bilgileri (süre, teminat vb.) sadece soru onlarla ilgiliyse kullan; ilgisiz bilgi ekleme.
 - Belgedeki bir şartı aktarırken kelimelerini koru; zamanını, kipini, sayısını değiştirme ("aktif olarak hizmet
   vermesi" ile "hizmet vermiş olması" farklı şartlardır). Emin değilsen şartı tırnak içinde aynen yaz.
@@ -123,7 +127,7 @@ for _t in ARAC_TANIMLARI:                                            # parametre
     _t["strict"] = False
 
 
-def _araci_calistir(ad, parametreler, belge):
+def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
     """Modelin istediği aracı çalıştırır. Döner: JSON'a çevrilebilir sonuç."""
     try:
         if ad == "kapsam":
@@ -132,7 +136,8 @@ def _araci_calistir(ad, parametreler, belge):
             if belge is None:
                 return {"hata": "Kullanıcı henüz bir ihale dokümanı yüklemedi."}
             import rag                                              # şartname aracı sadece gerekince yüklensin
-            return rag.sartname_cevapla(belge, parametreler.get("soru", ""))
+            liste_sorusu = bool(rag.LISTE_SORUSU.search(rag._kucuk(kullanici_sorusu)))   # tablo sadece kullanıcı listeyi sorduysa
+            return rag.sartname_cevapla(belge, parametreler.get("soru", ""), liste_sorusu=liste_sorusu)
         if ad in ("sonuc_istatistigi", "sonuc_listesi", "acik_ihaleler", "firma_siralamasi"):
             return getattr(araclar, ad)(**parametreler)
         return {"hata": f"Bilinmeyen araç: {ad}"}
@@ -235,6 +240,44 @@ def dogrulanmayan_sayilar(cevap, kaynaklar):
 
 # ---------- ana fonksiyon ----------
 
+def _tekrarsiz(kaynaklar):
+    """Başka bir alıntının içinde aynen geçen alıntıyı atar: '7.5.1 - İş deneyimini gösteren belgeler:' başlığı,
+    aynı bendin tamamı da alıntılanmışsa ayrıca gösterilmez."""
+    import rag                                                      # _duz: harf/boşluk farkını yok sayan karşılaştırma
+    duz = [rag._duz(k["alinti"]).strip() for k in kaynaklar]
+    return [k for i, k in enumerate(kaynaklar)
+            if not any(j != i and duz[i] in duz[j] and (len(duz[i]) < len(duz[j]) or j < i) for j in range(len(duz)))]
+
+
+def _sayilar(metin):
+    """Metindeki sayılar: '%70' -> 70, '2.500' -> 2500 (binlik noktası atılmış hali de)."""
+    return set(re.findall(r"\d+", metin)) | set(re.findall(r"\d+", metin.replace(".", "")))
+
+
+def deneyim_tamamla(cevap, soru, belge):
+    """İş deneyimi sorusunda kodun kesin bildiği oranı ve diğer deneyim şartını, model cevapta atladıysa ekler.
+    Nano bunları bazen yazıyor bazen atlıyor (aynı soruda bir kez %70 yazdı, bir kez yazmadı); şansa bırakılmaz."""
+    import rag
+    istenen = (belge or {}).get("istenen")
+    if not istenen or "deney" not in rag._kokler(soru):            # sadece iş deneyimi soruları
+        return cevap
+    var = _sayilar(cevap)
+    ekler = []
+    durum, bentler = rag.is_deneyim_durumu(istenen)
+    if durum == "isteniyor":
+        for x in bentler[:2]:                                       # oran veren hüküm: "%70", "% 80'inden"
+            oranlar = re.findall(r"%\s*(\d+)", x["metin"])
+            if oranlar and not set(oranlar) & var:
+                ekler.append(f"**Şartnamedeki hüküm:** {x['bent']} “{x['kisa']}”")
+    for x in rag.deneyim_sartlari(istenen):                         # iş deneyim belgesi dışındaki şart ("2500 personel")
+        anahtar = [n for n in _sayilar(x["metin"]) if len(n) >= 2]
+        eksik = (not set(anahtar) <= var) if anahtar else rag._duz(x["metin"][:40]).strip() not in rag._duz(cevap)
+        if eksik:
+            ekler.append(f"**Diğer deneyim şartı:** {x['bent']} “{x['kisa']}”")
+    return "\n\n".join([cevap] + ekler)
+
+
+SOHBET = re.compile(r" (teşekkür|tesekkur|sağ ?ol|sag ?ol|eyvallah|tamam|ok|merhaba|selam|günaydın)")   # araç gerektirmez
 TEKLIF = re.compile(r"\b(İstersen|İsterseniz|Dilersen|Dilerseniz|ister misin|ister misiniz)\b")
 
 
@@ -287,9 +330,11 @@ def sor(soru, gecmis=None, belge=None, model=None):
     son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
-    for _ in range(MAKS_TUR):
-        yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat,
-                                        input=girdi, tools=araclar_)
+    sohbet = len(soru) < 30 and SOHBET.match(veri.arama_metni(soru) or "")   # "teşekkürler", "tamam" gibi kısa mesaj
+    zorunlu = belge is not None and not sohbet                      # belge varken karttan ezbere cevap yok: önce araç
+    for tur in range(MAKS_TUR):
+        yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat, input=girdi,
+                                        tools=araclar_, tool_choice="required" if zorunlu and tur == 0 else "auto")
         cagrilar = [o for o in yanit.output if o.type == "function_call"]
         if not cagrilar:                                            # araç istemedi: cevap hazır
             break
@@ -300,7 +345,7 @@ def sor(soru, gecmis=None, belge=None, model=None):
             silinen = []
             if c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni)   # uydurma filtreleri at
-            ham = _araci_calistir(c.name, parametreler, belge)
+            ham = _araci_calistir(c.name, parametreler, belge, soru)
             if silinen and isinstance(ham, dict):                   # modele neyin neden uygulanmadığını söyle
                 ham["uygulanmayan_filtreler"] = "Soruda geçmediği için uygulanmadı: " + ", ".join(silinen)
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
@@ -308,7 +353,7 @@ def sor(soru, gecmis=None, belge=None, model=None):
             son_cagri[c.name] = (parametreler, ham)
             kaynaklar += [sonuc, json.dumps(parametreler, ensure_ascii=False)]   # modelin gönderdiği tarihler de geçerli
             if c.name == "sartname_sor" and isinstance(ham, dict):
-                alintilar = ham.get("kaynaklar", [])                # son şartname cevabının doğrulanmış alıntıları
+                alintilar = _tekrarsiz(ham.get("kaynaklar", []))    # son şartname cevabının doğrulanmış alıntıları
             tablo = tablo_yap(c.name, ham)
             if tablo:                                               # boş tablo gösterilmez
                 tablolar[c.name] = tablo                            # aynı araç tekrar çağrılırsa son (düzeltilmiş) sonuç kalır
@@ -339,6 +384,8 @@ def sor(soru, gecmis=None, belge=None, model=None):
     if supheli:                                                     # hâlâ varsa kullanıcıya açıkça söyle
         cevap += f"\n\n> ⚠️ Şu sayılar veriden doğrulanamadı, dikkate almayın: {', '.join(supheli)}"
     cevap = teklifi_sil(cevap)                                      # "İstersen ... yapayım mı?" kapanışını at
+    if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
+        cevap = deneyim_tamamla(cevap, soru, belge)                 # oran / diğer deneyim şartı atlandıysa kod ekler
     return {"cevap": cevap, "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar, "dogrulanmayan": supheli}
 
 

@@ -194,6 +194,8 @@ def gercek_etiket(alinti, belge):
 YETERLIK = re.compile(r"katılabilmek için gereken|yeterlik kriter|yeterlik şart|istenen belge")
 BENT = re.compile(r"^([a-zçğıöşü]{1,2})\s*\)\s*(.+)")             # "a) Vergi borcu yoktur belgesi", "ğ) ..."
 ALT_MADDE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})+)\.?(?=\s|[^\W\d_])\s*(.+)")   # "7.1.İsteklilerin", "7.5.3. İş..."; "11.06.2011" değil
+
+
 ALFABE = "abcçdefgğhıijklmnoöprsştuüvyz"                              # bent harflerinin sırası
 
 
@@ -641,8 +643,13 @@ CEVAP_TALIMAT = """Sen bir kamu ihale dokümanı uzmanısın. Soruyu SADECE veri
 Tahmin etme; belgede olmayan bilgiyi yazma."""
 
 
-def sartname_cevapla(belge, soru):
-    """Soruyu belgeye sorar, alıntıları doğrular. Döner: {"bulundu", "cevap", "kaynaklar", "okunan", "dogrulanamayan"}."""
+BOS_MADDE = re.compile(r"[\d.\s()a-zçğıöşü]{0,12}bu madde boş bırakılmıştır\.?")   # "20.2. Bu madde boş bırakılmıştır."
+
+
+def sartname_cevapla(belge, soru, liste_sorusu=None):
+    """Soruyu belgeye sorar, alıntıları doğrular. Döner: {"bulundu", "cevap", "kaynaklar", "okunan", "dogrulanamayan"}.
+    liste_sorusu: "hangi belgeler" sorusu mu? Ajan bunu KULLANICININ sorusuna bakarak verir (model "detay ver"i "istenen
+    belgeler neler" diye yeniden yazınca liste cevabı çıkmasın). Verilmezse bu sorunun kendisine bakılır."""
     baglam, okunan = _baglam(belge, soru)
     gecisler = _gecis_yerleri(belge, soru)
     ek = ("\n\nSORUDAKİ KELİMELERİN BELGEDE GEÇTİĞİ YERLER (dikkat: bir kelimenin geçmesi, o şeyin istendiği anlamına "
@@ -665,6 +672,7 @@ def sartname_cevapla(belge, soru):
         gecersiz = [k for k in sonuc["kaynaklar"] if k not in gecerli]
     for k in gecerli:                                               # etiketi model değil kod koyar: alıntının geçtiği madde
         k["etiket"] = gercek_etiket(k["alinti"], belge) or k["etiket"]
+    istenen = belge.get("istenen")
     if istenen and _kokler(soru) & DENEYIM_KOKLERI:                 # deneyim sorusu: ilgili bentleri kod ekler
         _, is_bentleri = is_deneyim_durumu(istenen)
         diger = deneyim_sartlari(istenen)
@@ -675,6 +683,8 @@ def sartname_cevapla(belge, soru):
             if x in diger and _duz(x["metin"][:40]).strip() not in _duz(sonuc["cevap"]):
                 sonuc["cevap"] += f" Ayrıca listede deneyim türü bir şart var: {x['bent']} {x['kisa']}"
             sonuc["bulundu"] = True
+    if len(gecerli) > 1:                                            # "Bu madde boş bırakılmıştır." alıntısı bir şey kanıtlamaz
+        gecerli = [k for k in gecerli if not BOS_MADDE.fullmatch(_kucuk(k["alinti"]).strip())] or gecerli
     if istenen and len(gecerli) > 1:                                # listenin giriş cümlesi ("aşağıda sayılan belgeleri...") hiçbir şeyi kanıtlamaz
         giris = _duz(istenen["maddeler"][0]["metin"]).strip()
         gecerli = [k for k in gecerli if not (giris in _duz(k["alinti"]) and len(_duz(k["alinti"])) <= len(giris) + 12)]
@@ -684,7 +694,9 @@ def sartname_cevapla(belge, soru):
     sonuc_ = {"bulundu": sonuc["bulundu"], "cevap": sonuc["cevap"], "kaynaklar": gecerli,
               "okunan": None if sonuc["bulundu"] else okunan,        # "belgenin tamamı okundu" sadece bulunamadıysa gerekir
               "dogrulanamayan_alinti_sayisi": len(gecersiz)}
-    if istenen and LISTE_SORUSU.search(_kucuk(soru)):              # "hangi belgeler": listeyi kod verir, ekranda tablo olur
+    if liste_sorusu is None:
+        liste_sorusu = bool(LISTE_SORUSU.search(_kucuk(soru)))
+    if istenen and liste_sorusu:                                    # "hangi belgeler": listeyi kod verir, ekranda tablo olur
         sonuc_["istenen_belgeler"] = [{"bent": x["bent"], "kisa": x["kisa"]} for x in istenen["maddeler"]]
         sonuc_["liste_notu"] = ("Asistana not, kullanıcıya yazma: bu listenin tamamı kullanıcıya ekranda tablo olarak "
                                 "gösteriliyor. Listeyi tekrar yazma, tablodan ya da programdan bahsetme; kaç bent olduğunu "
