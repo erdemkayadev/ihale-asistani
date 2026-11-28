@@ -488,11 +488,31 @@ def _liste_kontrolu(belge, soru):
     return f"\n\nKOD KONTROLÜ ({istenen['etiket']} listesine göre): {tespit}"
 
 
-def _json_iste(talimat, girdi, sema, ad):
-    """Modelden şemaya uyan JSON ister. Belge metni girdinin başında: aynı belgeye sorulan sorularda OpenAI
-    önbelleği devreye girer, maliyet düşer."""
-    yanit = client.responses.create(model=SARTNAME_MODEL, instructions=talimat, input=girdi,
-                                    text={"format": {"type": "json_schema", "name": ad, "schema": sema, "strict": True}})
+def yeni_onbellek(model):
+    """GPT-5.6 ve sonrası modellerde önbellek sadece işaretli noktalarda (breakpoint) çalışır; eskilerde kendiliğinden."""
+    return (model or "").startswith(("gpt-5.6", "gpt-6"))
+
+
+def model_ayarlari(model, effort):
+    """Modele gidecek ek ayarlar: düşünme seviyesi (.env'de verildiyse) ve yeni modellerde açık önbellek modu."""
+    ayar = {"reasoning": {"effort": effort}} if effort else {}
+    if yeni_onbellek(model):                                        # işaretsiz kısım önbelleğe yazılmaz (yazma ücreti ödenmez)
+        ayar["extra_body"] = {"prompt_cache_options": {"mode": "explicit"}}
+    return ayar
+
+
+def _json_iste(talimat, girdi, sema, ad, sabit=""):
+    """Modelden şemaya uyan JSON ister. sabit: aynı belgeye sorulan her soruda AYNI kalan kısım (belge metni).
+    Yeni modellerde bu kısmın sonuna önbellek işareti konur: ilk soruda önbelleğe yazılır, sonraki sorularda
+    %5-10 fiyatına okunur. Eski modellerde iki kısım birleştirilip tek metin gönderilir (önbellek kendiliğinden)."""
+    if yeni_onbellek(SARTNAME_MODEL):
+        parcalar = ([{"type": "input_text", "text": sabit, "prompt_cache_breakpoint": {"mode": "explicit"}}] if sabit else [])
+        girdi_ = [{"role": "user", "content": parcalar + [{"type": "input_text", "text": girdi}]}]
+    else:
+        girdi_ = sabit + girdi
+    yanit = client.responses.create(model=SARTNAME_MODEL, instructions=talimat, input=girdi_,
+                                    text={"format": {"type": "json_schema", "name": ad, "schema": sema, "strict": True}},
+                                    **model_ayarlari(SARTNAME_MODEL, os.getenv("SARTNAME_EFFORT")))
     u = getattr(yanit, "usage", None)
     if os.getenv("GELISTIRICI") == "1" and u:                        # maliyeti ölçmek için: kaç token gitti, ne kadarı önbellekten
         onbellek = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
@@ -572,7 +592,7 @@ def ihale_karti(belge):
     """Kartı çıkarır ve her alanın alıntısını belgede doğrular. Döner: {anahtar: {"ad", "deger", "etiket", "alinti", "durum"}}.
     durum: "dogrulandi" / "bulunamadi" / "dogrulanamadi"."""
     metin = "\n\n".join(_bolum_metni(b) for b in belge["bolumler"])[:TAM_SINIR]   # büyük belgede baştaki kısım (künye orada)
-    ham = _json_iste(KART_TALIMAT, f"BELGE:\n{metin}", KART_SEMASI, "ihale_karti")
+    ham = _json_iste(KART_TALIMAT, f"BELGE:\n{metin}", KART_SEMASI, "ihale_karti")   # belge başına bir kez: önbelleğe yazılmaz
     kart = {}
     for anahtar, ad, _ in KART_ALANLARI:
         a = ham.get(anahtar) or {}
@@ -659,15 +679,16 @@ def sartname_cevapla(belge, soru, liste_sorusu=None):
     istenen = belge.get("istenen")
     liste = (f"\n\nİHALEYE KATILIM İÇİN İSTENEN BELGELER VE KOŞULLAR ({istenen['etiket']}, kodla çıkarıldı):\n"
              + liste_metni(istenen)) if istenen else ""
-    girdi = f"BELGE:\n{baglam}{kart}{liste}{ek}{_liste_kontrolu(belge, soru)}\n\nSORU: {soru}"   # belge önde: önbellek için
-    sonuc = _json_iste(CEVAP_TALIMAT, girdi, CEVAP_SEMASI, "sartname_cevabi")
+    sabit = f"BELGE:\n{baglam}{kart}{liste}"                      # her soruda aynı: önbelleğe alınır
+    girdi = f"{ek}{_liste_kontrolu(belge, soru)}\n\nSORU: {soru}"   # soruya göre değişen kısım
+    sonuc = _json_iste(CEVAP_TALIMAT, girdi, CEVAP_SEMASI, "sartname_cevabi", sabit=sabit)
     gecerli = [k for k in sonuc["kaynaklar"] if alinti_belgede_mi(k["alinti"], belge)]
     gecersiz = [k for k in sonuc["kaynaklar"] if k not in gecerli]
     if gecersiz:                                                    # bir kez düzelttir: alıntıyı belgeden aynen kopyalasın
         girdi += ("\n\nÖnceki cevabındaki şu alıntılar belgede birebir geçmiyor: "
                   + " | ".join(k["alinti"] for k in gecersiz)
                   + "\nAynı soruyu tekrar cevapla; alıntıları belgeden harfi harfine kopyala.")
-        sonuc = _json_iste(CEVAP_TALIMAT, girdi, CEVAP_SEMASI, "sartname_cevabi")
+        sonuc = _json_iste(CEVAP_TALIMAT, girdi, CEVAP_SEMASI, "sartname_cevabi", sabit=sabit)
         gecerli = [k for k in sonuc["kaynaklar"] if alinti_belgede_mi(k["alinti"], belge)]
         gecersiz = [k for k in sonuc["kaynaklar"] if k not in gecerli]
     for k in gecerli:                                               # etiketi model değil kod koyar: alıntının geçtiği madde

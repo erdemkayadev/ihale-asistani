@@ -1,0 +1,95 @@
+=== Mantık kontrolleri ===
+sonuclar  Geçerli teklif > toplam teklif                               0 / 327265  (%0.00)
+sonuclar  Sözleşme tarihi < ihale tarihi                               0 / 327265  (%0.00)
+sonuclar  İhale tarihi > bülten tarihi                                 0 / 327265  (%0.00)
+sonuclar  Sözleşme tarihi > bülten tarihi                              0 / 327265  (%0.00)
+sonuclar  Sözleşme bedeli boş ya da sıfır                              4 / 327265  (%0.00)
+sonuclar  Bedel/yaklaşık < %20 ya da > %150 (tek sözleşmeli, TL)     182 / 327265  (%0.06)
+sonuclar  Teklif sayısı 0 ama yüklenici var                            0 / 327265  (%0.00)
+ilanlar   İhale tarihi < bülten tarihi                                 0 / 140756  (%0.00)
+ilanlar   Geçici teminat %3 değil                                      0 / 140756  (%0.00)
+ilanlar   Geçerlilik < 30 ya da > 365 gün                            685 / 140756  (%0.49)
+
+=== Örnek denetimi (her yeni PDF birkaç saniye sürer) ===
+[1] ilanlar Mal 2026: BULTEN_22102026_MAL.pdf sıra 25
+[2] ilanlar Mal 2026: BULTEN_26062026_MAL.pdf sıra 45
+[3] ilanlar Mal 2026: BULTEN_08062026_MAL.pdf sıra 100
+[4] ilanlar Mal 2026: BULTEN_10112026_MAL.pdf sıra 33
+[5] ilanlar Mal 2026: BULTEN_05082026_MAL.pdf sıra 19
+[6] ilanlar Mal 2026: BULTEN_29072026_MAL.pdf sıra 32
+[7] ilanlar Mal 2026: BULTEN_23072026_MAL.pdf sıra 75
+[8] ilanlar Mal 2026: BULTEN_02072026_MAL.pdf sıra 82
+[9] ilanlar Hizmet 2026: BULTEN_16072026_HIZMET.pdf sıra 69
+[10] ilanlar Hizmet 2026: BULTEN_19112026_HIZMET.pdf sıra 75
+[11] ilanlar Hizmet 2026: BULTEN_13072026_HIZMET.pdf sıra 51
+[12] ilanlar Hizmet 2026: BULTEN_26102026_HIZMET.pdf sıra 71
+[13] ilanlar Hizmet 2026: BULTEN_22062026_HIZMET.pdf sıra 10
+[14] ilanlar Hizmet 2026: BULTEN_19062026_HIZMET.pdf sıra 16
+[15] ilanlar Hizmet 2026: BULTEN_14072026_HIZMET.pdf sıra 75
+[16] ilanlar Hizmet 2026: BULTEN_14082026_HIZMET.pdf sıra 28
+[17] ilanlar Yapım 2026: BULTEN_30072026_YAPIM.pdf sıra 86
+[18] ilanlar Yapım 2026: BULTEN_28102026_YAPIM.pdf sıra 18
+[19] ilanlar Yapım 2026: BULTEN_09062026_YAPIM.pdf sıra 46
+[20] ilanlar Yapım 2026: BULTEN_25112026_YAPIM.pdf sıra 48
+[21] ilanlar Yapım 2026: BULTEN_22072026_YAPIM.pdf sıra 48
+[22] ilanlar Yapım 2026: BULTEN_18112026_YAPIM.pdf sıra 2
+[23] ilanlar Yapım 2026: BULTEN_24092026_YAPIM.pdf sıra 69
+[24] ilanlar Yapım 2026: BULTEN_28072026_YAPIM.pdf sıra 78
+[25] ilanlar Danışmanlık 2026: BULTEN_30092026_DANISMANLIK.pdf sıra 1
+[26] ilanlar Danışmanlık 2026: BULTEN_28102026_DANISMANLIK.pdf sıra 1
+[27] ilanlar Danışmanlık 2026: BULTEN_28082026_DANISMANLIK.pdf sıra 1
+[28] ilanlar Danışmanlık 2026: BULTEN_02062026_DANISMANLIK.pdf sıra 1
+[29] ilanlar Danışmanlık 2026: BULTEN_28072026_DANISMANLIK.pdf sıra 5
+[30] ilanlar Danışmanlık 2026: BULTEN_24092026_DANISMANLIK.pdf sıra 1
+[31] ilanlar Danışmanlık 2026: BULTEN_14092026_DANISMANLIK.pdf sıra 2
+[32] ilanlar Danışmanlık 2026: BULTEN_28072026_DANISMANLIK.pdf sıra 4
+[33] sonuclar Mal 2026: BULTEN_06072026_MAL_SONUC.pdf sıra 248
+[34] sonuclar Mal 2026: BULTEN_26112026_MAL_SONUC.pdf sıra 141
+[35] sonuclar Mal 2026: BULTEN_16102026_MAL_SONUC.pdf sıra 124
+[36] sonuclar Mal 2026: BULTEN_28072026_MAL_SONUC.pdf sıra 105
+[37] sonuclar Mal 2026: BULTEN_15062026_MAL_SONUC.pdf sıra 108
+[38] sonuclar Mal 2026: BULTEN_12062026_MAL_SONUC.pdf sıra 225
+[39] sonuclar Mal 2026: BULTEN_05082026_MAL_SONUC.pdf sıra 75
+[40] sonuclar Mal 2026: BULTEN_12062026_MAL_SONUC.pdf sıra 355
+[41] sonuclar Hizmet 2026: BULTEN_10092026_HIZMET_SONUC.pdf sıra 376
+[42] sonuclar Hizmet 2026: BULTEN_16112026_HIZMET_SONUC.pdf sıra 110
+[43] sonuclar Hizmet 2026: BULTEN_09092026_HIZMET_SONUC.pdf sıra 532
+[44] sonuclar Hizmet 2026: BULTEN_25092026_HIZMET_SONUC.pdf sıra 229
+[45] sonuclar Hizmet 2026: BULTEN_03092026_HIZMET_SONUC.pdf sıra 15
+[46] sonuclar Hizmet 2026: BULTEN_04112026_HIZMET_SONUC.pdf sıra 169
+[47] sonuclar Hizmet 2026: BULTEN_26062026_HIZMET_SONUC.pdf sıra 3
+[48] sonuclar Hizmet 2026: BULTEN_13102026_HIZMET_SONUC.pdf sıra 165
+[49] sonuclar Yapım 2026: BULTEN_14092026_YAPIM_SONUC.pdf sıra 73
+[50] sonuclar Yapım 2026: BULTEN_05102026_YAPIM_SONUC.pdf sıra 1
+[51] sonuclar Yapım 2026: BULTEN_30062026_YAPIM_SONUC.pdf sıra 108
+[52] sonuclar Yapım 2026: BULTEN_25082026_YAPIM_SONUC.pdf sıra 53
+[53] sonuclar Yapım 2026: BULTEN_22062026_YAPIM_SONUC.pdf sıra 18
+[54] sonuclar Yapım 2026: BULTEN_07102026_YAPIM_SONUC.pdf sıra 51
+[55] sonuclar Yapım 2026: BULTEN_10082026_YAPIM_SONUC.pdf sıra 2
+[56] sonuclar Yapım 2026: BULTEN_27102026_YAPIM_SONUC.pdf sıra 72
+[57] sonuclar Danışmanlık 2026: BULTEN_09092026_DANISMANLIK_SONUC.pdf sıra 1
+[58] sonuclar Danışmanlık 2026: BULTEN_06112026_DANISMANLIK_SONUC.pdf sıra 1
+[59] sonuclar Danışmanlık 2026: BULTEN_04112026_DANISMANLIK_SONUC.pdf sıra 2
+[60] sonuclar Danışmanlık 2026: BULTEN_30072026_DANISMANLIK_SONUC.pdf sıra 1
+[61] sonuclar Danışmanlık 2026: BULTEN_04092026_DANISMANLIK_SONUC.pdf sıra 1
+[62] sonuclar Danışmanlık 2026: BULTEN_17062026_DANISMANLIK_SONUC.pdf sıra 1
+[63] sonuclar Danışmanlık 2026: BULTEN_23092026_DANISMANLIK_SONUC.pdf sıra 1
+[64] sonuclar Danışmanlık 2026: BULTEN_09062026_DANISMANLIK_SONUC.pdf sıra 3
+[65] ilanlar Mal eski örnek günler: BULTEN_07082024_MAL.pdf sıra 22
+[66] ilanlar Mal eski örnek günler: BULTEN_01042026_MAL.pdf sıra 60
+[67] ilanlar Mal eski örnek günler: BULTEN_11022025_MAL.pdf sıra 65
+[68] ilanlar Mal eski örnek günler: BULTEN_11042025_MAL.pdf sıra 11
+[69] ilanlar Mal eski örnek günler: BULTEN_19092024_MAL.pdf sıra 12
+[70] ilanlar Mal eski örnek günler: BULTEN_14022025_MAL.pdf sıra 53
+[71] ilanlar Mal eski örnek günler: BULTEN_10102024_MAL.pdf sıra 3
+[72] ilanlar Mal eski örnek günler: BULTEN_10072025_MAL.pdf sıra 54
+[73] sonuclar Mal eski örnek günler: BULTEN_29012025_MAL_SONUC.pdf sıra 111
+[74] sonuclar Mal eski örnek günler: BULTEN_26062025_MAL_SONUC.pdf sıra 186
+[75] sonuclar Mal eski örnek günler: BULTEN_10112025_MAL_SONUC.pdf sıra 111
+[76] sonuclar Mal eski örnek günler: BULTEN_31032026_MAL_SONUC.pdf sıra 88
+[77] sonuclar Mal eski örnek günler: BULTEN_15042025_MAL_SONUC.pdf sıra 154
+[78] sonuclar Mal eski örnek günler: BULTEN_25102024_MAL_SONUC.pdf sıra 103
+[79] sonuclar Mal eski örnek günler: BULTEN_18042025_MAL_SONUC.pdf sıra 51
+[80] sonuclar Mal eski örnek günler: BULTEN_09042025_MAL_SONUC.pdf sıra 159
+
+Rapor yazıldı: belgeler\bulten\denetim_raporu.txt

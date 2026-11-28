@@ -45,7 +45,7 @@ def kontrol_et(sonuc, beklenen):
     if "sartname_sor" not in [ad for ad, _ in sonuc["araclar"]]:    # belgeye hiç bakmadan cevaplamış
         hatalar.append("şartname aracı çağrılmadı")
     for ifade in beklenen.get("var", []):
-        if _kucuk(ifade) not in cevap:
+        if _kucuk(ifade) not in cevap and _kucuk(ifade) not in cevap.replace(".", ""):   # "2.500" de "2500" sayılır
             hatalar.append(f"cevapta yok: '{ifade}'")
     for ifade in beklenen.get("yok", []) + HER_CEVAPTA_YOK:
         if _kucuk(ifade) in cevap:

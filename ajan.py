@@ -5,6 +5,7 @@ import os                                                           # model adı
 import re                                                           # cevaptaki sayıları bulmak için
 from datetime import date                                           # talimata bugünün tarihini yazmak için
 from dotenv import load_dotenv                                      # .env dosyasını okumak için
+import openai                                                       # API hata türleri (403, 429, bağlantı)
 from openai import OpenAI                                           # model
 import araclar                                                      # veritabanı araçları
 import veri                                                         # arama_metni: Türkçe küçük harf + noktalama temizliği
@@ -137,12 +138,18 @@ def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
                 return {"hata": "Kullanıcı henüz bir ihale dokümanı yüklemedi."}
             import rag                                              # şartname aracı sadece gerekince yüklensin
             liste_sorusu = bool(rag.LISTE_SORUSU.search(rag._kucuk(kullanici_sorusu)))   # tablo sadece kullanıcı listeyi sorduysa
+            if liste_sorusu and belge.get("istenen"):               # liste ve cevap tamamen kodla: model çağrısı (ve parası) yok
+                return {"bulundu": True, "cevap": "İstenen belgeler listesi kullanıcıya tablo olarak gösteriliyor.",
+                        "kaynaklar": [], "istenen_belgeler": [{"bent": x["bent"], "kisa": x["kisa"]}
+                                                              for x in belge["istenen"]["maddeler"]]}
             return rag.sartname_cevapla(belge, parametreler.get("soru", ""), liste_sorusu=liste_sorusu)
         if ad in ("sonuc_istatistigi", "sonuc_listesi", "acik_ihaleler", "firma_siralamasi"):
             return getattr(araclar, ad)(**parametreler)
         return {"hata": f"Bilinmeyen araç: {ad}"}
     except TypeError as hata:                                       # model tanımsız bir parametre gönderdiyse
         return {"hata": f"Geçersiz parametre: {hata}"}
+    except openai.APIError:                                         # OpenAI hatası (kota, erişim, bağlantı): sor() düzgün mesaj verir
+        raise
     except Exception as hata:                                       # şartname tarafında API hatası vb.: sohbet çökmesin
         return {"hata": f"İşlem yapılamadı: {type(hata).__name__}"}
 
@@ -267,7 +274,9 @@ def deneyim_tamamla(cevap, soru, belge):
     if durum == "isteniyor":
         for x in bentler[:2]:                                       # oran veren hüküm: "%70", "% 80'inden"
             oranlar = re.findall(r"%\s*(\d+)", x["metin"])
-            if oranlar and not set(oranlar) & var:
+            oran_eksik = oranlar and not set(oranlar) & var
+            madde_eksik = x["bent"] not in cevap                    # "7.5.1" ya da "k)" cevapta geçmiyor
+            if oran_eksik or madde_eksik:
                 ekler.append(f"**Şartnamedeki hüküm:** {x['bent']} “{x['kisa']}”")
     for x in rag.deneyim_sartlari(istenen):                         # iş deneyim belgesi dışındaki şart ("2500 personel")
         anahtar = [n for n in _sayilar(x["metin"]) if len(n) >= 2]
@@ -277,6 +286,30 @@ def deneyim_tamamla(cevap, soru, belge):
     return "\n\n".join([cevap] + ekler)
 
 
+ALT_MADDE = re.compile(r"^\s*(\d+)((?:\.\d+)+)\.?\s")                # alıntının başındaki alt madde no: "20.1. Bu ihalede"
+
+
+def madde_tamamla(cevap, alintilar):
+    """Model 'Madde 20' yazıp alt maddeyi atladıysa, doğrulanmış alıntıdaki numarayla 'Madde 20.1' yapar.
+    Numara modelden değil belgeden gelir. Aynı maddeden birden çok alt madde alıntılandıysa (7.3.1, 7.3.7) dokunmaz."""
+    altlar = {}                                                     # ana madde -> alıntılardaki alt madde numaraları
+    for k in alintilar:
+        m = ALT_MADDE.match(k.get("alinti", ""))
+        if m:
+            altlar.setdefault(m.group(1), set()).add(m.group(1) + m.group(2))
+    for ana, numaralar in altlar.items():
+        if len(numaralar) != 1 or re.search(rf"(?<![\d.]){ana}\.\d", cevap):   # birden çok aday ya da zaten yazılmış
+            continue
+        tam = next(iter(numaralar))                                 # tek aday: "20.1"
+        cevap = re.sub(rf"(\b[Mm]adde\s*{ana}(?:\*\*)?[’']\w+)", rf"\g<1> ({tam})", cevap)   # ekli: "Madde 20’ye (20.1)", ek uyumu bozulmaz
+        cevap = re.sub(rf"(\b[Mm]adde\s*){ana}(?![.,]?\d|(?:\*\*)?[’']\w)", rf"\g<1>{tam}", cevap)   # eksiz: "Madde 20" -> "Madde 20.1"
+    return cevap
+
+
+SARTNAME_SORUSU = re.compile(r" (bu ihalede|şartname|iş deneyim|teminat|benzer iş|kısmi teklif|yeterlik|alt yüklenici|"
+                             r"fiyat farkı|avans|ceza|ödeme)")      # veritabanında olmayan, sadece şartnamede olan konular
+BELGE_GEREKLI = ("Bu soru bir ihalenin şartnamesiyle ilgili. Sol menüden ihalenin idari şartnamesini (PDF ya da Word) "
+                 "yükleyin, sonra aynı soruyu tekrar sorun; cevabı şartnamedeki maddeden alıntıyla veririm.")
 SOHBET = re.compile(r" (teşekkür|tesekkur|sağ ?ol|sag ?ol|eyvallah|tamam|ok|merhaba|selam|günaydın)")   # araç gerektirmez
 TEKLIF = re.compile(r"\b(İstersen|İsterseniz|Dilersen|Dilerseniz|ister misin|ister misiniz)\b")
 
@@ -311,10 +344,42 @@ def acik_ozeti(parametreler, ham):
     return "\n\n".join(satirlar)
 
 
+KOTA_KODLARI = {"credit_balance_exhausted", "insufficient_quota", "project_spend_limit_exceeded",
+                "organization_spend_limit_exceeded", "organization_usage_limit_exceeded"}   # tekrar denemek işe yaramaz
+
+
+def _hata_mesaji(hata):
+    """OpenAI hatasını kullanıcıya gösterilecek sade mesaja çevirir. Ayrıntı terminale yazılır, kullanıcıya değil."""
+    if getattr(hata, "code", None) in KOTA_KODLARI:
+        return "Asistan şu an kullanılamıyor (kullanım limiti doldu). Lütfen daha sonra tekrar deneyin."
+    if isinstance(hata, (openai.AuthenticationError, openai.PermissionDeniedError, openai.NotFoundError,
+                         openai.BadRequestError)):
+        return "Asistan şu an bir ayar sorunu nedeniyle cevap veremiyor. Lütfen daha sonra tekrar deneyin."
+    return "Yapay zekâ servisine şu an ulaşılamıyor. Birkaç dakika sonra tekrar deneyin."   # bağlantı, zaman aşımı, 429, 5xx
+
+
 def sor(soru, gecmis=None, belge=None, model=None):
+    """Soruyu cevaplar; OpenAI hatasında çökmez (arayüzde kırmızı hata ekranı yerine sade mesaj).
+    Bağlantı, 429 ve 5xx hatalarını OpenAI kütüphanesi zaten kendisi 2 kez tekrar dener; buraya gelen hata kalıcıdır."""
+    try:
+        return _sor(soru, gecmis, belge, model)
+    except openai.APIError as hata:
+        print(f"[API HATASI] {type(hata).__name__}: {str(hata)[:300]}")   # yönetici için: terminalde ayrıntı
+        return {"cevap": _hata_mesaji(hata), "araclar": [], "tablolar": {}, "kaynaklar": [], "dogrulanmayan": [],
+                "hata": type(hata).__name__}
+
+
+def _model_ayari():
+    """Yönlendirme modelinin düşünme seviyesi (.env'de MODEL_EFFORT=low gibi verildiyse)."""
+    return {"reasoning": {"effort": os.getenv("MODEL_EFFORT")}} if os.getenv("MODEL_EFFORT") else {}
+
+
+def _sor(soru, gecmis=None, belge=None, model=None):
     """Soruyu cevaplar. gecmis: [{"role": "user"/"assistant", "content": "..."}]. belge: rag.belge_hazirla() sonucu.
     Döner: {"cevap", "araclar": [(ad, parametreler)], "tablolar": {araç: satırlar},
             "kaynaklar": [{"etiket", "alinti"}] (şartname alıntıları), "dogrulanmayan": [sayılar]}."""
+    if belge is None and SARTNAME_SORUSU.search(veri.arama_metni(soru) or ""):   # belge yok: model İKN istemesin
+        return {"cevap": BELGE_GEREKLI, "araclar": [], "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
     girdi = list(gecmis or []) + [{"role": "user", "content": soru}]
     bugun = date.today()
     gecen = date(bugun.year - (bugun.month == 1), (bugun.month - 2) % 12 + 1, 1)      # önceki takvim ayı
@@ -334,7 +399,8 @@ def sor(soru, gecmis=None, belge=None, model=None):
     zorunlu = belge is not None and not sohbet                      # belge varken karttan ezbere cevap yok: önce araç
     for tur in range(MAKS_TUR):
         yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat, input=girdi,
-                                        tools=araclar_, tool_choice="required" if zorunlu and tur == 0 else "auto")
+                                        tools=araclar_, tool_choice="required" if zorunlu and tur == 0 else "auto",
+                                        **_model_ayari())
         cagrilar = [o for o in yanit.output if o.type == "function_call"]
         if not cagrilar:                                            # araç istemedi: cevap hazır
             break
@@ -378,13 +444,14 @@ def sor(soru, gecmis=None, belge=None, model=None):
                       "Cevabı baştan, sadece araç çıktılarındaki sayılarla yaz. Araç çıktısında karşılığı yoksa o sayıyı "
                       "hiç yazma. Bu kontrolden, önceki taslaktan ya da düzeltmeden kullanıcıya hiç bahsetme."})
         yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat, input=girdi,
-                                        tools=araclar_, tool_choice="none")   # yeni araç çağrısı yaptırma
+                                        tools=araclar_, tool_choice="none", **_model_ayari())   # yeni araç çağrısı yaptırma
         cevap = yanit.output_text
         supheli = dogrulanmayan_sayilar(cevap, kaynaklar)
     if supheli:                                                     # hâlâ varsa kullanıcıya açıkça söyle
         cevap += f"\n\n> ⚠️ Şu sayılar veriden doğrulanamadı, dikkate almayın: {', '.join(supheli)}"
     cevap = teklifi_sil(cevap)                                      # "İstersen ... yapayım mı?" kapanışını at
     if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
+        cevap = madde_tamamla(cevap, alintilar)                     # "Madde 20" -> alıntıdaki "Madde 20.1"
         cevap = deneyim_tamamla(cevap, soru, belge)                 # oran / diğer deneyim şartı atlandıysa kod ekler
     return {"cevap": cevap, "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar, "dogrulanmayan": supheli}
 
