@@ -7,3 +7,5 @@ belgeler/bulten/
 *.db
 ui_testi_sonuc.txt
 veri_testi_sonuc.txt
+simulasyon_rapor.txt
+simulasyon_sonuc.jsonl

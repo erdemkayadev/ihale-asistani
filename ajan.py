@@ -194,9 +194,14 @@ def tablo_yap(ad, sonuc):
 DENETLENEN = ("konu", "usul", "il", "idare", "yuklenici")           # soruda geçmesi gereken parametreler
 
 
+TURKCESIZ = str.maketrans("çğıöşüâîû", "cgiosuaiu")                 # "kırtasiye" ile "kirtasiye" aynı sayılsın
+
+
 def _soruda_mi(ifade, metin):
-    """İfadedeki kelimelerden birinin kökü (ilk 5 harf) soruda/geçmişte geçiyor mu? 'stor perde' -> 'perdeler' de sayılır."""
-    return any((" " + k[:5]) in metin for k in veri.arama_metni(ifade).split())
+    """İfadedeki kelimelerden birinin kökü (ilk 5 harf) soruda/geçmişte geçiyor mu? 'stor perde' -> 'perdeler' de sayılır.
+    Türkçe karaktersiz yazım da sayılır: kullanıcı 'komur' yazıp model 'kömür' gönderdiyse filtre silinmez."""
+    metin = metin.translate(TURKCESIZ)
+    return any((" " + k[:5].translate(TURKCESIZ)) in metin for k in veri.arama_metni(ifade).split())
 
 
 def filtreleri_temizle(parametreler, metin):
