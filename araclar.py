@@ -19,15 +19,23 @@ USULLER = {"açık": "açık%", "pazarlık": "pazarlık%", "belli istekliler": "
 
 # ---------- yardımcılar ----------
 
+AY_ADLARI = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+
+
+def _ay_adi(ay):
+    """'2024-06' -> 'Haziran 2024' (model dönemi kullanıcıya bu haliyle aktarsın)."""
+    return f"{AY_ADLARI[int(ay[5:7]) - 1]} {ay[:4]}"
+
+
 def _araliklar(aylar):
-    """['2024-06','2024-07','2024-09'] -> '2024-06 → 2024-07, 2024-09' (modele kısa metin gitsin)."""
+    """['2024-06','2024-07','2024-09'] -> 'Haziran 2024 – Temmuz 2024, Eylül 2024' (modele hazır, okunur metin)."""
     if not aylar:
         return "yok"
     sayi = lambda ay: int(ay[:4]) * 12 + int(ay[5:7])               # ayı tek bir sayıya çevir: ardışıklığı anlamak için
     parcalar, bas, onceki = [], aylar[0], aylar[0]
     for ay in aylar[1:] + [None]:
         if ay is None or sayi(ay) != sayi(onceki) + 1:              # ardışıklık bozuldu: bir aralığı kapat
-            parcalar.append(bas if bas == onceki else f"{bas} → {onceki}")
+            parcalar.append(_ay_adi(bas) if bas == onceki else f"{_ay_adi(bas)} – {_ay_adi(onceki)}")
             bas = ay
         onceki = ay or onceki
     return ", ".join(parcalar)
@@ -195,7 +203,7 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
         "donem": _araliklar(aylar),
         "sozlesme_sayisi": len(kayitlar),
         "ihale_sayisi": len({_ihale_kodu(r["ikn"]) for r in kayitlar}),
-        "oran_hesaplanan_kayit": len(oranlar),
+        "oran_dayandigi_sozlesme": len(oranlar),
         "oran_ortanca_yuzde": round(100 * statistics.median(oranlar), 1) if oranlar else None,
         "oran_ceyrekler_yuzde": [round(100 * q, 1) for q in statistics.quantiles(oranlar, n=4)][0::2] if len(oranlar) >= 4 else None,
         "teklif_sayisi_ortanca": statistics.median(teklifler) if teklifler else None,
@@ -263,6 +271,8 @@ def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
                              "AND ilan_turu IN ('İHALE DÜZELTME İLANLARI', 'İHALE İPTAL İLANLARI')", ikn_listesi)
         for ikn, tur_adi in degisen:
             tekil[ikn]["uyari"] = "İPTAL EDİLMİŞ" if "İPTAL" in tur_adi else "Düzeltme ilanı var, EKAP'tan kontrol et"
+    if not konu and len(tekil) > 200:                               # konu verilmemiş: kullanıcı büyük ihtimalle belli bir iş arıyordu
+        notlar.append("Konu filtresi verilmedi, tüm açık ilanlar listelendi. Soruda iş konusu varsa konu ile tekrar çağır.")
     return {"toplam_eslesen": len(tekil), "gosterilen": len(ilanlar), "ilanlar": ilanlar,
             "son_bulten": kapsam()["son_bulten"], "uyarilar": notlar}
 

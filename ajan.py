@@ -110,7 +110,8 @@ ARAC_TANIMLARI = [
                     "'En çok kim kazanıyor, rakipler kim, pazarın büyük oyuncuları' soruları için.",
      "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH}}},
     {"type": "function", "name": "acik_ihaleler",
-     "description": "Teklif tarihi henüz geçmemiş ihale ilanları, en yakın tarihten başlayarak. En fazla 20 satır.",
+     "description": "Teklif tarihi henüz geçmemiş ihale ilanları, en yakın tarihten başlayarak. En fazla 20 satır. "
+                    "Soruda iş konusu geçiyorsa (yemek, temizlik, perde) 'konu' MUTLAKA verilmeli; verilmezse tüm ilanlar gelir.",
      "parameters": {"type": "object", "properties": _ORTAK}},
     {"type": "function", "name": "sartname_sor",
      "description": "SADECE kullanıcının yüklediği ihale dokümanının (idari/teknik şartname) içinde arama yapar. "
@@ -246,6 +247,27 @@ def teklifi_sil(cevap):
     return "\n\n".join(parcalar)
 
 
+def _tarih(iso):
+    """'2026-11-27' -> '27.11.2026'."""
+    return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else (iso or "-")
+
+
+def acik_ozeti(parametreler, ham):
+    """Açık ihale sorusunun cevabı, modelsiz: tablo ekranda; burada kaç ilan bulunduğu ve hangi filtrelerle arandığı
+    yazılır. Küçük model bu soruda tablodaki satırları madde madde tekrar ettiği için."""
+    p = parametreler or {}
+    filtre = [f"{ad}: {p[k]}" for k, ad in (("konu", "konu"), ("il", "il"), ("tur", "tür"), ("usul", "usul"),
+                                            ("idare", "idare"), ("haric", "hariç")) if p.get(k)]
+    satirlar = [f"Teklif tarihi geçmemiş **{ham.get('toplam_eslesen', 0)}** ihale ilanı bulundu"
+                + (f" ({'; '.join(filtre)})" if filtre else "")
+                + f"; teklif tarihi en yakın {ham.get('gosterilen', 0)} tanesi aşağıdaki tabloda."]
+    if not p.get("konu"):
+        satirlar.append("Konu filtresi uygulanmadı. Belirli bir iş arıyorsanız soruda iş konusunu yazın (ör. \"yemek\").")
+    satirlar.append(f"Veri son bülten tarihine ({_tarih(ham.get('son_bulten'))}) kadardır. \"Uyarı\" sütununda düzeltme ya da "
+                    "iptal ilanı görünen ihaleleri EKAP'tan kontrol edin.")
+    return "\n\n".join(satirlar)
+
+
 def sor(soru, gecmis=None, belge=None, model=None):
     """Soruyu cevaplar. gecmis: [{"role": "user"/"assistant", "content": "..."}]. belge: rag.belge_hazirla() sonucu.
     Döner: {"cevap", "araclar": [(ad, parametreler)], "tablolar": {araç: satırlar},
@@ -262,6 +284,7 @@ def sor(soru, gecmis=None, belge=None, model=None):
                              bu_yil=bugun.year, gecen_yil=bugun.year - 1, belge=belge_notu)
     yillar = "yıllar: " + " ".join(str(y) for y in range(2015, bugun.year + 2))   # "geçen yıl" -> 2025 yazabilsin
     kaynaklar, kullanilan, tablolar, alintilar = [soru, talimat, yillar], [], {}, []   # rakam kontrolünün izin verdiği metinler
+    son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
     for _ in range(MAKS_TUR):
@@ -282,6 +305,7 @@ def sor(soru, gecmis=None, belge=None, model=None):
                 ham["uygulanmayan_filtreler"] = "Soruda geçmediği için uygulanmadı: " + ", ".join(silinen)
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
             kullanilan.append((c.name, parametreler))
+            son_cagri[c.name] = (parametreler, ham)
             kaynaklar += [sonuc, json.dumps(parametreler, ensure_ascii=False)]   # modelin gönderdiği tarihler de geçerli
             if c.name == "sartname_sor" and isinstance(ham, dict):
                 alintilar = ham.get("kaynaklar", [])                # son şartname cevabının doğrulanmış alıntıları
@@ -293,6 +317,9 @@ def sor(soru, gecmis=None, belge=None, model=None):
         return {"cevap": "Bu soruyu güvenilir şekilde cevaplayamadım. Soruyu daraltarak tekrar dener misiniz?",
                 "araclar": kullanilan, "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
 
+    if "acik_ihaleler" in tablolar:                                 # açık ilan listesi: cevabı kod yazar, tablo altında
+        return {"cevap": acik_ozeti(*son_cagri["acik_ihaleler"]), "araclar": kullanilan, "tablolar": tablolar,
+                "kaynaklar": alintilar, "dogrulanmayan": []}
     if "sartname_sor" in tablolar and belge is not None:            # "hangi belgeler" sorusu: cevabı kod yazar, tablo altında
         import rag
         return {"cevap": rag.liste_ozeti(belge), "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar,
