@@ -81,7 +81,7 @@ GELISTIRICI=1 ise `rag._json_iste` her çağrının token ve önbellek sayısın
   test "2.500"ü kabul edecek şekilde düzeltildi.
 - 2026-11-29, Luna(low) + Terra(low), son kod: şartname 9/10, veritabanı 6/6.
   Kalan hata: s04 "Kısmi teklif" cevabı "Madde 20'ye göre" diyor, "20.1" yazmıyor (alıntı doğru, 20.1 içeriyor).
-  Not: .env'de MODEL hâlâ gpt-6-luna idi, Terra yönlendirmeyle henüz koşulmadı.
+  Çözüm: `ajan.madde_tamamla` (alıntıdaki tek alt madde numarasını cevaba ekler) → şartname 10/10. Commit 1935b6f.
 
 ## Test komutları
 ```bash
@@ -97,11 +97,8 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum / sıradaki işler
-1. s04 "20.1" hatası: karar bekliyor (Terra yönlendirmeyle tekrar dene / talimat / kodla madde numarası tamamlama).
-2. İki test tam geçince commit: ajan.py, rag.py, ui_testi.py, veri_testi.py, model_kontrol.py, .gitignore, CLAUDE.md
-   (+ toplu_kontrol.txt, denetim.txt, kalite.txt gerekirse). `.gitignore` artık `*.db`, `ui_testi_sonuc.txt`,
-   `veri_testi_sonuc.txt` içeriyor (birleşik satır hatası düzeltildi).
-3. `app.py`: belge yüklemede çağrılan `rag.ihale_karti` API hatasına karşı korumasız (ajan.sor korumalı). try/except eklenmeli.
-4. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
-5. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
+1. (Tamam) Son kod Luna+Terra ile 10/10 ve 6/6, commit 1935b6f. Push edilmedi.
+2. `app.py`: belge yüklemede çağrılan `rag.ihale_karti` API hatasına karşı korumasız (ajan.sor korumalı). try/except eklenmeli.
+3. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
+4. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
    konu araması kelime tabanlı (sınırlı).
