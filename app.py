@@ -67,10 +67,7 @@ with st.sidebar:
                     finally:
                         os.remove(f.name)                        # geçici dosyayı her durumda sil
                     if belge is not None:
-                        try:
-                            rag.ihale_karti(belge)               # künye ve kritik şartlar, alıntıları doğrulanmış
-                        except Exception:
-                            belge["kart"] = None                 # kart çıkmazsa da sorular çalışsın
+                        belge["kart_hatasi"] = ajan.kart_hazirla(belge)   # kart çıkmazsa çökmez; API hatasında sade mesaj
                 if belge is None:                                # bozuk ya da taranmış (metinsiz) belge
                     st.error("Belgede okunabilir metin bulunamadı. Taranmış (resim) PDF olabilir.")
                 else:
@@ -97,7 +94,9 @@ with st.sidebar:
                 st.caption(belge["istenen"]["etiket"])
                 for x in belge["istenen"]["maddeler"]:
                     st.markdown(f"**{x['bent']}** {x['kisa']}")
-        if not belge.get("kart"):
+        if belge.get("kart_hatasi"):                             # API hatası: sorular da çalışmayacak, sebebi söyle
+            st.warning(belge["kart_hatasi"])
+        elif not belge.get("kart"):
             st.caption("İhale kartı çıkarılamadı; sorularınızı yine de sorabilirsiniz.")
 
 # ---------- sohbet ----------

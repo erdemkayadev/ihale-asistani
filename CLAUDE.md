@@ -98,7 +98,8 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 
 ## Durum / sıradaki işler
 1. (Tamam) Son kod Luna+Terra ile 10/10 ve 6/6, commit 1935b6f. Push edilmedi.
-2. `app.py`: belge yüklemede çağrılan `rag.ihale_karti` API hatasına karşı korumasız (ajan.sor korumalı). try/except eklenmeli.
+2. (Tamam) Kart çıkarma `ajan.kart_hazirla`'da: API hatasında sade uyarı (`belge["kart_hatasi"]`), ayrıntı terminale.
+   Sahte hatalarla (kota, bağlantı, 403, bozuk çıktı) ve AppTest ile denendi.
 3. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
 4. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
    konu araması kelime tabanlı (sınırlı).

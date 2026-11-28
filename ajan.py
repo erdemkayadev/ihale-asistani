@@ -358,6 +358,23 @@ def _hata_mesaji(hata):
     return "Yapay zekâ servisine şu an ulaşılamıyor. Birkaç dakika sonra tekrar deneyin."   # bağlantı, zaman aşımı, 429, 5xx
 
 
+def kart_hazirla(belge):
+    """Belge yüklenince ihale kartını çıkarır; hata olursa çökmez. Döner: None (sorun yok) ya da kullanıcıya gösterilecek mesaj.
+    Kart çıkmasa da belge kullanılabilir (belge["kart"] = None); API hatasında sebep söylenir, çünkü sorular da çalışmayacaktır."""
+    import rag                                                      # şartname modülü sadece belge yüklenince gerekir
+    try:
+        rag.ihale_karti(belge)                                      # künye ve kritik şartlar, alıntıları doğrulanmış
+        return None
+    except openai.APIError as hata:                                 # kota, erişim, bağlantı: sade mesaj, ayrıntı terminale
+        print(f"[API HATASI] ihale kartı: {type(hata).__name__}: {str(hata)[:300]}")
+        belge["kart"] = None
+        return _hata_mesaji(hata)
+    except Exception as hata:                                       # beklenmeyen hata (model çıktısı bozuk vb.)
+        print(f"[HATA] ihale kartı: {type(hata).__name__}: {str(hata)[:300]}")
+        belge["kart"] = None
+        return None                                                 # arayüz "kart çıkarılamadı" notunu zaten gösterir
+
+
 def sor(soru, gecmis=None, belge=None, model=None):
     """Soruyu cevaplar; OpenAI hatasında çökmez (arayüzde kırmızı hata ekranı yerine sade mesaj).
     Bağlantı, 429 ve 5xx hatalarını OpenAI kütüphanesi zaten kendisi 2 kez tekrar dener; buraya gelen hata kalıcıdır."""
