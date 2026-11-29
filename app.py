@@ -114,7 +114,11 @@ def mesaji_goster(m):
     with st.chat_message(m["rol"]):
         st.markdown(m["metin"])
         for ad, satirlar in m.get("tablolar", {}).items():       # listeyi program basar, model değil
-            st.dataframe(satirlar, hide_index=True)
+            if satirlar and "İKN" in satirlar[0]:                # İKN sütunu var: tıklanınca ihale EKAP'ta açılsın
+                st.dataframe(ajan.ekap_satirlari(satirlar), hide_index=True,
+                             column_config={"İKN": st.column_config.LinkColumn("İKN", display_text=ajan.EKAP_GOSTER)})
+            else:                                                # firma / şartname tablosu: eskisi gibi
+                st.dataframe(satirlar, hide_index=True)
         for k in m.get("kaynaklar", []):                         # şartname alıntıları: belgeden birebir, kod doğruladı
             st.markdown(f"📄 **{k['etiket']}**\n> {k['alinti']}")
         if GELISTIRICI and m.get("araclar"):

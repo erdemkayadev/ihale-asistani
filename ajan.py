@@ -196,6 +196,27 @@ def tablo_yap(ad, sonuc):
     return [{baslik: _bicim(k, satir.get(k), satir) for k, baslik in sutunlar} for satir in sonuc.get(anahtar, [])]
 
 
+# ---------- EKAP bağlantısı: tablodaki İKN tıklanınca ihale EKAP'ta açılır ----------
+
+EKAP_ADRES = "https://ekapv2.kik.gov.tr/ekap/search/"              # ihale ayrıntısı: .../search/2026_2205185 (doğrulandı)
+EKAP_GOSTER = r"#(.+)$"                                             # hücrede '#' sonrası (asıl İKN) görünsün
+IKN_DESENI = re.compile(r"^(\d{4})/(\d+)")                           # İKN başı: yıl/numara ("-4" gibi ek varsa dışarıda kalır)
+
+
+def ekap_baglantisi(ikn):
+    """İKN'den EKAP adresi: '2026/1581446-4' -> '.../search/2026_1581446#2026/1581446-4'. İKN değilse None."""
+    ikn = (ikn or "").strip()                                       # boşlukları at, None'u boş metin yap
+    eslesme = IKN_DESENI.match(ikn)                                 # yıl/numara kısmını bul
+    if not eslesme:                                                 # "-" ya da boş: bağlantı yok
+        return None
+    return f"{EKAP_ADRES}{eslesme.group(1)}_{eslesme.group(2)}#{ikn}"   # ek bağlantıdan atılır, '#' sonrası hücrede görünür
+
+
+def ekap_satirlari(satirlar):
+    """Tablo satırlarında "İKN" değerini EKAP bağlantısına çevirir (yeni sözlükler; asıl liste değişmez)."""
+    return [{**s, "İKN": ekap_baglantisi(s["İKN"])} if "İKN" in s else s for s in satirlar]   # İKN sütunu yoksa aynen
+
+
 # ---------- uydurma filtre koruması ----------
 
 DENETLENEN = ("konu", "usul", "il", "idare", "yuklenici")           # soruda geçmesi gereken parametreler
