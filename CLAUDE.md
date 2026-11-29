@@ -86,12 +86,19 @@ GELISTIRICI=1 ise `rag._json_iste` her çağrının token ve önbellek sayısın
 ## Test komutları
 ```bash
 export PYTHONIOENCODING=utf-8                                                                   # Türkçe çıktı için
-.venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname
+SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # şartname, geliştirme (Luna)
+.venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra)
 .venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
 ```
 Testler gerçek model çağırır ve para harcar. Gereksiz tekrar koşma.
-- Şartname testi (~$0,3, Terra) sadece şartname yolu (rag.py, ajan'ın sartname_sor kısmı) değişince koşulur.
+- GELİŞTİRİRKEN şartname modeli Luna: komutun başına `SARTNAME_MODEL=gpt-6-luna` (.env değişmez; load_dotenv mevcut
+  ortam değişkenini ezmez). Luna ile şartname testi ~$0,04, Terra ile ~$0,3 (2026-11-29: ikisi de 10/10).
+- PUSH ÖNCESİ bir kez Terra ile (.env'deki canlı ayar) şartname testi: model farkından çıkan hatalar burada yakalanır.
+- Şartname testi sadece şartname yolu (rag.py, ajan'ın sartname_sor kısmı) değişince koşulur.
+- Superpowers (test-driven-development vb.) kurulu: "önce başarısız test" döngüsü bu projede ücretsiz testlerle yapılır
+  (model çağırmayan birim denemeleri: filtreleri_temizle, madde_tamamla, puanla gibi fonksiyonlar). Gerçek modeli
+  çağıran testler (ui_testi, veri_testi, simulasyon) bu kurallara göre ve gerekince koşulur; bu kural önceliklidir.
 - Simülasyon: `.venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 [--sartnamesiz]`
   20 persona; şablon (doğru cevabı kod hesaplar) / serbest (Luna üretir) / şartname. Rapor: simulasyon_rapor.txt.
   200 sohbet ~$0,7 (şartnamesiz ~$0,3). Otomatik puanlama her şeyi yakalamaz: cevapları elle de oku.
