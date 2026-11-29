@@ -36,6 +36,8 @@ alıntılı okuma.
   veri_notlari, teklifi_sil, acik_ozeti.
 - `araclar.py`: Veritabanı araçları (model SQL yazmaz). Dönem metni Türkçe ay adlarıyla ("Haziran 2024 – Kasım 2026").
 - `rag.py`: Şartname okuma, madde bulma, alıntı doğrulama, ihale kartı, iş deneyimi tespiti (kodla), liste özeti.
+- `firma.py`: Firma / rakip profili. Ad eşleştirme (bellekte ad tablosu, ilk çağrıda ~2 sn), profil hesabı, profil metni
+  (`ozet`, kod yazar).
 - `veri.py`, `bulten.py`, `bulten_indir.py`: SQL yardımcıları, bülten PDF okuyucu, bülten indirici.
 - `toplu_kontrol.py`: Model çağırmadan 10 şartnamede kodun iş deneyimi tespitini basar (ücretsiz).
 - `ui_testi.py`: Şartname uçtan uca testi (10 test, gerçek model). Çıktı: `ui_testi_sonuc.txt`.
@@ -80,6 +82,14 @@ Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
 - `sonuc_listesi`: yaklaşık maliyet sütunu (kısımlıda kısmın kendi maliyeti; bilinmiyorsa boş, tüm ihalenin maliyeti
   gösterilmez) ve `sirala` = yeni (varsayılan) / bedel / yaklasik_maliyet ("en büyük ihale" soruları).
 - "İstersen ... yapayım mı?" kapanışları silinir (`teklifi_sil`).
+- Firma profili (`firma.py`, araç `firma_profili`): rakamları ve metni KOD yazar, model sadece aracı çağırır.
+  Ad biçimi: Türkçe harfsiz, kısaltma tek biçime ("A.Ş." = "Anonim Şirketi", "Ltd. Şti." = "Limited Şirketi"),
+  kelime SİLİNMEZ (Ltd. ile A.Ş. ayrı firma). Eşleşme: yazılan her kelime bir kelimenin başı. Sormadan profil
+  sadece ad birebir ya da her kelime TAM geçiyorsa ve tek firma varsa; yoksa en çok 8 aday (düğme + numaralı liste);
+  hiç yoksa tek harf hatasıyla "bunu mu demek istediniz". İş ortaklıkları aday olmaz, profilde ayrı sayılır.
+  Aday düğmesi / sıralama satırından "profili göster" modeli ÇAĞIRMAZ (`ajan.firma_dogrudan`).
+- Süzgeç korumasında `firma` önceki mesajlara (cevaplar dahil) da bakar (`GECMISE_BAKAN`): kullanıcı listeden "2" der.
+- `ajan.gecmis_notu` tablo özetini de yazar (sıralama adları, ilk satırlar, seçenekler): model "2. kim" sorusunu anlar.
 - API hataları: `ajan.sor` ve `ajan.kart_hazirla` çökmez, sade Türkçe mesaj döner (`_hata_mesaji`: kota / ayar /
   bağlantı), ayrıntıyı terminale yazar.
 
@@ -108,9 +118,10 @@ GELISTIRICI=1 ise `rag._json_iste` her çağrının token ve önbellek sayısın
 export PYTHONIOENCODING=utf-8                                                                   # Türkçe çıktı için
 SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # şartname, geliştirme (Luna, ~$0,04)
 .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra, ~$0,3)
-.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı (Luna, ~$0,01)
+.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı, 9 test (Luna, ~$0,015)
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
+.venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
 Kurallar:
@@ -132,7 +143,8 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum (2026-11-29 sonu)
-- Her şey commit'li ve push'lu (main = origin/main). Son testler: şartname 10/10 (Terra ve Luna), veritabanı 6/6.
+- Her şey commit'li ve push'lu (main = origin/main). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
+  veritabanı 9/9 (2026-11-30, firma soruları dahil), firma_testi ve baglanti_testi geçiyor.
 - Simülasyon geçmişi: 1. tur (şartname dahil, 200 sohbet) %95 → bulunan hatalar kodla düzeltildi → 2. tur
   (şartnamesiz, 200 sohbet) 242/245 (%99), $0,16. Kalan 2 hata simülatörün yanlış etiketi (sistem doğru),
   1'i "ankrada" (düzeltildi). Düzeltmeden sonra simülasyon tekrar koşulmadı.
@@ -145,7 +157,12 @@ koyuyor: otomatik tarayıcıyla gezilemedi ve aşılmaya çalışılmadı. Özel
 1. YAPILDI (2026-11-30): sonuç listesi ve açık ilan tablolarında İKN tıklanınca EKAP açılır
    (`ajan.ekap_baglantisi`: `https://ekapv2.kik.gov.tr/ekap/search/{yıl}_{numara}#{İKN}`; Erdem tarayıcıda doğruladı,
    ekli İKN'de "-4" eki atılır). Kalan: firma tablosundaki "Örnek İKN" ve cevap metnindeki İKN'ler bağlantısız.
-2. Firma / rakip profili: "X firması hangi idarelerden, hangi oranla, kaç ihale kazanıyor" (elimizdeki veriyle; EKAP'ta yok).
+2. YAPILDI (2026-11-30): firma / rakip profili (tasarım: docs/superpowers/specs/2026-11-30-firma-profili-design.md).
+   Veride sadece kazanan var; kaybedilen teklifler yok. firma_siralamasi'nın kendi ad birleştirmesi hâlâ eski (ayrı iş).
+YOL HARİTASI (Erdem onayı, 2026-11-30): Streamlit test/pilot içindir; ürün web sitesi + mobil uygulama olacak.
+   Sıra: (a) API katmanı (FastAPI): çekirdek (ajan, araclar, firma, rag) Streamlit'ten bağımsız bir kapıdan açılır;
+   (b) kullanıcı hesapları + kayıtlı sohbetler API üzerinde (Streamlit içinde YAPMA, web'e geçince çöpe gider;
+   3. madde de buna bağlı); (c) web sitesi, sonra mobil. Çekirdek fonksiyonlar arayüzden bağımsız kalmalı.
 3. Kayıtlı arama + e-posta bildirimi ("Ankara'da yeni temizlik ilanı çıkınca haber ver"): rakiplerin para kazandığı
    ana özellik. Önce bülten verisinin günlük otomatik güncellenmesi gerekir.
 4. Teklif yardımcısı: yaklaşık maliyete göre benzer ihalelerin oran dağılımı + aşırı düşük teklif sınır değeri.

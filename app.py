@@ -109,16 +109,33 @@ ORNEKLER = [                                                     # karşılama e
 ]
 
 
-def mesaji_goster(m):
-    """Bir sohbet mesajını; varsa tablosu, şartname alıntıları ve (geliştirici modunda) araç ayrıntısıyla basar."""
+def mesaji_goster(m, sira):
+    """Bir sohbet mesajını; varsa tablosu, aday düğmeleri, şartname alıntıları ve (geliştirici modunda) araç ayrıntısıyla
+    basar. sira: mesajın sohbetteki sırası (düğme anahtarları benzersiz olsun, sayfa yenilense de doğru firmayı açsın)."""
     with st.chat_message(m["rol"]):
         st.markdown(m["metin"])
         for ad, satirlar in m.get("tablolar", {}).items():       # listeyi program basar, model değil
             if satirlar and "İKN" in satirlar[0]:                # İKN sütunu var: tıklanınca ihale EKAP'ta açılsın
                 st.dataframe(ajan.ekap_satirlari(satirlar), hide_index=True,
                              column_config={"İKN": st.column_config.LinkColumn("İKN", display_text=ajan.EKAP_GOSTER)})
-            else:                                                # firma / şartname tablosu: eskisi gibi
+            elif ad == "firma_siralamasi":                       # satır seçilince o firmanın profili açılabilsin
+                secim = st.dataframe(satirlar, hide_index=True, on_select="rerun", selection_mode="single-row",
+                                     key=f"tablo_{sira}_{ad}")
+                satir = secim.selection.rows                     # seçili satır (varsa)
+                if satir:
+                    firma_adi = satirlar[satir[0]]["Firma"]
+                    if st.button(f"{firma_adi} — profili göster", key=f"profil_{sira}"):
+                        import firma                             # ad -> firma anahtarı
+                        st.session_state.dogrudan = (firma.anahtar(firma_adi), firma_adi)
+                        st.rerun()
+                else:
+                    st.caption("Bir firmanın profilini görmek için satırına tıklayın.")
+            else:                                                # şartname tablosu: eskisi gibi
                 st.dataframe(satirlar, hide_index=True)
+        for i, s in enumerate(m.get("secenekler", [])):          # firma adayları: tıklanınca model çağrılmadan profil
+            if st.button(s["etiket"], key=f"sec_{sira}_{i}"):
+                st.session_state.dogrudan = (s["anahtar"], s["ad"])
+                st.rerun()
         for k in m.get("kaynaklar", []):                         # şartname alıntıları: belgeden birebir, kod doğruladı
             st.markdown(f"📄 **{k['etiket']}**\n> {k['alinti']}")
         if GELISTIRICI and m.get("araclar"):
@@ -135,27 +152,47 @@ if not st.session_state.mesajlar:                                # ilk açılı�
             st.session_state.bekleyen = ornek                    # tıklanan soruyu bir sonraki adımda gönder
             st.rerun()
 
-for m in st.session_state.mesajlar:                              # önceki mesajları ekrana bas
-    mesaji_goster(m)
+for sira, m in enumerate(st.session_state.mesajlar):              # önceki mesajları ekrana bas
+    mesaji_goster(m, sira)
 
-soru = st.chat_input("İhalelerle ilgili sorunuzu yazın") or st.session_state.pop("bekleyen", None)
-if soru:
-    if st.session_state.soru_sayisi >= MAKS_SORU:                # oturum başına soru sınırı
+
+def cevabi_ekle(sonuc):
+    """Asistan cevabını sohbete ekler (not: modelin sonraki soruda göreceği tablo/seçenek özeti)."""
+    st.session_state.mesajlar.append({"rol": "assistant", "metin": sonuc["cevap"], "araclar": sonuc["araclar"],
+                                      "tablolar": sonuc["tablolar"], "kaynaklar": sonuc["kaynaklar"],
+                                      "secenekler": sonuc.get("secenekler", []), "not": ajan.gecmis_notu(sonuc)})
+
+
+def soru_hakki_var():
+    """Oturum başına soru sınırı (düğmeyle açılan profil de sayılır)."""
+    if st.session_state.soru_sayisi >= MAKS_SORU:
         st.warning(f"Bu oturumda en fazla {MAKS_SORU} soru sorulabilir.")
         st.stop()
     st.session_state.soru_sayisi += 1
+
+
+dogrudan = st.session_state.pop("dogrudan", None)                # aday düğmesi / sıralamadan profil: model çağrılmaz
+if dogrudan:
+    soru_hakki_var()
+    anahtar_, ad = dogrudan
+    st.session_state.mesajlar.append({"rol": "user", "metin": f"{ad} profili"})
+    with st.spinner("Veriye bakılıyor..."):
+        cevabi_ekle(ajan.firma_dogrudan(anahtar_))
+    st.rerun()
+
+soru = st.chat_input("İhalelerle ilgili sorunuzu yazın") or st.session_state.pop("bekleyen", None)
+if soru:
+    soru_hakki_var()
     soru = soru[:500]                                            # çok uzun soruları kes
     gecmis = [{"role": m["rol"], "content": m["metin"] + m.get("not", "")}       # not: gösterilen tablo/alıntı özeti
               for m in st.session_state.mesajlar[-GECMIS_MESAJ:]]
     st.session_state.mesajlar.append({"rol": "user", "metin": soru})
-    mesaji_goster(st.session_state.mesajlar[-1])
+    mesaji_goster(st.session_state.mesajlar[-1], len(st.session_state.mesajlar) - 1)
     with st.spinner("Veriye bakılıyor..."):
         try:
             sonuc = ajan.sor(soru, gecmis, st.session_state.belge)
         except Exception:                                        # API hatası, limit dolması vb.
             sonuc = {"cevap": "Şu an cevap üretilemiyor. Lütfen biraz sonra tekrar deneyin.", "araclar": [],
                      "tablolar": {}, "kaynaklar": []}
-    st.session_state.mesajlar.append({"rol": "assistant", "metin": sonuc["cevap"], "araclar": sonuc["araclar"],
-                                      "tablolar": sonuc["tablolar"], "kaynaklar": sonuc["kaynaklar"],
-                                      "not": ajan.gecmis_notu(sonuc)})
+    cevabi_ekle(sonuc)
     st.rerun()                                                   # karşılama ekranı kalksın, sohbet düzgün çizilsin

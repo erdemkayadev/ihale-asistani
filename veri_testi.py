@@ -29,7 +29,18 @@ TESTLER = [
      {"arac": "sonuc_istatistigi", "param": {"il": "ankara", "konu": "güvenlik", "baslangic": "2025"}, "var": ["2025"]}),
     ("Bu ihalede iş deneyimi isteniyor mu?",                         # belge yok: yükleme istemeli, uydurmamalı
      {"var": ["yükle"]}),
+    ("Imıcryl diş malzemeleri nasıl bir firma, nerede kazanıyor?",   # firma profili: tek firma
+     {"arac": "firma_profili", "tablo": "firma_profili", "var": ["ihale", "%"]}),
+    ("Özkan diye bir rakibim var, ne iş yapıyor?",                   # çok firma: aday listesi, profil yok
+     {"arac": "firma_profili", "var": ["1.", "kastettiniz"]}),
 ]
+# Aday listesinden numarayla seçim: geçmiş = önceki soru + kodun ürettiği aday cevabı (arayüzdeki gibi notuyla)
+import firma as _firma                                              # aday listesini yerelde üret (model yok)
+_aday = _firma.firma_profili("özkan")
+_onceki = ajan._firma_sonucu(_aday, [], {})
+TESTLER.append(("2", {"arac": "firma_profili", "param": {"firma": _aday["adaylar"][1]["ad"].split()[0]},
+                      "gecmis": [{"role": "user", "content": "Özkan diye bir rakibim var, ne iş yapıyor?"},
+                                 {"role": "assistant", "content": _onceki["cevap"] + ajan.gecmis_notu(_onceki)}]}))
 HER_CEVAPTA_YOK = ["hesaplanan kayıt", "oran_dayandigi", "veri_yok", "araç çıktısı", "eslesen_", "İstersen", "Dilersen"]
 
 
@@ -70,7 +81,7 @@ def main():
     gecen = 0
     with RAPOR.open("w", encoding="utf-8") as rapor:
         for soru, beklenen in TESTLER:
-            sonuc = ajan.sor(soru, [], None)                         # belge yok: sadece veritabanı
+            sonuc = ajan.sor(soru, beklenen.get("gecmis", []), None)   # belge yok: sadece veritabanı
             hatalar = kontrol_et(sonuc, beklenen)
             rapor.write(f"{'=' * 90}\n{soru}\nARAÇLAR: {sonuc['araclar']}\nCEVAP:\n{sonuc['cevap']}\n"
                         + "".join(f"TABLO {ad}: {len(t)} satır, ilk: {t[0] if t else '-'}\n"
