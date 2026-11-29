@@ -152,23 +152,24 @@ def _aday(a):
 
 
 def _iller(kayitlar):
-    """Her ihalenin ili: aynı İKN'nin ihale ilanı, yoksa tek ilde görünen idare. Bulunamayan sayılmaz (alt sınır)."""
+    """İl dağılımı: ihale başına bir il (Counter). Bulunamayan sayılmaz (alt sınır)."""
+    return Counter(il for il in _ihale_illeri(kayitlar).values() if il)
+
+
+def _ihale_illeri(kayitlar):
+    """Her ihalenin ili: aynı İKN'nin ihale ilanı, yoksa tek ilde görünen idare. Döner: {ihale kodu: il ya da None}."""
     kodlar = sorted({araclar._ihale_kodu(r["ikn"]) for r in kayitlar})
     ilan_il = {}
     for i in range(0, len(kodlar), 900):                            # SQLite parametre sınırı için parça parça
         parca = kodlar[i:i + 900]
         ilan_il.update(veri.sorgu(f"SELECT ikn, il FROM ilanlar WHERE il IS NOT NULL AND ikn IN "
                                   f"({','.join('?' * len(parca))})", parca))
-    tek_il, il_sayim, gorulen = _tek_il_idareler(), Counter(), set()
+    tek_il, ihale_il = _tek_il_idareler(), {}
     for r in kayitlar:
         kod = araclar._ihale_kodu(r["ikn"])
-        if kod in gorulen:                                          # kısımlı ihale bir kez sayılır
-            continue
-        gorulen.add(kod)
-        il = ilan_il.get(kod) or tek_il.get(veri.tr_kucuk(r["idare"] or ""))
-        if il:
-            il_sayim[il] += 1
-    return il_sayim
+        if kod not in ihale_il:                                     # kısımlı ihale bir kez
+            ihale_il[kod] = ilan_il.get(kod) or tek_il.get(veri.tr_kucuk(r["idare"] or ""))
+    return ihale_il
 
 
 def _yazim_kosulu(yazimlar):
@@ -245,14 +246,26 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
     aylar, uyarilar = araclar._donem(baslangic, bitis)
     if not aylar:
         return {"veri_yok": araclar.DONEM_YOK, "firma": ad, "kapsam": araclar.kapsam()["ozet"]}
-    kosul, param, hata, notlar = araclar._filtre("sonuclar", tur=tur_adi, il=il_adi, konu=konu)   # firma kesin: süzgeç
-    if hata:
-        return {"hata": hata}
+    # Firma kesin: profil HER ZAMAN tam (kullanıcı ili/işi çoğu zaman firmayı tanıtmak için söyler: "Gaziantep'te
+    # Sibort diye bir firma"). Verilen il / iş / tür ayrı satırda sayılır, tablo o ihaleleri gösterir.
     yk, yp = _yazim_kosulu(tablo[a]["adlar"])
-    kayitlar = araclar._sonuclari_getir(kosul + [yk], param + yp, aylar)   # en yeni önce
+    kayitlar = araclar._sonuclari_getir([yk], yp, aylar)            # en yeni önce
+    notlar = []
     if not kayitlar:
-        return {"veri_yok": "Bu firmanın bu dönemde" + (f" ({_ipucu_metni(il_adi, tur_adi, konu)})" if (il_adi or tur_adi or konu) else "") + " kazandığı ihale yok.",
-                "firma": ad, "donem": araclar._araliklar(aylar)}
+        return {"veri_yok": "Bu firmanın bu dönemde kazandığı ihale yok.", "firma": ad, "donem": araclar._araliklar(aylar)}
+    suzgec = _ipucu_metni(il_adi, tur_adi, konu)
+    suzulmus = kayitlar
+    if suzgec:
+        kosul, param, hata, notlar = araclar._filtre("sonuclar", tur=tur_adi, konu=konu)   # il ayrıca (aşağıda)
+        if hata:
+            return {"hata": hata}
+        if kosul:
+            uyan_ikn = {r["ikn"] for r in araclar._sonuclari_getir(kosul + [yk], param + yp, aylar)}
+            suzulmus = [r for r in suzulmus if r["ikn"] in uyan_ikn]
+        if il_adi:                                                  # il: profildeki il dağılımıyla AYNI kural
+            ihale_il = _ihale_illeri(kayitlar)
+            suzulmus = [r for r in suzulmus if ihale_il.get(araclar._ihale_kodu(r["ikn"])) == il_adi]
+            notlar = []                                             # alt sınır notu il satırında yazılıyor
 
     kodlar = {araclar._ihale_kodu(r["ikn"]) for r in kayitlar}
     oranlar = [o for o in (araclar._oran(r)[0] for r in kayitlar) if o is not None]
@@ -270,11 +283,12 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
     ortaklik_ihale = 0
     if ortak:
         ok_, op = _yazim_kosulu(ortak)
-        ortaklik_ihale = len({araclar._ihale_kodu(r["ikn"]) for r in araclar._sonuclari_getir(kosul + [ok_], param + op, aylar)})
+        ortaklik_ihale = len({araclar._ihale_kodu(r["ikn"]) for r in araclar._sonuclari_getir([ok_], op, aylar)})
     if len(oranlar) < araclar.AZ_VERI:
         uyarilar.append(f"Oran sadece {len(oranlar)} sözleşmeye dayanıyor; temkinli yorumlanmalı.")
     return {
-        "durum": "profil", "anahtar": a, "firma": ad, "benzer": benzer, "suzgec": _ipucu_metni(il_adi, tur_adi, konu),
+        "durum": "profil", "anahtar": a, "firma": ad, "benzer": benzer, "suzgec": suzgec,
+        "suzgec_ihale": len({araclar._ihale_kodu(r["ikn"]) for r in suzulmus}) if suzgec else None,
         "donem": araclar._araliklar(aylar),
         "ihale_sayisi": len(kodlar), "sozlesme_sayisi": len(kayitlar),
         "toplam_bedel_try": round(sum(r["sozlesme_bedeli"] or 0 for r in kayitlar
@@ -287,7 +301,7 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
         "idareler": [[ad_, n] for ad_, n in idare.most_common(ILK)],
         "iller": [[il, n] for il, n in _iller(kayitlar).most_common(ILK)],
         "turler": dict(tur), "ortaklik_ihale": ortaklik_ihale,
-        "sonuclar": [_satir(r) for r in kayitlar[:TABLO_SINIRI]],
+        "sonuclar": [_satir(r) for r in (suzulmus or kayitlar)[:TABLO_SINIRI]],   # süzgece uyan yoksa son sözleşmeler
         "uyarilar": notlar + uyarilar,
     }
 
@@ -367,9 +381,14 @@ def ozet(ham):
                 son += f" Kutuda {LISTE_SINIRI} firma var; aradığınız yoksa adı biraz daha yazın."
         return f"{bas}\n\n{_liste(ham['adaylar'], n)}\n\n{son}"
     p = ham
-    satirlar = [f"**{p['firma']}** — {p['donem']}" + (f" ({p['suzgec']})" if p.get("suzgec") else ""), ""]
+    satirlar = [f"**{p['firma']}** — {p['donem']}", ""]
     satirlar.append(f"- **{p['ihale_sayisi']} ihale** kazandı ({p['sozlesme_sayisi']} sözleşme), toplam "
                     f"{_tl(p['toplam_bedel_try'])}; son 6 ayda {p['son_6_ay_ihale']} ihale.")
+    if p.get("suzgec"):                                             # sorulan il / iş: profil tam, bu ayrı satır
+        alt = " (il her ihalede bulunamadığı için alt sınır)" if "il:" in p["suzgec"] else ""
+        satirlar.append(f"- **{p['suzgec']}** için: {p['suzgec_ihale']} ihale{alt}; aşağıdaki tablo bunları gösteriyor."
+                        if p["suzgec_ihale"] else
+                        f"- **{p['suzgec']}** için kazandığı ihale yok{alt}; tabloda son kazandığı sözleşmeler var.")
     if p["oran_ortanca_yuzde"] is not None:
         satirlar.append(f"- Kazanan teklif / yaklaşık maliyet: ortanca **{_yuzde(p['oran_ortanca_yuzde'])}** "
                         f"(yaklaşık {_yuzde(p['indirim_ortanca_yuzde'])} indirim; {p['oran_dayandigi_sozlesme']} sözleşmeye göre).")
@@ -387,6 +406,7 @@ def ozet(ham):
     satirlar += [f"- ⚠️ {u}" for u in p.get("uyarilar", [])]
     if p.get("benzer"):
         satirlar.append(f"\nBenzer adlı {p['benzer']} firma daha var; başkasını kastettiyseniz adı farklı yazın.")
-    satirlar.append("\nSon kazandığı sözleşmeler aşağıdaki tabloda. Bu bilgiler sadece kazandığı ihaleleri kapsar; "
+    tablo_metni = (f"{p['suzgec']} için kazandığı sözleşmeler" if p.get("suzgec_ihale") else "Son kazandığı sözleşmeler")
+    satirlar.append(f"\n{tablo_metni} aşağıdaki tabloda. Bu bilgiler sadece kazandığı ihaleleri kapsar; "
                     "kaybettiği teklifler bültende yer almaz.")
     return "\n".join(satirlar)

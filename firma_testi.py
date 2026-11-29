@@ -133,15 +133,21 @@ assert all(firma.ad_tablosu()[a["anahtar"]]["iller"].get("Tekirdağ") for a in t
 assert t["adaylar"][0]["il"].startswith("Tekirdağ")                         # etikette ipucu ili
 m = firma.ozet(t)
 assert "Tekirdağ" in m and "kastettiniz" in m and "kazandı (" not in m, m[:300]   # profil değil, seçim
-s1 = firma.firma_profili("Özkan Asbaş", il="Tekirdağ")                      # firma kesin: il profili süzer
-assert s1["durum"] == "profil" and [i for i, _ in s1["iller"]] == ["Tekirdağ"], s1.get("iller")
-assert s1["ihale_sayisi"] <= firma.firma_profili("Özkan Asbaş")["ihale_sayisi"]
+s1 = firma.firma_profili("Özkan Asbaş", il="Tekirdağ")                      # firma kesin: profil TAM, il ayrı satır + tablo
+tam = firma.firma_profili("Özkan Asbaş")
+assert s1["durum"] == "profil" and s1["ihale_sayisi"] == tam["ihale_sayisi"], (s1["ihale_sayisi"], tam["ihale_sayisi"])
+assert s1["suzgec"] == "il: Tekirdağ" and 1 <= s1["suzgec_ihale"] <= tam["ihale_sayisi"]
+assert s1["suzgec_ihale"] == dict(tam["iller"]).get("Tekirdağ")            # il sayısı profildeki il dağılımıyla aynı
+assert "il: Tekirdağ" in firma.ozet(s1) and str(s1["suzgec_ihale"]) in firma.ozet(s1)
 tek_il = next(il for il in sorted({i for a in firma.eslestir("özkan")["adaylar"] for i in firma.ad_tablosu()[a["anahtar"]]["iller"]})
               if sum(1 for a in firma.eslestir("özkan")["adaylar"] if firma.ad_tablosu()[a["anahtar"]]["iller"].get(il)) == 1)
 u = firma.firma_profili("özkan", il=tek_il)                                  # ipucuna uyan tek firma: yine sor
 assert u["durum"] == "aday" and u["ipucu_uyan"] == 1 and "Bunu mu kastettiniz" in firma.ozet(u), (tek_il, u.get("durum"))
-h = firma.firma_profili("imicryl dis", il="Hakkari")                        # firma kesin: il süzgeç (ipucu değil)
-assert h["durum"] == "profil" and h["suzgec"] == "il: Hakkari" and h["ihale_sayisi"] >= 1, h.get("durum")
+h = firma.firma_profili("imicryl dis", il="Hakkari")                        # Erdem/simülasyon: "Gaziantep'te Sibort" sorunu
+assert h["durum"] == "profil" and h["ihale_sayisi"] == firma.firma_profili("imicryl")["ihale_sayisi"]   # tam profil
+assert h["suzgec"] == "il: Hakkari" and h["suzgec_ihale"] >= 1
+z = firma.firma_profili("imicryl dis", il="Hakkari", konu="zzqxw")         # süzgece uyan yok: profil yine tam, açık not
+assert z["durum"] == "profil" and z["suzgec_ihale"] == 0 and "kazandığı ihale yok" in firma.ozet(z), firma.ozet(z)[:300]
 ozkan_iller = {i for a in firma.eslestir("özkan", sinir=None)["adaylar"] for i in firma.ad_tablosu()[a["anahtar"]]["iller"]}
 bos_il = next(i for i in sorted({i for f in firma.ad_tablosu().values() for i in f["iller"]}) if i not in ozkan_iller)
 y = firma.firma_profili("özkan", il=bos_il)                                 # belirsiz ad, uyan yok: açıkça söyle
@@ -161,3 +167,10 @@ assert ajan.firma_cagrisi_sec([c2, c3]) is c3                               # he
 assert ajan.firma_cagrisi_sec([c1]) is c1
 assert "tekrar çağırma" in ajan.MODELE_ADAY_NOTU
 print("firma_testi (çağrı seçimi): hepsi geçti")
+
+# ---------- 6. iç terim sızıntısı (simülasyon: "... değerler araç çıktısında bulunmuyor") ----------
+c = "Oran **%93,9**. Önceki yanıttaki 2025 değerleri araç çıktısında bulunmuyor. Teklif ortancası 5,5."
+assert ajan.ic_terim_sil(c) == "Oran **%93,9**. Teklif ortancası 5,5.", ajan.ic_terim_sil(c)
+assert ajan.ic_terim_sil("Sorun yok.\n\nveri_yok döndü.\nTamam.") == "Sorun yok.\n\nTamam."
+assert ajan.ic_terim_sil("Normal cevap, iç terim yok.") == "Normal cevap, iç terim yok."
+print("firma_testi (iç terim): hepsi geçti")

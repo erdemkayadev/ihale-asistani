@@ -409,6 +409,25 @@ def teklifi_sil(cevap):
     return "\n\n".join(parcalar)
 
 
+IC_TERIM = re.compile(r"araç çıktı|\bveri_yok\b|\boran_dayandigi\b|\beslesen_\w+|function_call|\btool\b",
+                      re.IGNORECASE)                                # kullanıcıya görünmemesi gereken iç terimler
+CUMLE_SONU = re.compile(r"(?<=[.!?])\s+")                           # cümle sınırı (satır içinde)
+
+
+def ic_terim_sil(cevap):
+    """İç terim geçen CÜMLEYİ siler (talimata rağmen model 'araç çıktısında bulunmuyor' yazarsa). Satır ve paragraf
+    yapısı korunur; içinde iç terim kalmayan satırlar boşalırsa atılır."""
+    satirlar = []
+    for satir in (cevap or "").split("\n"):
+        if not IC_TERIM.search(satir):
+            satirlar.append(satir)
+            continue
+        kalan = " ".join(c for c in CUMLE_SONU.split(satir) if not IC_TERIM.search(c))
+        if kalan.strip():
+            satirlar.append(kalan)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(satirlar)).strip()
+
+
 def _tarih(iso):
     """'2026-11-27' -> '27.11.2026'."""
     return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else (iso or "-")
@@ -576,6 +595,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     if supheli:                                                     # hâlâ varsa kullanıcıya açıkça söyle
         cevap += f"\n\n> ⚠️ Şu sayılar veriden doğrulanamadı, dikkate almayın: {', '.join(supheli)}"
     cevap = teklifi_sil(cevap)                                      # "İstersen ... yapayım mı?" kapanışını at
+    cevap = ic_terim_sil(cevap)                                     # "araç çıktısında yok" gibi iç terim cümlesini at
     cevap = veri_notlari(cevap, [x for s in son_silinen.values() for x in s], donem_yok)   # filtre / dönem notları
     if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
         cevap = madde_tamamla(cevap, alintilar)                     # "Madde 20" -> alıntıdaki "Madde 20.1"

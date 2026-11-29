@@ -82,6 +82,7 @@ Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
 - `sonuc_listesi`: yaklaşık maliyet sütunu (kısımlıda kısmın kendi maliyeti; bilinmiyorsa boş, tüm ihalenin maliyeti
   gösterilmez) ve `sirala` = yeni (varsayılan) / bedel / yaklasik_maliyet ("en büyük ihale" soruları).
 - "İstersen ... yapayım mı?" kapanışları silinir (`teklifi_sil`).
+- İç terim geçen cümle silinir (`ajan.ic_terim_sil`: "araç çıktısında yok" gibi; simülasyonda görüldü).
 - Firma profili (`firma.py`, araç `firma_profili`): rakamları ve metni KOD yazar, model sadece aracı çağırır.
   Ad biçimi: Türkçe harfsiz, kısaltma tek biçime ("A.Ş." = "Anonim Şirketi", "Ltd. Şti." = "Limited Şirketi"),
   kelime SİLİNMEZ (Ltd. ile A.Ş. ayrı firma). Eşleşme: yazılan her kelime bir kelimenin başı. Sormadan profil
@@ -89,7 +90,9 @@ Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
   hiç yoksa tek harf hatasıyla "bunu mu demek istediniz". İş ortaklıkları aday olmaz, profilde ayrı sayılır.
   Aday düğmesi / sıralama satırından "profili göster" modeli ÇAĞIRMAZ (`ajan.firma_dogrudan`).
   Aday etiketi: ad · ihale · iş türü · il; ilk 8 düğme, hepsi (200'e kadar) aranabilir kutuda.
-  il / konu / tur: firma KESİNSE profili süzer; belirsizse İPUCU (uyanlar başta, "uyan yok" açıkça; uyan tek firmada
+  il / konu / tur: firma KESİNSE profil yine TAM, ayrı satırda "il: X için N ihale" + tablo o ihaleler
+  (kullanıcı ili çoğu zaman firmayı tanıtmak için söyler: simülasyonda "Gaziantep'te Sibort" sadece 1 ihale
+  gösteriyordu); belirsizse İPUCU (uyanlar başta, "uyan yok" açıkça; uyan tek firmada
   da onay). Onay (`firma.yazilmis_mi`): modelin verdiği adın bir kelimesi şu anki soruda geçiyorsa hepsi geçmeli
   (model listeden/kendinden ad tamamlayamaz); hiçbiri geçmiyorsa ("2", "ilki") geçmişe bakılır.
   firma_profili çağrıldığı turda döngü biter (cevabı kod yazar; tahminle yeni çağrı yok, model çağrısı tasarrufu);
