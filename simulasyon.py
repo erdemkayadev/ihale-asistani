@@ -296,16 +296,18 @@ VERI_ARACLARI = ("sonuc_istatistigi", "sonuc_listesi", "acik_ihaleler", "firma_s
 FILTRE_DUSTU = re.compile(r"filtre\w* (uygulanmad|verilmed)|filtrelenmemi|konu filtresi yok")   # cevap kendisi itiraf ediyor
 
 
-def _konu_dustu_mu(soru, konular, cagri):
-    """Soruda personanın konusu geçiyor ama veri aracı konusuz çağrıldıysa o konu (Türkçe karaktersiz yazım da sayılır)."""
+def _konu_dustu_mu(soru, konular, cagri, iller=()):
+    """Soruda personanın konusu ya da ili geçiyor ama veri aracı o filtre olmadan çağrıldıysa onu döndürür.
+    Türkçe karaktersiz yazım ve ilk 4 harfi doğru yazım hatası ('Sivaz') da sayılır."""
     sade = lambda m: veri.tr_kucuk(m).translate(str.maketrans("çğıöşü", "cgiosu"))
-    gecen = [k for k in konular if sade(k)[:5] in sade(soru)]
-    if gecen and any(ad in cagri and not cagri[ad].get("konu") for ad in VERI_ARACLARI):
-        return gecen[0]
+    for alan, adaylar, kok in (("konu", konular, 5), ("il", iller, 4)):
+        gecen = [k for k in adaylar if sade(k)[:kok] in sade(soru)]
+        if gecen and any(ad in cagri and not cagri[ad].get(alan) for ad in VERI_ARACLARI):
+            return f"{alan}={gecen[0]}"
     return None
 
 
-def puanla(sonuc, beklenen, sure, soru="", konular=()):
+def puanla(sonuc, beklenen, sure, soru="", konular=(), iller=()):
     """Bir cevabı kontrol eder. Döner: hata listesi, her biri 'grup: ayrıntı' (boşsa geçti)."""
     if sonuc.get("hata"):                                           # ajan.sor API hatasını sade mesaja çevirdi
         return [f"api hatası: {sonuc['hata']}"]
@@ -323,8 +325,8 @@ def puanla(sonuc, beklenen, sure, soru="", konular=()):
     cagri = {ad: p for ad, p in sonuc.get("araclar", [])}            # araç adı -> son parametreleri
     if FILTRE_DUSTU.search(kucuk):
         hatalar.append("filtre düştü: cevap filtrenin uygulanmadığını söylüyor")
-    elif _konu_dustu_mu(soru, konular, cagri):
-        hatalar.append(f"filtre düştü: soruda '{_konu_dustu_mu(soru, konular, cagri)}' var, araç konusuz çağrıldı")
+    elif _konu_dustu_mu(soru, konular, cagri, iller):
+        hatalar.append(f"filtre düştü: soruda {_konu_dustu_mu(soru, konular, cagri, iller)} var, araç bu filtre olmadan çağrıldı")
     arac = beklenen.get("arac")
     if arac:
         if arac not in cagri:
@@ -384,8 +386,9 @@ def sohbet_kostur(s):
             sonuc = {"cevap": "", "araclar": [], "tablolar": {}, "kaynaklar": [], "dogrulanmayan": [],
                      "cokme": f"{type(hata).__name__}: {str(hata)[:200]}"}
         sure = time.time() - bas
-        konular = next(p["konular"] for p in PERSONALAR if p["ad"] == s["persona"])   # konu filtresi düştü mü kontrolü için
-        hatalar = [f"çökme: {sonuc['cokme']}"] if sonuc.get("cokme") else puanla(sonuc, beklenen, sure, soru, konular)
+        p = next(p for p in PERSONALAR if p["ad"] == s["persona"])   # konu / il filtresi düştü mü kontrolü için
+        hatalar = ([f"çökme: {sonuc['cokme']}"] if sonuc.get("cokme")
+                   else puanla(sonuc, beklenen, sure, soru, p["konular"], p["iller"]))
         turlar.append({"soru": soru, "cevap": sonuc.get("cevap", ""), "araclar": sonuc.get("araclar", []),
                        "tablolar": {ad: len(t) for ad, t in sonuc.get("tablolar", {}).items()},
                        "hatalar": hatalar, "sure": round(sure, 1), "cagrilar": _YEREL.cagrilar,

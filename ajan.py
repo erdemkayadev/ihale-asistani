@@ -197,11 +197,37 @@ DENETLENEN = ("konu", "usul", "il", "idare", "yuklenici")           # soruda ge�
 TURKCESIZ = str.maketrans("çğıöşüâîû", "cgiosuaiu")                 # "kırtasiye" ile "kirtasiye" aynı sayılsın
 
 
+def _bir_harf_farkli(a, b):
+    """İki kök arasında en fazla bir harf farkı var mı (değişen, eksik ya da fazla harf): 'sivaz' ~ 'sivas'."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:                 # ortak baş kısmı geç
+        i += 1
+    return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:]   # değişen / fazla / eksik harf
+
+
 def _soruda_mi(ifade, metin):
     """İfadedeki kelimelerden birinin kökü (ilk 5 harf) soruda/geçmişte geçiyor mu? 'stor perde' -> 'perdeler' de sayılır.
-    Türkçe karaktersiz yazım da sayılır: kullanıcı 'komur' yazıp model 'kömür' gönderdiyse filtre silinmez."""
+    Türkçe karaktersiz yazım ('komur' -> 'kömür') ve 5+ harfli kelimede tek harflik yazım hatası ('Sivaz' -> 'Sivas') da sayılır."""
     metin = metin.translate(TURKCESIZ)
-    return any((" " + k[:5].translate(TURKCESIZ)) in metin for k in veri.arama_metni(ifade).split())
+    kokler = [k[:5].translate(TURKCESIZ) for k in veri.arama_metni(ifade).split()]
+    if any((" " + k) in metin for k in kokler):
+        return True
+    kelimeler = {w[:5] for w in metin.split() if len(w) >= 5}       # sorudaki kelimelerin kökleri
+    return any(len(k) == 5 and any(_bir_harf_farkli(k, w) for w in kelimeler) for k in kokler)
+
+
+def veri_notlari(cevap, silinenler, donem_yok):
+    """Kodun eklediği notlar: uygulanmayan filtre (model 'Sivas'ta' dese bile sonuç il geneli değilse kullanıcı bilsin),
+    veride olmayan dönemde elimdeki dönem, Luna'nın 'verim yok' yazım hatası."""
+    cevap = re.sub(r"\bverim\b(?= (yok|bulunmuyor))", "veri", cevap)   # "verim yok" -> "veri yok"
+    if donem_yok and "2024" not in cevap:                            # kullanıcı neyi sorabileceğini bilsin
+        cevap += f"\n\nElimdeki veri şu dönemi kapsıyor: {araclar._araliklar(araclar.kapsam()['tam_aylar'])}."
+    if silinenler:
+        cevap += ("\n\n> ℹ️ Şu filtre sorunuzda tanınamadığı için uygulanmadı; sonuçlar bu filtre olmadan hesaplandı: "
+                  + ", ".join(x.replace("=", ": ") for x in sorted(set(silinenler))))   # "il=Sivas" -> "il: Sivas"
+    return cevap
 
 
 def filtreleri_temizle(parametreler, metin):
@@ -415,6 +441,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     yillar = "yıllar: " + " ".join(str(y) for y in range(2015, bugun.year + 2))   # "geçen yıl" -> 2025 yazabilsin
     kaynaklar, kullanilan, tablolar, alintilar = [soru, talimat, yillar], [], {}, []   # rakam kontrolünün izin verdiği metinler
     son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
+    son_silinen, donem_yok = {}, False                              # kodun cevaba ekleyeceği notlar için
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
     sohbet = len(soru) < 30 and SOHBET.match(veri.arama_metni(soru) or "")   # "teşekkürler", "tamam" gibi kısa mesaj
@@ -434,6 +461,9 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             if c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni)   # uydurma filtreleri at
             ham = _araci_calistir(c.name, parametreler, belge, soru)
+            son_silinen[c.name] = silinen                           # aracın son çağrısında hâlâ silinen filtre: kullanıcıya not
+            if isinstance(ham, dict) and ham.get("veri_yok") == araclar.DONEM_YOK:
+                donem_yok = True                                    # istenen dönem veride yok
             if silinen and isinstance(ham, dict):                   # modele neyin neden uygulanmadığını söyle
                 ham["uygulanmayan_filtreler"] = "Soruda geçmediği için uygulanmadı: " + ", ".join(silinen)
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
@@ -472,6 +502,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     if supheli:                                                     # hâlâ varsa kullanıcıya açıkça söyle
         cevap += f"\n\n> ⚠️ Şu sayılar veriden doğrulanamadı, dikkate almayın: {', '.join(supheli)}"
     cevap = teklifi_sil(cevap)                                      # "İstersen ... yapayım mı?" kapanışını at
+    cevap = veri_notlari(cevap, [x for s in son_silinen.values() for x in s], donem_yok)   # filtre / dönem notları
     if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
         cevap = madde_tamamla(cevap, alintilar)                     # "Madde 20" -> alıntıdaki "Madde 20.1"
         cevap = deneyim_tamamla(cevap, soru, belge)                 # oran / diğer deneyim şartı atlandıysa kod ekler

@@ -10,6 +10,7 @@ AZ_VERI = 20                 # bundan az kayda dayanan oranlarda "az veri" uyar�
 ORAN_ALT, ORAN_UST = 0.2, 1.5    # bedel / yaklaşık maliyet bu aralığın dışındaysa kaynakta şüpheli değer
 ORNEK_SAYISI = 5             # cevapta gösterilecek örnek İKN sayısı (kullanıcı EKAP'tan doğrulayabilsin)
 LISTE_SINIRI = 20            # listelerde en fazla kaç satır döner
+DONEM_YOK = "İstenen dönemde tam okunmuş ay yok."   # ajan bu mesajı görünce cevaba elimdeki dönemi ekler
 ASIL_SONUC = "İHALE SONUÇLARININ İLANLARI"
 ASIL_ILAN = "İHALE İLANLARI"
 TURLER = ["Mal", "Hizmet", "Yapım", "Danışmanlık"]
@@ -179,7 +180,7 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
         return {"hata": hata}
     aylar, uyarilar = _donem(baslangic, bitis)
     if not aylar:
-        return {"veri_yok": "İstenen dönemde tam okunmuş ay yok.", "kapsam": kapsam()["ozet"]}
+        return {"veri_yok": DONEM_YOK, "kapsam": kapsam()["ozet"]}
     kayitlar = _sonuclari_getir(kosul, param, aylar)
     if not kayitlar:
         return {"veri_yok": "Bu filtrelere uyan sonuçlanmış ihale bulunamadı.", "donem": _araliklar(aylar)}
@@ -284,7 +285,7 @@ def firma_siralamasi(tur=None, usul=None, il=None, konu=None, haric=None, idare=
         return {"hata": hata}
     aylar, uyarilar = _donem(baslangic, bitis)
     if not aylar:
-        return {"veri_yok": "İstenen dönemde tam okunmuş ay yok.", "kapsam": kapsam()["ozet"]}
+        return {"veri_yok": DONEM_YOK, "kapsam": kapsam()["ozet"]}
     kayitlar = [r for r in _sonuclari_getir(kosul, param, aylar) if r["yuklenici"]]
     if not kayitlar:
         return {"veri_yok": "Bu filtrelere uyan sonuçlanmış ihale bulunamadı.", "donem": _araliklar(aylar)}

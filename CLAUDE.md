@@ -91,6 +91,11 @@ export PYTHONIOENCODING=utf-8                                                   
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
 ```
 Testler gerçek model çağırır ve para harcar. Gereksiz tekrar koşma.
+- Şartname testi (~$0,3, Terra) sadece şartname yolu (rag.py, ajan'ın sartname_sor kısmı) değişince koşulur.
+- Simülasyon: `.venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 [--sartnamesiz]`
+  20 persona; şablon (doğru cevabı kod hesaplar) / serbest (Luna üretir) / şartname. Rapor: simulasyon_rapor.txt.
+  200 sohbet ~$0,7 (şartnamesiz ~$0,3). Otomatik puanlama her şeyi yakalamaz: cevapları elle de oku.
+- OpenAI'de proje VE organizasyon harcama limiti ayrı; ikisine de takılınabilir (2026-11-29 oldu).
 
 Beklenen iş deneyimi tespitleri (10 satır: s04 ve s07 İSTENMİYOR, diğerleri İSTENİYOR; 2026-11-29 doğrulandı):
 s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") | s03 k) %70 | s04 istenmiyor (7.3 boş)
@@ -100,6 +105,10 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 1. (Tamam) Son kod Luna+Terra ile 10/10 ve 6/6, commit 1935b6f. Push edilmedi.
 2. (Tamam) Kart çıkarma `ajan.kart_hazirla`'da: API hatasında sade uyarı (`belge["kart_hatasi"]`), ayrıntı terminale.
    Sahte hatalarla (kota, bağlantı, 403, bozuk çıktı) ve AppTest ile denendi.
-3. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
-4. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
+3. Simülasyon (200 sohbet, 2026-11-29): %95. Bulunan ve kodla düzeltilenler: Türkçe karaktersiz konu ve tek harf hatalı il
+   filtresinin silinmesi (`_soruda_mi`), silinen filtre notu ve veride olmayan dönemde kapsam notu (`veri_notlari`).
+   Açık kalanlar: "yüzde kaç indirim" sorusunda oran yerine indirim verilmeli; sonuc_listesi'nde yaklaşık maliyet yok;
+   "et" konu araması "etüt/etiket" ile karışıyor. Düzeltmelerden sonra simülasyon tekrar koşulmadı.
+4. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
+5. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
    konu araması kelime tabanlı (sınırlı).
