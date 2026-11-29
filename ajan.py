@@ -511,6 +511,8 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             silinen = []
             if c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni, gecmis_metni)   # uydurma filtreleri at
+            if c.name == "firma_profili" and "firma" in parametreler:   # model adı düzelttiyse kullanıcı onaylasın
+                parametreler = firma_onayi(parametreler, kullanici_metni + " " + gecmis_metni)
             ham = _araci_calistir(c.name, parametreler, belge, soru)
             son_silinen[c.name] = silinen                           # aracın son çağrısında hâlâ silinen filtre: kullanıcıya not
             if isinstance(ham, dict) and ham.get("veri_yok") == araclar.DONEM_YOK:
@@ -569,11 +571,18 @@ def _sor(soru, gecmis=None, belge=None, model=None):
 def _firma_sonucu(ham, kullanilan, tablolar):
     """firma_profili sonucundan ajan cevabı: metni kod yazar; adaylar düğme olarak gösterilsin diye 'secenekler'."""
     import firma
-    secenekler = [{"anahtar": x["anahtar"], "ad": x["ad"], "etiket": f"{x['ad']} · {x['ihale']} ihale"}
+    secenekler = [{"anahtar": x["anahtar"], "ad": x["ad"], "etiket": firma.aday_etiketi(x)}   # ad · ihale · tür · il
                   for x in ham.get("adaylar", [])] if ham.get("durum") in ("aday", "oneri") else []
     return {"cevap": firma.ozet(ham), "araclar": kullanilan,
             "tablolar": {k: v for k, v in tablolar.items() if k == "firma_profili"},   # profilde sadece kendi tablosu
             "kaynaklar": [], "dogrulanmayan": [], "secenekler": secenekler}
+
+
+def firma_onayi(parametreler, metin):
+    """Model araca kullanıcının yazmadığı bir ad verdiyse (adı kendisi düzeltti/tamamladı) onay=True:
+    tek firma bulunsa bile kod 'Bunu mu kastettiniz?' diye sorar. metin: soru + önceki mesajlar."""
+    import firma
+    return {**parametreler, "onay": not firma.yazilmis_mi(parametreler.get("firma", ""), metin)}
 
 
 def firma_dogrudan(anahtar_):
@@ -594,7 +603,9 @@ def gecmis_notu(sonuc):
         elif ad in ("sonuc_listesi", "firma_profili"):              # "ilk ihale", "o ihaleyi kim aldı"
             not_ += "\n[İlk satırlar: " + "; ".join(f"{s.get('İKN')} – {s.get('Kazanan', s.get('İdare'))}" for s in t[:5]) + "]"
     if sonuc.get("secenekler"):                                     # aday listesi: "2" ya da "ikincisi" anlaşılsın
-        not_ += "\n[Seçenekler: " + "; ".join(f"{i + 1}. {x['ad']}" for i, x in enumerate(sonuc["secenekler"])) + "]"
+        import firma                                                # sadece metinde numaralı olanlar (token tasarrufu)
+        not_ += "\n[Seçenekler: " + "; ".join(f"{i + 1}. {x['ad']}"
+                                              for i, x in enumerate(sonuc["secenekler"][:firma.ADAY_SINIRI])) + "]"
     if sonuc.get("kaynaklar"):
         not_ += "\n[Şartname kaynakları gösterildi: " + "; ".join(k["etiket"] for k in sonuc["kaynaklar"]) + "]"
     return not_

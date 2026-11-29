@@ -109,6 +109,17 @@ ORNEKLER = [                                                     # karşılama e
 ]
 
 
+DUGME_SAYISI = 8                                    # aday listesinde düğme olarak gösterilen ilk firma sayısı
+
+
+def _kutudan_sec(anahtar_kutu, secenekler):
+    """Arama kutusundan firma seçilince: profil bir sonraki çizimde model çağrılmadan açılır."""
+    i = st.session_state.get(anahtar_kutu)
+    if i is not None:
+        st.session_state.dogrudan = (secenekler[i]["anahtar"], secenekler[i]["ad"])
+        st.session_state[anahtar_kutu] = None                    # kutu boşalsın (aynı firma tekrar seçilebilsin)
+
+
 def mesaji_goster(m, sira):
     """Bir sohbet mesajını; varsa tablosu, aday düğmeleri, şartname alıntıları ve (geliştirici modunda) araç ayrıntısıyla
     basar. sira: mesajın sohbetteki sırası (düğme anahtarları benzersiz olsun, sayfa yenilense de doğru firmayı açsın)."""
@@ -132,10 +143,16 @@ def mesaji_goster(m, sira):
                     st.caption("Bir firmanın profilini görmek için satırına tıklayın.")
             else:                                                # şartname tablosu: eskisi gibi
                 st.dataframe(satirlar, hide_index=True)
-        for i, s in enumerate(m.get("secenekler", [])):          # firma adayları: tıklanınca model çağrılmadan profil
+        secenekler = m.get("secenekler", [])
+        for i, s in enumerate(secenekler[:DUGME_SAYISI]):        # ilk adaylar düğme: tıklanınca model çağrılmadan profil
             if st.button(s["etiket"], key=f"sec_{sira}_{i}"):
                 st.session_state.dogrudan = (s["anahtar"], s["ad"])
                 st.rerun()
+        if len(secenekler) > DUGME_SAYISI:                       # hepsi: yazdıkça süzülen kutu (ad, il, iş türü)
+            st.selectbox(f"Tüm {len(secenekler)} firma içinde ara", options=range(len(secenekler)), index=None,
+                         format_func=lambda i: secenekler[i]["etiket"], key=f"hepsi_{sira}",
+                         placeholder="Firma adı, il ya da iş türü yazın…",
+                         on_change=_kutudan_sec, args=(f"hepsi_{sira}", secenekler))
         for k in m.get("kaynaklar", []):                         # şartname alıntıları: belgeden birebir, kod doğruladı
             st.markdown(f"📄 **{k['etiket']}**\n> {k['alinti']}")
         if GELISTIRICI and m.get("araclar"):

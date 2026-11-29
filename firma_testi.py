@@ -23,13 +23,28 @@ assert firma.eslestir("imicryl dis malzemeleri")["tur"] == "tek"            # ta
 s = firma.eslestir("imcryl")                                                # yazım hatası: öneri, doğrudan profil değil
 assert s["tur"] == "oneri" and s["adaylar"], s
 assert firma.eslestir("zzqxw")["tur"] == "yok"                              # hiç yok
-s = firma.eslestir("özkan")                                                 # 130 farklı adda geçiyor: aday listesi
-assert s["tur"] == "aday" and len(s["adaylar"]) == 8 and s["daha_fazla"] > 0, s
+s = firma.eslestir("özkan")                                                 # 100+ firmada geçiyor: aday listesi
+assert s["tur"] == "aday" and s["toplam"] > firma.ADAY_SINIRI, s["toplam"]
+assert len(s["adaylar"]) == min(s["toplam"], firma.LISTE_SINIRI)            # hepsi seçilebilsin (kutu), 200'e kadar
 assert all(not firma.ORTAKLIK.search(a["anahtar"]) for a in s["adaylar"])  # ortaklık aday olmaz
 assert s["adaylar"][0]["ihale"] >= s["adaylar"][-1]["ihale"]                # çok kazanan önce
+assert all("is_turu" in a and "il" in a for a in s["adaylar"])              # rakibi tanımak için iş türü ve il
+assert s["adaylar"][0]["is_turu"] in ("Mal", "Hizmet", "Yapım", "Danışmanlık")   # en çok kazandığı iş türü
+assert sum(1 for a in s["adaylar"] if a["il"]) > len(s["adaylar"]) // 2     # çoğunun ili bulunur
 bas = time.time()
-firma.eslestir("temizlik")                                                  # en geniş kelimelerden biri
-assert time.time() - bas < 1.0, "eşleştirme yavaş"                          # tablo hazırken 1 sn'den kısa
+s = firma.eslestir("temizlik")                                              # en geniş kelimelerden biri
+assert time.time() - bas < 2.0, f"eşleştirme yavaş: {time.time() - bas:.1f} sn"   # il/iş türü dahil 2 sn'den kısa
+assert len(s["adaylar"]) == firma.LISTE_SINIRI and s["toplam"] > firma.LISTE_SINIRI
+
+# ---------- 1b. model kullanıcının yazmadığı adı gönderirse onay ----------
+import veri                                                                 # arama metni
+assert not firma.yazilmis_mi("Imıcryl", veri.arama_metni("Imıcrl nasıl bir firma?"))   # model düzeltti: onay iste
+assert firma.yazilmis_mi("Özkan A.Ş.", veri.arama_metni("özkan nasıl bir firma"))      # şirket türü eki sayılmaz
+assert firma.yazilmis_mi("Özkanlar Tabuldot Temizlik İnşaat Limited Şirketi",
+                         veri.arama_metni("2 ... 2. Özkanlar Tabuldot Temizlik İnşaat ..."))   # listeden seçim
+o = firma.firma_profili("Imıcryl", onay=True)                               # tek firma ama onay gerekli
+assert o["durum"] == "aday" and len(o["adaylar"]) == 1, o.get("durum")
+assert "Bunu mu kastettiniz" in firma.ozet(o)
 
 # ---------- 2. profil: rakamlar doğrudan SQL ile aynı mı ----------
 import araclar                                                              # ortak kurallar (dönem, asıl sonuç)
@@ -59,6 +74,8 @@ d = firma.firma_profili("imicryl", baslangic="2010-01-01", bitis="2010-12-31")
 assert d.get("veri_yok") == araclar.DONEM_YOK, d                            # veride olmayan dönem çökmez
 a = firma.firma_profili("özkan")                                            # aday listesi metni numaralı
 assert a["durum"] == "aday" and "1. " in firma.ozet(a) and "2. " in firma.ozet(a)
+assert "8. " in firma.ozet(a) and "\n9. " not in firma.ozet(a)               # metinde sadece ilk 8 numaralı
+assert "kutu" in firma.ozet(a)                                              # kalanlar arama kutusundan seçilir
 assert "bulamadım" in firma.ozet(firma.firma_profili("zzqxw"))
 o = firma.firma_profili(anahtar_=p["anahtar"])                              # düğme yolu: eşleştirme atlanır
 assert o["durum"] == "profil" and o["ihale_sayisi"] == p["ihale_sayisi"]
@@ -88,6 +105,14 @@ n = ajan.gecmis_notu({"tablolar": {"firma_siralamasi": [{"Sıra": "1", "Firma": 
 assert "1. A Ltd" in n and "2. B AŞ" in n, n                                # model "2. kim" sorusunu anlasın
 n = ajan.gecmis_notu({"tablolar": {}, "secenekler": [{"anahtar": "x", "etiket": "X Ltd · 3 ihale", "ad": "X Ltd"}]})
 assert "1. X Ltd" in n, n
+r = ajan._firma_sonucu(firma.firma_profili("özkan"), [], {})                # düğme etiketinde iş türü ve il
+assert len(r["secenekler"]) == min(firma.eslestir("özkan")["toplam"], firma.LISTE_SINIRI)
+assert any(s_["etiket"].count(" · ") >= 3 for s_ in r["secenekler"]), r["secenekler"][0]   # ad · N ihale · tür · il
+assert ajan.gecmis_notu(r).count("; ") == firma.ADAY_SINIRI - 1             # modelin notunda sadece ilk 8
+p_ = ajan.firma_onayi({"firma": "Imıcryl"}, veri.arama_metni("Imıcrl nasıl bir firma?"))
+assert p_["onay"] is True                                                   # model adı düzeltti: kod onay ister
+p_ = ajan.firma_onayi({"firma": "Imıcryl"}, veri.arama_metni("Imıcryl nasıl bir firma?"))
+assert p_["onay"] is False
 assert any(t["name"] == "firma_profili" for t in ajan.ARAC_TANIMLARI)       # araç modele tanıtıldı
 
 print("firma_testi: hepsi geçti")
