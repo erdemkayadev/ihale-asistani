@@ -10,7 +10,8 @@ AZ_VERI = 20                 # bundan az kayda dayanan oranlarda "az veri" uyar�
 ORAN_ALT, ORAN_UST = 0.2, 1.5    # bedel / yaklaşık maliyet bu aralığın dışındaysa kaynakta şüpheli değer
 ORNEK_SAYISI = 5             # cevapta gösterilecek örnek İKN sayısı (kullanıcı EKAP'tan doğrulayabilsin)
 LISTE_SINIRI = 20            # listelerde en fazla kaç satır döner
-DONEM_YOK = "İstenen dönemde tam okunmuş ay yok."   # ajan bu mesajı görünce cevaba elimdeki dönemi ekler
+KISA_KELIME = 2              # bu uzunlukta ve daha kısa konu kelimesi tam kelime aranır ("et" "etüt"ü bulmasın; "süt" "sütü"yü bulsun)
+DONEM_YOK ="İstenen dönemde tam okunmuş ay yok."   # ajan bu mesajı görünce cevaba elimdeki dönemi ekler
 ASIL_SONUC = "İHALE SONUÇLARININ İLANLARI"
 ASIL_ILAN = "İHALE İLANLARI"
 TURLER = ["Mal", "Hizmet", "Yapım", "Danışmanlık"]
@@ -70,14 +71,22 @@ def _ayir(metin):
 def _kelimeler(metin, kelime_basi=False):
     """LIKE kalıpları. kelime_basi=True: '% perde%' (kelime 'perde' ile başlamalı; 'stor perde' gibi ifade de olur);
     False: '%perde%' (metnin herhangi bir yeri: idare ve firma adı için)."""
-    on = "% " if kelime_basi else "%"
-    return [f"{on}{k}%" for k in _ayir(metin)]
+    if not kelime_basi:
+        return [f"%{k}%" for k in _ayir(metin)]
+    kaliplar = []
+    for k in _ayir(metin):
+        if len(k) <= KISA_KELIME:                                   # "et": tam kelime ("etüt", "etiket" eşleşmesin)
+            kaliplar += [f"% {k} %", f"% {k}"]                      # ortada ya da sonda
+        else:
+            kaliplar.append(f"% {k}%")                              # kelime başı: "perde" -> "perdeler" de olur
+    return kaliplar
 
 
 def _eslesen(konu, kelimeler):
     """Konuda hangi arama kelimesi geçti? Yanlış eşleşmeyi (ör. 'stor' -> 'storage') görünür kılmak için."""
-    metin = veri.arama_metni(konu) or ""
-    return next((k for k in _ayir(kelimeler) if f" {k}" in metin), None) if kelimeler else None
+    metin = (veri.arama_metni(konu) or "") + " "                    # sonda boşluk: tam kelime kontrolü için
+    return next((k for k in _ayir(kelimeler) if (f" {k} " if len(k) <= KISA_KELIME else f" {k}") in metin),
+                None) if kelimeler else None
 
 
 def _ihale_kodu(ikn):
@@ -160,13 +169,34 @@ SONUC_ALANLARI = ["ikn", "idare", "konu", "bulten_tarihi", "ihale_tarihi", "usul
                   "kisim_yaklasik", "kisimli", "sozlesme_bedeli", "para_birimi", "teklif_sayisi", "yuklenici"]
 
 
-def _sonuclari_getir(kosul, param, aylar=None, sinir=None):
-    """Asıl sonuç kayıtlarını sözlük listesi olarak getirir."""
+# Sözleşmenin kendi yaklaşık maliyeti: kısımlı ihalede kısmın maliyeti (biliniyorsa), değilse ihalenin. Sadece TL.
+# _kendi_yaklasik ile aynı kural (SQL'de sıralama için).
+YAKLASIK_SQL = ("CASE WHEN COALESCE(para_birimi, 'TRY') != 'TRY' THEN NULL "
+                "WHEN COALESCE(kisimli, 0) = 0 THEN yaklasik_maliyet "
+                "WHEN kisim_yaklasik > 0 AND kisim_yaklasik < yaklasik_maliyet - 0.01 THEN kisim_yaklasik END")
+SIRALAMA = {"yeni": "bulten_tarihi DESC",                           # varsayılan: en yeni sonuç ilanı önce
+            "bedel": "CASE WHEN COALESCE(para_birimi, 'TRY') = 'TRY' THEN sozlesme_bedeli END DESC NULLS LAST",
+            "yaklasik_maliyet": f"{YAKLASIK_SQL} DESC NULLS LAST"}
+
+
+def _kendi_yaklasik(r):
+    """Sözleşmenin kendi yaklaşık maliyeti (TL). Kısımlı ihalede kısmın maliyeti bilinmiyorsa None:
+    tüm ihalenin maliyeti tek kısmınki gibi gösterilmez."""
+    if (r["para_birimi"] or "TRY") != "TRY":
+        return None
+    if not r["kisimli"]:
+        return r["yaklasik_maliyet"]
+    kisim, yaklasik = r["kisim_yaklasik"], r["yaklasik_maliyet"]
+    return kisim if kisim and yaklasik and 0 < kisim < yaklasik - 0.01 else None
+
+
+def _sonuclari_getir(kosul, param, aylar=None, sinir=None, siralama="yeni"):
+    """Asıl sonuç kayıtlarını sözlük listesi olarak getirir. siralama: SIRALAMA anahtarı."""
     kosul = [f"ilan_turu = '{ASIL_SONUC}'"] + kosul
     if aylar is not None:
         kosul.append("substr(bulten_tarihi, 1, 7) IN (" + ",".join("?" * len(aylar)) + ")"); param = param + aylar
     sql = (f"SELECT {', '.join(SONUC_ALANLARI)} FROM sonuclar WHERE {' AND '.join(kosul)} "
-           f"ORDER BY bulten_tarihi DESC" + (f" LIMIT {int(sinir)}" if sinir else ""))
+           f"ORDER BY {SIRALAMA[siralama]}" + (f" LIMIT {int(sinir)}" if sinir else ""))
     return [dict(zip(SONUC_ALANLARI, s)) for s in veri.sorgu(sql, param)]
 
 
@@ -206,6 +236,7 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
         "ihale_sayisi": len({_ihale_kodu(r["ikn"]) for r in kayitlar}),
         "oran_dayandigi_sozlesme": len(oranlar),
         "oran_ortanca_yuzde": round(100 * statistics.median(oranlar), 1) if oranlar else None,
+        "indirim_ortanca_yuzde": round(100 - 100 * statistics.median(oranlar), 1) if oranlar else None,   # "yüzde kaç indirim" sorusu
         "oran_ceyrekler_yuzde": [round(100 * q, 1) for q in statistics.quantiles(oranlar, n=4)][0::2] if len(oranlar) >= 4 else None,
         "teklif_sayisi_ortanca": statistics.median(teklifler) if teklifler else None,
         "tek_teklif_yuzde": round(100 * sum(t == 1 for t in teklifler) / len(teklifler), 1) if teklifler else None,
@@ -222,8 +253,13 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
     return sonuc
 
 
-def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=None, yuklenici=None, baslangic=None, bitis=None):
-    """Tek tek sonuçlanmış ihaleler (en yeniden eskiye): kim, ne kadara, kaç teklifle kazandı."""
+def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=None, yuklenici=None, baslangic=None, bitis=None,
+                  sirala=None):
+    """Tek tek sonuçlanmış ihaleler: kim, ne kadara, kaç teklifle kazandı. sirala: 'yeni' (varsayılan, en yeniden eskiye),
+    'bedel' (sözleşme bedeli büyükten), 'yaklasik_maliyet' (yaklaşık maliyet büyükten)."""
+    sirala = sirala or "yeni"
+    if sirala not in SIRALAMA:
+        return {"hata": f"Geçersiz sıralama: {sirala}. Seçenekler: {', '.join(SIRALAMA)}"}
     kosul, param, hata, notlar = _filtre("sonuclar", tur, usul, il, konu, idare, yuklenici, haric)
     if hata:
         return {"hata": hata}
@@ -234,20 +270,24 @@ def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     ikn_listesi = [r[0] for r in veri.sorgu(f"SELECT ikn FROM sonuclar WHERE ilan_turu = '{ASIL_SONUC}'"
                                              + "".join(f" AND {k}" for k in kosul), param)]
     toplam, ihale = len(ikn_listesi), len({_ihale_kodu(i) for i in ikn_listesi})
-    kayitlar = _sonuclari_getir(kosul, param, sinir=LISTE_SINIRI)
+    kayitlar = _sonuclari_getir(kosul, param, sinir=LISTE_SINIRI, siralama=sirala)
     liste = []
     for r in kayitlar:
         oran, neden = _oran(r)
         liste.append({"ikn": r["ikn"], "idare": r["idare"], "konu": (r["konu"] or "")[:100],
                       "eslesen_kelime": _eslesen(r["konu"], konu), "usul": r["usul"],
                       "sonuc_ilani": r["bulten_tarihi"], "yuklenici": r["yuklenici"],
+                      "yaklasik_maliyet": _kendi_yaklasik(r),       # kısımlıda kısmın kendi maliyeti; bilinmiyorsa boş
                       "sozlesme_bedeli": r["sozlesme_bedeli"], "para_birimi": r["para_birimi"],
                       "teklif_sayisi": r["teklif_sayisi"],
                       "oran_yuzde": round(100 * oran, 1) if oran else None,
                       "oran_yok_nedeni": neden})
     uyarilar = notlar + (["Bazı aylar eksik okundu; liste tam olmayabilir."] if kapsam()["eksik_aylar"] else [])
-    return {"eslesen_sozlesme": toplam, "eslesen_ihale": ihale, "gosterilen": len(liste), "sonuclar": liste,
-            "uyarilar": uyarilar}
+    if sirala == "yaklasik_maliyet":
+        uyarilar.append("Kısımlı ihalelerde kısmın kendi yaklaşık maliyeti bilinmiyorsa o sözleşme sıralamada sona kalır; "
+                        "döviz sözleşmeler sıralamaya girmez.")
+    return {"eslesen_sozlesme": toplam, "eslesen_ihale": ihale, "gosterilen": len(liste), "siralama": sirala,
+            "sonuclar": liste, "uyarilar": uyarilar}
 
 
 def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=None):

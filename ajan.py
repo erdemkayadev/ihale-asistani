@@ -102,14 +102,18 @@ ARAC_TANIMLARI = [
      "description": "Veritabanında hangi ayların tam okunduğunu ve son bülten tarihini verir. Dönem sorularından önce kullan.",
      "parameters": {"type": "object", "properties": {}}},
     {"type": "function", "name": "sonuc_istatistigi",
-     "description": "Sonuçlanmış ihalelerin özeti: kazanan teklifin yaklaşık maliyete oranı (ortanca, %), teklif sayısı, "
-                    "tek teklif oranı. 'Ne kadara gider, kaç teklif gelir, rekabet nasıl' soruları için.",
+     "description": "Sonuçlanmış ihalelerin özeti: kazanan teklifin yaklaşık maliyete oranı (ortanca, %), indirim oranı "
+                    "(100 - oran: 'yüzde kaç indirimle/kırımla alınıyor' sorusu için indirim_ortanca_yuzde'yi ver), "
+                    "teklif sayısı, tek teklif oranı. 'Ne kadara gider, kaç teklif gelir, rekabet nasıl' soruları için.",
      "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH}}},
     {"type": "function", "name": "sonuc_listesi",
-     "description": "Tek tek sonuçlanmış ihaleler: kim kazandı, ne kadara, kaç teklifle. En fazla 20 satır, en yeniden eskiye. "
-                    "Firma ya da idare geçmişi, örnek ihaleler için.",
+     "description": "Tek tek sonuçlanmış ihaleler: kim kazandı, ne kadara, yaklaşık maliyeti, kaç teklifle. En fazla 20 satır. "
+                    "Firma ya da idare geçmişi, örnek ihaleler, 'en büyük / en yüksek bedelli ihale' için.",
      "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH,
-                    "yuklenici": {"type": "string", "description": "Kazanan firma adında geçecek ifade"}}}},
+                    "yuklenici": {"type": "string", "description": "Kazanan firma adında geçecek ifade"},
+                    "sirala": {"type": "string", "enum": ["yeni", "bedel", "yaklasik_maliyet"],
+                               "description": "yeni: en yeni önce (varsayılan); bedel: sözleşme bedeli büyükten; "
+                                              "yaklasik_maliyet: yaklaşık maliyeti büyükten"}}}},
     {"type": "function", "name": "firma_siralamasi",
      "description": "En çok ihale kazanan ilk 10 firma: kazandığı ihale ve sözleşme sayısı, toplam TL bedel, örnek İKN. "
                     "'En çok kim kazanıyor, rakipler kim, pazarın büyük oyuncuları' soruları için.",
@@ -158,6 +162,7 @@ def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
 
 LISTE_ARACLARI = {                                                  # araç adı -> (sonuçtaki liste anahtarı, sütunlar)
     "sonuc_listesi": ("sonuclar", [("ikn", "İKN"), ("yuklenici", "Kazanan"), ("sozlesme_bedeli", "Bedel"),
+                                   ("yaklasik_maliyet", "Yaklaşık maliyet"),
                                    ("oran_yuzde", "Oran %"), ("teklif_sayisi", "Teklif"), ("sonuc_ilani", "Sonuç ilanı"),
                                    ("konu", "Konu"), ("idare", "İdare"), ("usul", "Usul")]),
     "acik_ihaleler": ("ilanlar", [("ikn", "İKN"), ("ihale_tarihi", "Teklif tarihi"), ("konu", "Konu"), ("il", "İl"),
@@ -173,6 +178,8 @@ def _bicim(anahtar, deger, satir):
     """Hücre metni: bedel Türkçe binlik ayraçla ve para birimiyle, boşlar '-'."""
     if deger is None or deger == "":
         return "-"
+    if anahtar == "yaklasik_maliyet":                               # her zaman TL (döviz satırında boş)
+        return f"{deger:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " TRY"
     if anahtar in ("sozlesme_bedeli", "toplam_bedel_try"):
         metin = f"{deger:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")   # 1234567.5 -> 1.234.567,50
         return f"{metin} {satir.get('para_birimi') or 'TRY'}"
@@ -198,13 +205,15 @@ TURKCESIZ = str.maketrans("çğıöşüâîû", "cgiosuaiu")                 # "
 
 
 def _bir_harf_farkli(a, b):
-    """İki kök arasında en fazla bir harf farkı var mı (değişen, eksik ya da fazla harf): 'sivaz' ~ 'sivas'."""
+    """İki kök arasında en fazla bir yazım farkı var mı (değişen, eksik, fazla ya da yer değiştiren iki komşu harf):
+    'sivaz' ~ 'sivas', 'ankra' ~ 'ankar'."""
     if abs(len(a) - len(b)) > 1:
         return False
     i = 0
     while i < min(len(a), len(b)) and a[i] == b[i]:                 # ortak baş kısmı geç
         i += 1
-    return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:]   # değişen / fazla / eksik harf
+    yer_degisti = a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:]   # "ankra" / "ankar": r ile a yer değiştirmiş
+    return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:] or yer_degisti   # değişen / fazla / eksik harf
 
 
 def _soruda_mi(ifade, metin):

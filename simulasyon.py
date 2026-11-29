@@ -108,15 +108,20 @@ def sablon_sohbet(p, rnd):
     """Personanın konu/il bilgisiyle soru üretir. Beklenti: hangi araç, hangi filtre, cevapta hangi doğru sayı."""
     konu, il = rnd.choice(p["konular"]), rnd.choice(p["iller"])
     il2 = rnd.choice([i for i in ["Ankara", "İzmir", "Bursa", "Konya", "Antalya", "Adana", "Samsun"] if i != il])
-    tip = rnd.choices(["oran", "teklif", "yil", "firma", "acik", "usul", "takip", "veri_yok", "belgesiz", "kapsam_disi"],
-                      weights=[3, 2, 2, 2, 2, 1, 2, 1, 1, 1])[0]
+    tip = rnd.choices(["oran", "teklif", "yil", "firma", "acik", "usul", "takip", "veri_yok", "belgesiz", "kapsam_disi", "buyuk"],
+                      weights=[3, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1])[0]
     bul, korunan = _bulunma(il), (konu, il, il2)
     u = lambda m: uslupla(m, p, rnd, korunan)                       # kısaltma: üslubu uygula
     oran = {"arac": "sonuc_istatistigi", "param": {"il": il, "konu": konu}, "anahtar": "oran"}
     if tip == "oran":
-        m = rnd.choice([f"{bul} {konu} ihaleleri kaça gidiyor?", f"{il} {konu} ihalelerinde kazanan teklif yaklaşık maliyetin yüzde kaçı?",
-                        f"{bul} {konu} işleri ortalama yüzde kaç indirimle alınıyor?"])
+        if rnd.random() < 0.3:                                      # indirim sorusu: cevap 100 - oran olmalı
+            return "indirim", "orta", _tur([u(f"{bul} {konu} işleri ortalama yüzde kaç indirimle alınıyor?")],
+                                           [{**oran, "anahtar": "indirim"}])
+        m = rnd.choice([f"{bul} {konu} ihaleleri kaça gidiyor?", f"{il} {konu} ihalelerinde kazanan teklif yaklaşık maliyetin yüzde kaçı?"])
         return tip, "kolay", _tur([u(m)], [oran])
+    if tip == "buyuk":                                              # sıralama: en yüksek bedelli sözleşme
+        return tip, "orta", _tur([u(f"{bul} {konu} ihalelerinde en yüksek bedelli sözleşme hangisi?")],
+                                 [{"arac": "sonuc_listesi", "param": {"il": il, "konu": konu, "sirala": "bedel"}, "tablo": True}])
     if tip == "teklif":
         if rnd.random() < 0.5:
             return tip, "kolay", _tur([u(f"{konu} ihalelerine genelde kaç teklif geliyor?")],
@@ -279,8 +284,9 @@ def _anahtar_sayilar(anahtar, sonuc):
     if "veri_yok" in sonuc or "hata" in sonuc:
         return []
     if anahtar == "oran" and sonuc.get("oran_ortanca_yuzde") is not None:
-        x = sonuc["oran_ortanca_yuzde"]
-        return [x, round(100 - x, 1)]                               # "yüzde kaç indirimle" sorusunda 100 - oran da doğru
+        return [sonuc["oran_ortanca_yuzde"]]
+    if anahtar == "indirim" and sonuc.get("indirim_ortanca_yuzde") is not None:
+        return [sonuc["indirim_ortanca_yuzde"]]                     # "yüzde kaç indirimle" sorusu: 100 - oran
     if anahtar == "teklif":
         return [s for s in (sonuc.get("teklif_sayisi_ortanca"), sonuc.get("tek_teklif_yuzde")) if s is not None]
     if anahtar == "acik" and sonuc.get("toplam_eslesen"):

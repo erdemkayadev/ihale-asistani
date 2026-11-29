@@ -107,8 +107,10 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
    Sahte hatalarla (kota, bağlantı, 403, bozuk çıktı) ve AppTest ile denendi.
 3. Simülasyon (200 sohbet, 2026-11-29): %95. Bulunan ve kodla düzeltilenler: Türkçe karaktersiz konu ve tek harf hatalı il
    filtresinin silinmesi (`_soruda_mi`), silinen filtre notu ve veride olmayan dönemde kapsam notu (`veri_notlari`).
-   Açık kalanlar: "yüzde kaç indirim" sorusunda oran yerine indirim verilmeli; sonuc_listesi'nde yaklaşık maliyet yok;
-   "et" konu araması "etüt/etiket" ile karışıyor. Düzeltmelerden sonra simülasyon tekrar koşulmadı.
+   Sonra düzeltilenler: `indirim_ortanca_yuzde` alanı; sonuc_listesi'nde yaklaşık maliyet sütunu ve `sirala`
+   (yeni / bedel / yaklasik_maliyet); 1-2 harfli konu kelimesi ("et", "su") tam kelime aranır (`KISA_KELIME`);
+   yer değiştiren iki harf ("ankrada") tanınır. Tekrar simülasyon (şartnamesiz, 200 sohbet): 242/245 (%99), $0,16;
+   kalan 2 hata Luna'nın yanlış etiketi (sistem doğru), 1'i "ankrada" (düzeltildi).
 4. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
 5. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
    konu araması kelime tabanlı (sınırlı).
