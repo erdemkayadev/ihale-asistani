@@ -1,4 +1,5 @@
 # ihale-asistani — proje notları (Claude Code için)
+Son güncelleme: 2026-11-29. Yeni oturum: önce "Durum" ve "Sıradaki işler" bölümlerini oku.
 
 ## Kullanıcı ve çalışma kuralları
 - Kullanıcı: Erdem. Türkçe, kısa ve doğrudan yaz. Kodu sen yaz; kodda her satıra kısa Türkçe açıklama yorumu koy.
@@ -6,118 +7,159 @@
 - Uydurma rakam/bilgi YOK. Bilmiyorsan "bilinmiyor" de ya da dosyadan/çıktıdan doğrula.
 - Deneme-yanılma ile kullanıcıyı yorma: değişikliği önce kendin test et (testler aşağıda), sonra sun.
 - Ekran görüntüsü isteme; doğrulamayı terminal çıktısı veren test betikleriyle yap.
-- GÜVENLİK: `.env` (OpenAI anahtarı, APP_SIFRE) ve `ihaleler.db` ASLA commit edilmez. Commit öncesi `git status` kontrol et.
-  `ihaleler.db` üzerinde DELETE gibi bir işlemden önce yedek al (`cp ihaleler.db ihaleler_yedek_<tarih>.db`).
-- Ortam: Windows, dal `main`, sanal ortam `.venv`.
-  Claude Code'un kabuğunda `python` sistem Python'una (C:\Python315, paketsiz) gider: her zaman `.venv/Scripts/python.exe` kullan.
-  Konsol Türkçe karakter için `PYTHONIOENCODING=utf-8` gerekir (yoksa grep boş döner).
+- MALİYET: Erdem OpenAI harcamasına çok hassas (birkaç dolar yüklüyor; ~$1'lık test bile "çok para").
+  Para harcayan her çalıştırmadan önce tahmini maliyeti söyle; gerekmedikçe koşma. Model hatasını pahalı modele
+  geçerek değil KODLA düzelt. Önce model çağırmayan yerel denemeyle doğrula.
+- GÜVENLİK: `.env` (OpenAI anahtarı, APP_SIFRE) ve `ihaleler.db` (ve tüm `*.db` yedekleri) ASLA commit edilmez.
+  Commit öncesi `git status` kontrol et. `ihaleler.db` üzerinde DELETE gibi işlemden önce yedek al
+  (`cp ihaleler.db ihaleler_yedek_<tarih>.db`).
+- Commit: testler tam geçince commit et; push öncesi Terra ile şartname testi (aşağıda). Commit mesajı Türkçe.
+- Ortam: Windows, dal `main`, uzak depo `origin` (GitHub), sanal ortam `.venv`.
+  Kabukta `python` sistem Python'una (C:\Python315, paketsiz) gider: her zaman `.venv/Scripts/python.exe` kullan.
+  Konsol Türkçe karakter için `PYTHONIOENCODING=utf-8` gerekir (yoksa çıktı bozulur, grep boş döner).
+  Klasör yolunda boşluk var ("erdem kaya"): yolları tırnakla. `python -c` içinde iç içe tırnak sorun çıkarıyor:
+  uzun denemeleri scratchpad'e .py dosyası olarak yaz, `PYTHONPATH=.` ile proje klasöründen çalıştır.
 
 ## Ne yapıyor
 Türkiye kamu ihaleleri için Streamlit chatbot. İki kaynak:
 1. KİK bülten verisi (SQLite `ihaleler.db`): sonuçlanmış ihaleler, açık ilanlar.
 2. Kullanıcının yüklediği şartname (PDF/Word): madde alıntılı cevap.
-Hedef: satılacak / abonelikle çalışacak ürün. Doğruluk maliyetten önemli.
+Hedef: satılacak / abonelikle çalışacak ürün. Doğruluk önemli, ama maliyet de (yukarıdaki kural).
+Farkımız (EKAP'ta yok): geçmiş sonuç analizi (oran, indirim, teklif sayısı, kim kazanıyor), sohbetle soru, şartnameyi
+alıntılı okuma.
 
 ## Dosyalar
-- `app.py`: Streamlit arayüzü. Belge yüklenince `rag.belge_hazirla` + `rag.ihale_karti` çağırır, sorular için `ajan.sor`.
+- `app.py`: Streamlit arayüzü. Belge yüklenince `rag.belge_hazirla` + `ajan.kart_hazirla` (kart; API hatasında sade
+  uyarı `belge["kart_hatasi"]`), sorular için `ajan.sor`.
 - `ajan.py`: Yönlendirme (OpenAI Responses API + function calling). Araçlar: kapsam, sonuc_istatistigi, sonuc_listesi,
-  firma_siralamasi, acik_ihaleler, sartname_sor.
+  firma_siralamasi, acik_ihaleler, sartname_sor. Kod düzeltmeleri: filtreleri_temizle, madde_tamamla, deneyim_tamamla,
+  veri_notlari, teklifi_sil, acik_ozeti.
 - `araclar.py`: Veritabanı araçları (model SQL yazmaz). Dönem metni Türkçe ay adlarıyla ("Haziran 2024 – Kasım 2026").
 - `rag.py`: Şartname okuma, madde bulma, alıntı doğrulama, ihale kartı, iş deneyimi tespiti (kodla), liste özeti.
-- `veri.py`, `bulten.py`: SQL yardımcıları, bülten PDF okuyucu.
+- `veri.py`, `bulten.py`, `bulten_indir.py`: SQL yardımcıları, bülten PDF okuyucu, bülten indirici.
 - `toplu_kontrol.py`: Model çağırmadan 10 şartnamede kodun iş deneyimi tespitini basar (ücretsiz).
-- `ui_testi.py`: Şartname uçtan uca testi (10 test, gerçek model çağırır). Çıktı: `ui_testi_sonuc.txt`.
+- `ui_testi.py`: Şartname uçtan uca testi (10 test, gerçek model). Çıktı: `ui_testi_sonuc.txt`.
 - `veri_testi.py`: Veritabanı uçtan uca testi (6 test, gerçek model). Çıktı: `veri_testi_sonuc.txt`.
+- `simulasyon.py`: 20 personalı gerçek kullanıcı simülasyonu (aşağıda). Çıktı: `simulasyon_rapor.txt`, `simulasyon_sonuc.jsonl`.
 - `model_kontrol.py`: Hangi OpenAI modellerine erişim var, kısa istekle dener.
-- `kalite.py`, `denetim.py`: Bülten verisi kalite/denetim betikleri.
+- `kalite.py`, `denetim.py`: Bülten verisi kalite/denetim betikleri (raporları kalite.txt, denetim.txt).
 - Şartname örnekleri: `belgeler/sartnameler/s01_*` … `s10_*`.
+- Test/simülasyon çıktı dosyaları .gitignore'da.
 
 ## Veri (doğrulanmış)
-- Tam okunmuş aylar: Haziran 2024 – Kasım 2026, son bülten 2026-11-27 (`araclar.kapsam()` "Eksik aylar: yok" verdi).
-- Yaklaşık 327.265 sonuç ve 140.756 ilan kaydı.
+- Tam okunmuş aylar: Haziran 2024 – Kasım 2026, son bülten 2026-11-27 (`araclar.kapsam()` "Eksik aylar: yok").
+- Yaklaşık 327.265 sonuç ve 140.756 ilan kaydı. 2024-06 öncesi kırıntı kayıt yok (`[0, 0, 0]`, 2026-11-29).
 - Denetim: 80 rastgele örneğin 80'i PDF ile uyuşuyor.
-- Sonuç ilanlarında il yazmıyor; il, ilandaki İKN ya da tek ilde görünen idare adından bulunuyor. Bu yüzden il bazlı sayılar alt sınır.
+- Sonuç ilanlarında il yazmıyor; il, ilandaki İKN ya da tek ilde görünen idare adından bulunuyor. İl bazlı sayılar alt sınır.
 - 2025-10'dan beri bazı idareler "Yaklaşık Maliyeti"ni PDF'te boş bırakıyor (okuyucu hatası değil).
-- 2024-06 öncesi kırıntı kayıtlar silindi: ilanlar/sonuclar/islenen_dosyalar sayımı `[0, 0, 0]` (2026-11-29 doğrulandı).
+- Bülten verisi otomatik güncellenmiyor (yeni bülten indirme/okuma elle çalıştırılıyor).
 
 ## Temel tasarım kararları (bozma)
 Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
 - Açık ilan cevabı: `ajan.acik_ozeti` (kaç ilan, hangi filtre; konu filtresi yoksa uyarı).
-- "Hangi belgeler isteniyor": tablo ve özet kodla (`rag.liste_ozeti`).
-  Liste kararı KULLANICININ sorusuna göre (`rag.LISTE_SORUSU`), modelin yeniden yazdığı soruya göre değil.
-  Bu soruda şartname modeli hiç çağrılmaz.
+- "Hangi belgeler isteniyor": tablo ve özet kodla (`rag.liste_ozeti`). Liste kararı KULLANICININ sorusuna göre
+  (`rag.LISTE_SORUSU`). Bu soruda şartname modeli hiç çağrılmaz.
 - İş deneyimi: `rag.is_deneyim_durumu` (10 şartnamede doğrulandı). `ajan.deneyim_tamamla` cevapta oran, madde numarası
   ya da diğer deneyim şartı eksikse şartnamedeki cümleyi aynen ekler.
+- Madde numarası: `ajan.madde_tamamla` model "Madde 20" yazıp alt maddeyi atlarsa doğrulanmış alıntıdaki tek alt
+  madde numarasını ekler ("Madde 20.1"; ekliyse "Madde 20’ye (20.1)" — ek uyumu bozulmasın). Birden çok aday varsa dokunmaz.
 - Belge yüklüyken ilk turda araç çağrısı zorunlu (`tool_choice="required"`); "teşekkürler/tamam" gibi kısa mesajlar hariç.
 - Belge yokken şartname konusu sorulursa (`ajan.SARTNAME_SORUSU`) model çağrılmadan yükleme mesajı döner.
 - Alıntılar belgede birebir doğrulanır (`alinti_belgede_mi`). Madde etiketini kod koyar (`gercek_etiket`).
   "Bu madde boş bırakılmıştır" alıntısı ve başka alıntının içinde geçen alıntı gösterilmez.
 - Sayı kontrolü: cevaptaki sayılar araç çıktılarında yoksa bir kez düzelttirilir, hâlâ varsa uyarı eklenir.
-- Uydurma filtre koruması: soruda geçmeyen konu/il/usul/idare/firma filtresi silinir.
+- Uydurma filtre koruması (`filtreleri_temizle` / `_soruda_mi`): soruda geçmeyen konu/il/usul/idare/firma filtresi
+  silinir. Türkçe karaktersiz yazım ("komur" ~ "kömür") ve 5+ harfli kökte tek yazım hatası ("Sivaz", "ankrada",
+  "tmeizlik") soruda geçmiş sayılır.
+- `ajan.veri_notlari` (cevabın sonuna kod ekler): filtre yine silindiyse "şu filtre uygulanmadı" notu (model "Sivas'ta"
+  dese bile kullanıcı bilsin); istenen dönem veride yoksa (`araclar.DONEM_YOK`) elimdeki dönem; "verim yok" → "veri yok".
+- Konu araması: kelime başına göre ("perde" → "perdeler"). 1-2 harfli kelime ("et", "su") tam kelime
+  (`araclar.KISA_KELIME = 2`; "et" artık "etüt/etiket" bulmaz).
+- `sonuc_istatistigi` indirimi de verir (`indirim_ortanca_yuzde` = 100 − oran): "yüzde kaç indirimle" sorusu için.
+- `sonuc_listesi`: yaklaşık maliyet sütunu (kısımlıda kısmın kendi maliyeti; bilinmiyorsa boş, tüm ihalenin maliyeti
+  gösterilmez) ve `sirala` = yeni (varsayılan) / bedel / yaklasik_maliyet ("en büyük ihale" soruları).
 - "İstersen ... yapayım mı?" kapanışları silinir (`teklifi_sil`).
-- API hataları: `ajan.sor` çökmez, sade Türkçe mesaj döner, ayrıntıyı terminale yazar (`_hata_mesaji`).
+- API hataları: `ajan.sor` ve `ajan.kart_hazirla` çökmez, sade Türkçe mesaj döner (`_hata_mesaji`: kota / ayar /
+  bağlantı), ayrıntıyı terminale yazar.
 
 ## Modeller ve .env
 `.env` anahtarları: OPENAI_API_KEY, MODEL, MODEL_EFFORT, SARTNAME_MODEL, SARTNAME_EFFORT, EMBED_MODEL, APP_SIFRE.
 GELISTIRICI=1 ise `rag._json_iste` her çağrının token ve önbellek sayısını basar.
-- Karar (2026-11-29, Erdem): MODEL=gpt-6-luna (low), SARTNAME_MODEL=gpt-6.1-terra (low). Terra pahalı; her model
-  hata yapmadığı en ucuz yerde çalışsın. Model hatasını Terra'ya geçerek değil, kodla düzelt (madde_tamamla, deneyim_tamamla gibi).
+- Canlı ayar (Erdem'in kararı, 2026-11-29): MODEL=gpt-6-luna (low), SARTNAME_MODEL=gpt-6.1-terra (low).
   Kontrol: `grep -E "^(MODEL|SARTNAME_MODEL|MODEL_EFFORT|SARTNAME_EFFORT)=" .env` (anahtarı ekrana basmadan).
+- Luna şartname testinde de 10/10 geçti ve ~7 kat ucuz. Canlıda şartnameyi Luna'ya almak için önce şartname ağırlıklı
+  Luna/Terra karşılaştırma simülasyonu gerekir (~$1); Erdem "sonra bakarız" dedi, henüz yapılmadı.
 - OpenAI proje izin listesi (Limits → Model usage): gpt-5.4-nano, gpt-5.4, gpt-5.4-mini, gpt-5.4-mini-2026-03-17,
   gpt-6-luna, gpt-6.1-terra, text-embedding-3-small. gpt-5.6-luna izinli DEĞİL.
-- Fiyatlar (OpenAI sayfası, 1M token, giriş/çıkış): gpt-6.1-terra $1/$5 (önbellekten okuma $0.05, 30 dk önbellek
-  yazma 1,25x); gpt-6-luna $0.10/$0.50; gpt-5.4-nano $0.20/$1.25.
+- Fiyatlar (1M token, giriş/çıkış): gpt-6.1-terra $1/$5 (önbellekten okuma $0.05, önbellek yazma 1,25x);
+  gpt-6-luna $0.10/$0.50 (önbellek fiyatı bilinmiyor); gpt-5.4-nano $0.20/$1.25. mini ve gpt-5.4 fiyatı bilinmiyor.
+- Ölçülen maliyet (tahmini, simülasyondan): veritabanı sorusu ~$0,0006 (Luna); şartname sorusu ~$0,012 (Terra);
+  şartname yükleme (ihale kartı) ~$0,035 (Terra). Gerçek rakam OpenAI Usage sayfasında (henüz karşılaştırılmadı).
 - Önbellek: GPT-5.6 ve sonrası modellerde sadece işaretli noktalarda çalışıyor. `rag._json_iste`, belge kısmını
   (`sabit`) `prompt_cache_breakpoint` ile işaretliyor ve `prompt_cache_options: {"mode": "explicit"}` gönderiyor
-  (`extra_body` üzerinden). Eski modellerde düz metin gidiyor. İhale kartı önbelleğe yazılmıyor.
-  Doğrulandı: aynı belgenin 2. sorusundan itibaren girdinin büyük kısmı önbellekten geliyor.
+  (`extra_body` üzerinden). İhale kartı önbelleğe yazılmıyor. Aynı belgenin 2. sorusundan itibaren girdinin büyük
+  kısmı önbellekten geliyor (doğrulandı).
+- OpenAI'de proje VE organizasyon harcama limiti ayrı; ikisine de takılınabilir (2026-11-29 ikisi de doldu, Erdem
+  yükseltti). Limit dolunca arayüz çökmez, "kullanım limiti doldu" mesajı çıkar.
 
-## Test sonuçları
-- nano + nano (kod düzeltmelerinden sonra): şartname 10/10.
-- Terra + Terra (medium, önbellek düzeltmesinden önce): şartname 10/10, veritabanı 6/6.
-- Luna(low) yönlendirme + Terra(low) şartname, eski kod: şartname 6/10, veritabanı 6/6.
-  Hatalar: cevapta madde numarası (7.5.1, 20.1) eksik; "2500" testi ("2.500" yazımı).
-  Bunun üzerine `deneyim_tamamla`'ya madde kontrolü eklendi, liste sorusunda model çağrısı kaldırıldı,
-  test "2.500"ü kabul edecek şekilde düzeltildi.
-- 2026-11-29, Luna(low) + Terra(low), son kod: şartname 9/10, veritabanı 6/6.
-  Kalan hata: s04 "Kısmi teklif" cevabı "Madde 20'ye göre" diyor, "20.1" yazmıyor (alıntı doğru, 20.1 içeriyor).
-  Çözüm: `ajan.madde_tamamla` (alıntıdaki tek alt madde numarasını cevaba ekler) → şartname 10/10. Commit 1935b6f.
-
-## Test komutları
+## Testler
 ```bash
 export PYTHONIOENCODING=utf-8                                                                   # Türkçe çıktı için
-SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # şartname, geliştirme (Luna)
-.venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra)
-.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı
+SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # şartname, geliştirme (Luna, ~$0,04)
+.venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra, ~$0,3)
+.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı (Luna, ~$0,01)
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
+.venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
-Testler gerçek model çağırır ve para harcar. Gereksiz tekrar koşma.
-- GELİŞTİRİRKEN şartname modeli Luna: komutun başına `SARTNAME_MODEL=gpt-6-luna` (.env değişmez; load_dotenv mevcut
-  ortam değişkenini ezmez). Luna ile şartname testi ~$0,04, Terra ile ~$0,3 (2026-11-29: ikisi de 10/10).
-- PUSH ÖNCESİ bir kez Terra ile (.env'deki canlı ayar) şartname testi: model farkından çıkan hatalar burada yakalanır.
+Kurallar:
+- GELİŞTİRİRKEN şartname modeli Luna (`SARTNAME_MODEL=gpt-6-luna` öneki; .env değişmez, load_dotenv mevcut ortam
+  değişkenini ezmez). PUSH ÖNCESİ bir kez Terra ile (.env'deki canlı ayar): model farkından çıkan hatalar burada yakalanır.
 - Şartname testi sadece şartname yolu (rag.py, ajan'ın sartname_sor kısmı) değişince koşulur.
-- Superpowers (test-driven-development vb.) kurulu: "önce başarısız test" döngüsü bu projede ücretsiz testlerle yapılır
-  (model çağırmayan birim denemeleri: filtreleri_temizle, madde_tamamla, puanla gibi fonksiyonlar). Gerçek modeli
-  çağıran testler (ui_testi, veri_testi, simulasyon) bu kurallara göre ve gerekince koşulur; bu kural önceliklidir.
-- Simülasyon: `.venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 [--sartnamesiz]`
-  20 persona; şablon (doğru cevabı kod hesaplar) / serbest (Luna üretir) / şartname. Rapor: simulasyon_rapor.txt.
-  200 sohbet ~$0,7 (şartnamesiz ~$0,3). Otomatik puanlama her şeyi yakalamaz: cevapları elle de oku.
-- OpenAI'de proje VE organizasyon harcama limiti ayrı; ikisine de takılınabilir (2026-11-29 oldu).
+- Veritabanı yolu değişince veri_testi (ucuz) koşulur.
+- Simülasyon: 20 persona (temizlik, yemek, güvenlik, inşaat, medikal… farklı yazış: kısa, Türkçe karaktersiz, yazım
+  hatalı, resmi); şablon (doğru cevabı kod hesaplar: aracı doğru filtreyle yerelde çağırır) / serbest (Luna üretir,
+  çok turlu, kapsam dışı, kandırma) / şartname (kodun tespiti ve doğrulanmış kartla karşılaştırır). Şartname dahil 200
+  sohbet ~$0,7; `--sartnamesiz` ~$0,2. Otomatik puanlama her şeyi yakalamaz: cevapları ELLE de oku (filtre düşmesi
+  hatası ancak elle okuyunca bulundu, sonra puanlamaya eklendi).
+- Superpowers kurulu (aşağıda): "önce başarısız test" döngüsü bu projede model çağırmayan yerel denemelerle yapılır
+  (filtreleri_temizle, madde_tamamla, veri_notlari, puanla gibi fonksiyonlar). Para harcayan testler yukarıdaki
+  kurallara göre koşulur; bu kural superpowers'tan önceliklidir.
 
-Beklenen iş deneyimi tespitleri (10 satır: s04 ve s07 İSTENMİYOR, diğerleri İSTENİYOR; 2026-11-29 doğrulandı):
+Beklenen iş deneyimi tespitleri (s04 ve s07 İSTENMİYOR, diğerleri İSTENİYOR):
 s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") | s03 k) %70 | s04 istenmiyor (7.3 boş)
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
-## Durum / sıradaki işler
-1. (Tamam) Son kod Luna+Terra ile 10/10 ve 6/6, commit 1935b6f. Push edilmedi.
-2. (Tamam) Kart çıkarma `ajan.kart_hazirla`'da: API hatasında sade uyarı (`belge["kart_hatasi"]`), ayrıntı terminale.
-   Sahte hatalarla (kota, bağlantı, 403, bozuk çıktı) ve AppTest ile denendi.
-3. Simülasyon (200 sohbet, 2026-11-29): %95. Bulunan ve kodla düzeltilenler: Türkçe karaktersiz konu ve tek harf hatalı il
-   filtresinin silinmesi (`_soruda_mi`), silinen filtre notu ve veride olmayan dönemde kapsam notu (`veri_notlari`).
-   Sonra düzeltilenler: `indirim_ortanca_yuzde` alanı; sonuc_listesi'nde yaklaşık maliyet sütunu ve `sirala`
-   (yeni / bedel / yaklasik_maliyet); 1-2 harfli konu kelimesi ("et", "su") tam kelime aranır (`KISA_KELIME`);
-   yer değiştiren iki harf ("ankrada") tanınır. Tekrar simülasyon (şartnamesiz, 200 sohbet): 242/245 (%99), $0,16;
-   kalan 2 hata Luna'nın yanlış etiketi (sistem doğru), 1'i "ankrada" (düzeltildi).
-4. OpenAI Usage sayfasından Terra ile soru başına gerçek maliyet kontrol edilmeli (henüz bakılmadı).
-5. İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamını kapsayacak şekilde genişletme; firma adı normalizasyonu;
-   konu araması kelime tabanlı (sınırlı).
+## Durum (2026-11-29 sonu)
+- Her şey commit'li ve push'lu (main = origin/main). Son testler: şartname 10/10 (Terra ve Luna), veritabanı 6/6.
+- Simülasyon geçmişi: 1. tur (şartname dahil, 200 sohbet) %95 → bulunan hatalar kodla düzeltildi → 2. tur
+  (şartnamesiz, 200 sohbet) 242/245 (%99), $0,16. Kalan 2 hata simülatörün yanlış etiketi (sistem doğru),
+  1'i "ankrada" (düzeltildi). Düzeltmeden sonra simülasyon tekrar koşulmadı.
+- Değerlendirme: 3-5 kişilik pilot için kullanılabilir; satış için eksikler aşağıda.
+
+## Sıradaki işler (öncelik sırasıyla)
+EKAP incelemesinden (2026-11-29) çıkan liste. EKAP v2 (ekapv2.kik.gov.tr) Cloudflare "gerçek kişi" kontrolü
+koyuyor: otomatik tarayıcıyla gezilemedi ve aşılmaya çalışılmadı. Özellikler arama servisinin parametrelerinden
+(ihale-mcp search_tenders), mobil uygulama ve rakip uygulama açıklamalarından çıkarıldı.
+1. Tablolardaki her İKN'ye EKAP bağlantısı (kolay; EKAP'ın ilan URL biçimi doğrulanmalı).
+2. Firma / rakip profili: "X firması hangi idarelerden, hangi oranla, kaç ihale kazanıyor" (elimizdeki veriyle; EKAP'ta yok).
+3. Kayıtlı arama + e-posta bildirimi ("Ankara'da yeni temizlik ilanı çıkınca haber ver"): rakiplerin para kazandığı
+   ana özellik. Önce bülten verisinin günlük otomatik güncellenmesi gerekir.
+4. Teklif yardımcısı: yaklaşık maliyete göre benzer ihalelerin oran dağılımı + aşırı düşük teklif sınır değeri.
+   Sınır değer formülü KİK tebliğinden BİREBİR doğrulanmadan yapılmaz.
+5-7. EKAP verisi gerektirenler (önce yasal yol: KİK veri paylaşımı / izin): açık ilanlarda şartname filtreleri
+   (iş deneyimi var mı, personel çalıştırmaya dayalı mı…), İKN ile şartnamenin otomatik gelmesi, doğrudan temin /
+   yasaklı firma.
+Diğer:
+- OpenAI Usage sayfasından gerçek maliyeti simülasyon tahminleriyle karşılaştır.
+- Pilot: 3-5 gerçek kullanıcı; gelen soruları simülasyona ve testlere ekle.
+- İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamına genişletme; firma adı normalizasyonu (aynı firma farklı
+  yazılınca ayrı sayılıyor); konu araması kelime tabanlı (eş anlamlıları bulmaz).
+
+## Araçlar (Claude Code)
+- Superpowers 7.0.2 eklentisi kurulu (claude-plugins-official, kullanıcı kapsamı): brainstorming, writing-plans,
+  executing-plans, systematic-debugging, test-driven-development, verification-before-completion, code review,
+  git worktrees vb. Yeni özelliğe brainstorming → writing-plans ile başla. Küçük işlerde ("şu metni düzelt") plan yapma.
+  Kapatmak: `claude plugin disable superpowers@claude-plugins-official`.
+- Hafıza notları: `~/.claude/projects/.../memory/` (Erdem'in profili, maliyet hassasiyeti).
+- Başsız tarayıcı (gstack browse) var; EKAP Cloudflare yüzünden açılmıyor. Gerekirse görünür modda açıp
+  güvenlik kontrolünü Erdem geçer.
