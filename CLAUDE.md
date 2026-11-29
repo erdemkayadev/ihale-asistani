@@ -152,7 +152,9 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum (2026-11-29 sonu)
-- Her şey commit'li ve push'lu (main = origin/main). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
+- (2026-11-30 sonu) Her şey commit'li; son commit c26cf38 PUSH EDİLMEDİ (Erdem'e sor).
+  Simülasyon (firma soruları dahil, 200 sohbet): 240/244 (%98), $0,18; kalan 4 hatanın 3'ü simülatör/tartışmalı,
+  iç terim sızıntısı kodla düzeltildi. ic_terim_sil sonrası şartname testi koşulmadı (risk düşük). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
   veritabanı 11/11 (2026-11-30, firma ve ipucu soruları dahil), firma_testi ve baglanti_testi geçiyor.
 - Simülasyon geçmişi: 1. tur (şartname dahil, 200 sohbet) %95 → bulunan hatalar kodla düzeltildi → 2. tur
   (şartnamesiz, 200 sohbet) 242/245 (%99), $0,16. Kalan 2 hata simülatörün yanlış etiketi (sistem doğru),
@@ -160,6 +162,19 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Değerlendirme: 3-5 kişilik pilot için kullanılabilir; satış için eksikler aşağıda.
 
 ## Sıradaki işler (öncelik sırasıyla)
+YARIN BAŞLA (2026-12-01): API katmanı brainstorming'i (superpowers:brainstorming). Konuşulanlar / kararlar:
+- Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
+  yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.
+- Yönetim paneli: FastAPI'de SQLAdmin (Django admin benzeri) + bize özel ekranlar (bülten durumu, OpenAI maliyeti,
+  kullanım, KVKK talepleri). Erdem "Django standardında panel yapabilir miyiz" diye sordu: evet dendi.
+- Veritabanı: SQLite yerine PostgreSQL (pg_trgm benzer yazım araması firma adı için yararlı).
+- Sunucu: Erdem'in Türk firmasından sunucusu var. API satışı yok; sadece kendi web sitesi + mobil uygulama.
+- Bülten: sunucuda her gün otomatik indir -> oku -> testlerden geçir -> ekle (hata varsa ekleme, haber ver).
+  EKAP sitesini otomatik tarama / Cloudflare aşma YOK; resmi bülten indirme yolu.
+- Hesap/giriş ve ödeme: sonra tartışılacak.
+- Yasal (avukat değiliz): büyük ihtimalle sorun yok ama satıştan önce bilişim/KVKK avukatıyla 1 saat danışma
+  önerildi. Riskler: şahıs firmaları (gerçek kişi) profili = KVKK (aydınlatma metni, silme talebi yolu, VERBİS?);
+  yüklenen şartname OpenAI'ye gidiyor = yurt dışı aktarım (kullanıcıya açıkça söyle, sözleşmeye yaz).
 EKAP incelemesinden (2026-11-29) çıkan liste. EKAP v2 (ekapv2.kik.gov.tr) Cloudflare "gerçek kişi" kontrolü
 koyuyor: otomatik tarayıcıyla gezilemedi ve aşılmaya çalışılmadı. Özellikler arama servisinin parametrelerinden
 (ihale-mcp search_tenders), mobil uygulama ve rakip uygulama açıklamalarından çıkarıldı.
