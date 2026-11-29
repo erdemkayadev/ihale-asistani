@@ -48,7 +48,8 @@ alıntılı okuma.
 
 ## Veri (doğrulanmış)
 - Tam okunmuş aylar: Haziran 2024 – Kasım 2026, son bülten 2026-11-27 (`araclar.kapsam()` "Eksik aylar: yok").
-- Yaklaşık 327.265 sonuç ve 140.756 ilan kaydı. 2024-06 öncesi kırıntı kayıt yok (`[0, 0, 0]`, 2026-11-29).
+- Yaklaşık 327.265 sonuç ve 140.756 ilan kaydı (bu rakamın sayım tanımı bilinmiyor). Ham tablo sayımı (2026-11-30):
+  sonuclar 465.011 satır / 223.073 farklı İKN; ilanlar 171.997 satır / 152.338 farklı İKN. 2024-06 öncesi kırıntı kayıt yok (`[0, 0, 0]`, 2026-11-29).
 - Denetim: 80 rastgele örneğin 80'i PDF ile uyuşuyor.
 - Sonuç ilanlarında il yazmıyor; il, ilandaki İKN ya da tek ilde görünen idare adından bulunuyor. İl bazlı sayılar alt sınır.
 - 2025-10'dan beri bazı idareler "Yaklaşık Maliyeti"ni PDF'te boş bırakıyor (okuyucu hatası değil).
@@ -109,6 +110,7 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra, ~$0,3)
 .venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı (Luna, ~$0,01)
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
+.venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
 Kurallar:
@@ -140,7 +142,9 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 EKAP incelemesinden (2026-11-29) çıkan liste. EKAP v2 (ekapv2.kik.gov.tr) Cloudflare "gerçek kişi" kontrolü
 koyuyor: otomatik tarayıcıyla gezilemedi ve aşılmaya çalışılmadı. Özellikler arama servisinin parametrelerinden
 (ihale-mcp search_tenders), mobil uygulama ve rakip uygulama açıklamalarından çıkarıldı.
-1. Tablolardaki her İKN'ye EKAP bağlantısı (kolay; EKAP'ın ilan URL biçimi doğrulanmalı).
+1. YAPILDI (2026-11-30): sonuç listesi ve açık ilan tablolarında İKN tıklanınca EKAP açılır
+   (`ajan.ekap_baglantisi`: `https://ekapv2.kik.gov.tr/ekap/search/{yıl}_{numara}#{İKN}`; Erdem tarayıcıda doğruladı,
+   ekli İKN'de "-4" eki atılır). Kalan: firma tablosundaki "Örnek İKN" ve cevap metnindeki İKN'ler bağlantısız.
 2. Firma / rakip profili: "X firması hangi idarelerden, hangi oranla, kaç ihale kazanıyor" (elimizdeki veriyle; EKAP'ta yok).
 3. Kayıtlı arama + e-posta bildirimi ("Ankara'da yeni temizlik ilanı çıkınca haber ver"): rakiplerin para kazandığı
    ana özellik. Önce bülten verisinin günlük otomatik güncellenmesi gerekir.
