@@ -73,7 +73,8 @@ def ad_tablosu():
         iller = Counter(i for _, i in f["ihaleler"].values() if i)
         sonuc[a] = {"adlar": dict(f["adlar"]), "ihale": len(f["ihaleler"]), "ortaklik": bool(ORTAKLIK.search(a)),
                     "kelimeler": a.split(), "is_turu": turler.most_common(1)[0][0] if turler else None,
-                    "il": iller.most_common(1)[0][0] if iller else None}
+                    "il": iller.most_common(1)[0][0] if iller else None,
+                    "iller": dict(iller), "turler": dict(turler)}   # il / tür ipucuyla aday bulmak için
     return sonuc
 
 
@@ -84,12 +85,18 @@ def _tek_il_idareler():
                            "FROM ilanlar WHERE il IS NOT NULL AND idare IS NOT NULL GROUP BY k) WHERE n = 1"))
 
 
-def yazilmis_mi(firma_adi, metin):
-    """Modelin araca verdiği firma adı kullanıcının yazdıklarında (soru + önceki mesajlar) geçiyor mu?
-    Şirket türü kelimeleri sayılmaz. Geçmiyorsa model adı kendisi düzeltmiş/tamamlamıştır: kod onay ister
-    ('Imıcrl' -> model 'Imıcryl' gönderdi; tahmini doğru olsa da kullanıcıya sorulmadan profil açılmaz)."""
-    yazilan = set(anahtar(metin).split())
-    return all(k in yazilan for k in anahtar(firma_adi).split() if k not in TUR_KELIMELERI)
+def yazilmis_mi(firma_adi, soru, gecmis=""):
+    """Modelin araca verdiği firma adını kullanıcı gerçekten yazdı ya da seçti mi? Şirket türü kelimeleri sayılmaz.
+    - Adın bir kelimesi ŞU ANKİ soruda geçiyorsa kullanıcı yeni ad yazıyordur: bütün kelimeler soruda geçmeli
+      (model önceki listeden ya da kendi bilgisinden ad tamamlayamaz: 'özkan tekirdağda' -> 'Özkan Asbaş' onaylı).
+    - Hiçbiri geçmiyorsa ('2', 'ilki', 'o firma') listeden seçimdir: ad önceki mesajlarda geçmeli.
+    Yazılmamışsa kod onay ister ('Imıcrl' -> model 'Imıcryl'; tahmin doğru olsa da sormadan profil açılmaz)."""
+    kelimeler = [k for k in anahtar(firma_adi).split() if k not in TUR_KELIMELERI]
+    sorudaki = set(anahtar(soru).split())
+    if any(k in sorudaki for k in kelimeler):                       # yeni ad yazıyor
+        return all(k in sorudaki for k in kelimeler)
+    gecmistekiler = set(anahtar(gecmis).split())                    # listeden seçim
+    return bool(kelimeler) and all(k in gecmistekiler for k in kelimeler)
 
 
 def gorunen_ad(a):
@@ -105,7 +112,7 @@ def _benzer_kelime(aranan, kelime):
     return any(_bir_harf_farkli(aranan, kelime[:m]) for m in (n - 1, n, n + 1) if m > 0)
 
 
-def eslestir(aranan):
+def eslestir(aranan, sinir=LISTE_SINIRI):
     """Yazılan adı firmalarla eşleştirir. Döner: {"tur": "tek" | "aday" | "oneri" | "yok",
     "adaylar": [{"anahtar", "ad", "ihale", "is_turu", "il"}] (en çok LISTE_SINIRI, çok kazanan önce),
     "toplam": eşleşen firma sayısı, "benzer": int}.
@@ -132,7 +139,7 @@ def eslestir(aranan):
     if len(bulunan) == 1 and tur == "aday" and tam_kelime:          # "özkan" -> "özkanlar" gibi kelime başı ise yine sor
         tur = "tek"
     bulunan.sort(key=lambda a: -firmalar[a]["ihale"])               # çok kazanan önce
-    return {"tur": tur, "adaylar": [_aday(a) for a in bulunan[:LISTE_SINIRI]], "toplam": len(bulunan), "benzer": 0}
+    return {"tur": tur, "adaylar": [_aday(a) for a in bulunan[:sinir]], "toplam": len(bulunan), "benzer": 0}
 
 
 def _aday(a):
@@ -169,19 +176,68 @@ def _yazim_kosulu(yazimlar):
     return f"yuklenici IN ({','.join('?' * len(yazimlar))})", list(yazimlar)
 
 
-def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=None, onay=False):
+def _ipucu_uyanlar(anahtarlar, il=None, tur=None, konu=None):
+    """İpucuna uyan firmalar: verilen HER ipucunda en az bir kazanılmış ihale (il: o ilde, tür: o türde,
+    konu: konusu eşleşen ihale). Döner: uyan anahtarlar kümesi."""
+    tablo = ad_tablosu()
+    uyan = {a for a in anahtarlar
+            if (not il or tablo[a]["iller"].get(il)) and (not tur or tablo[a]["turler"].get(tur))}
+    if konu and uyan:                                               # konu: SQL ile (ad tablosunda konu yok)
+        kosul, param, _, _ = araclar._filtre("sonuclar", konu=konu)
+        yazim_firma = {y: a for a in uyan for y in tablo[a]["adlar"]}
+        yazimlar, konulu = list(yazim_firma), set()
+        for i in range(0, len(yazimlar), 900):                      # SQLite parametre sınırı için parça parça
+            parca = yazimlar[i:i + 900]
+            yk, yp = _yazim_kosulu(parca)
+            konulu |= {yazim_firma[r[0]] for r in veri.sorgu(
+                f"SELECT DISTINCT yuklenici FROM sonuclar WHERE ilan_turu = ? AND {yk} AND {' AND '.join(kosul)}",
+                [araclar.ASIL_SONUC] + yp + param)}
+        uyan &= konulu
+    return uyan
+
+
+def _ipucu_metni(il=None, tur=None, konu=None):
+    """'il: Tekirdağ, iş: yemek' (ek uyumu derdi olmasın diye ekli yazılmaz)."""
+    return ", ".join(p for p in (f"il: {il}" if il else None, f"iş: {konu}" if konu else None,
+                                 f"tür: {tur}" if tur else None) if p)
+
+
+def _ipucuyla_adaylar(e, aranan, il, tur, konu):
+    """Belirsiz eşleşmede il / iş / tür ipucu: uyan firmalar başta (etikette ipucu ili ve o ildeki ihale sayısı)."""
+    tablo = ad_tablosu()
+    hepsi = [x["anahtar"] for x in e["adaylar"]]                    # çok kazanan önce sıralı
+    uyan = _ipucu_uyanlar(hepsi, il, tur, konu)
+    sirali = [a for a in hepsi if a in uyan] + [a for a in hepsi if a not in uyan]
+    adaylar = []
+    for a in sirali[:LISTE_SINIRI]:
+        x = _aday(a)
+        if il and a in uyan:                                        # rakibi aradığı ilde görsün
+            x["il"] = f"{il} ({tablo[a]['iller'][il]} ihale)"
+        adaylar.append(x)
+    return {"durum": "oneri" if e["tur"] == "oneri" else "aday", "aranan": aranan, "adaylar": adaylar,
+            "toplam": len(hepsi), "ipucu_uyan": len(uyan), "ipucu": _ipucu_metni(il, tur, konu)}
+
+
+def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=None, onay=False, il=None, tur=None):
     """Bir firmanın kazandığı ihalelerin profili. firma: kullanıcının yazdığı ad (eksik/hatalı olabilir);
     anahtar_: düğmeden gelen kesin firma (eşleştirme atlanır); onay: tek firma bulunsa da kullanıcıya sor
-    (model adı kendisi düzelttiyse; ajan.firma_onayi). Tek firma bulunamazsa aday/öneri listesi döner."""
+    (model adı kendisi düzelttiyse; ajan.firma_onayi). Tek firma bulunamazsa aday/öneri listesi döner.
+    il / tur / konu: firma KESİN belliyse profili süzer ('Özkan Asbaş'ın Tekirdağ'daki ihaleleri'); belirsizse
+    firmayı bulmak için İPUCU olur ('Tekirdağ'daki Özkan')."""
     tablo = ad_tablosu()
+    il_adi = araclar._il_bul(il) if il else None                    # "tekirdağ" -> "Tekirdağ"; tanınmazsa yok sayılır
+    tur_adi = araclar._tur_bul(tur) if tur else None
     if anahtar_:
         if anahtar_ not in tablo:
             return {"durum": "yok", "aranan": anahtar_, "adaylar": [], "toplam": 0}
         a, benzer = anahtar_, 0
     else:
-        e = eslestir(firma or "")
+        ipucu = bool(il_adi or tur_adi or konu)
+        e = eslestir(firma or "", sinir=None if ipucu else LISTE_SINIRI)   # ipucunda bütün eşleşenlere bakılır
         if e["tur"] == "tek" and onay:                              # tahmin doğru olabilir ama kullanıcı onaylasın
             e["tur"] = "aday"
+        if e["tur"] in ("aday", "oneri") and ipucu:                 # belirsiz: ipucuyla bul
+            return _ipucuyla_adaylar(e, firma, il_adi, tur_adi, konu)
         if e["tur"] != "tek":                                       # birden çok / öneri / yok: kullanıcı seçsin
             return {"durum": e["tur"], "aranan": firma, "adaylar": e["adaylar"], "toplam": e["toplam"]}
         a, benzer = e["adaylar"][0]["anahtar"], e["benzer"]
@@ -189,13 +245,13 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
     aylar, uyarilar = araclar._donem(baslangic, bitis)
     if not aylar:
         return {"veri_yok": araclar.DONEM_YOK, "firma": ad, "kapsam": araclar.kapsam()["ozet"]}
-    kosul, param, hata, notlar = araclar._filtre("sonuclar", konu=konu)   # isteğe bağlı konu süzgeci
+    kosul, param, hata, notlar = araclar._filtre("sonuclar", tur=tur_adi, il=il_adi, konu=konu)   # firma kesin: süzgeç
     if hata:
         return {"hata": hata}
     yk, yp = _yazim_kosulu(tablo[a]["adlar"])
     kayitlar = araclar._sonuclari_getir(kosul + [yk], param + yp, aylar)   # en yeni önce
     if not kayitlar:
-        return {"veri_yok": "Bu firmanın bu dönemde" + (" bu konuda" if konu else "") + " kazandığı ihale yok.",
+        return {"veri_yok": "Bu firmanın bu dönemde" + (f" ({_ipucu_metni(il_adi, tur_adi, konu)})" if (il_adi or tur_adi or konu) else "") + " kazandığı ihale yok.",
                 "firma": ad, "donem": araclar._araliklar(aylar)}
 
     kodlar = {araclar._ihale_kodu(r["ikn"]) for r in kayitlar}
@@ -218,7 +274,7 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
     if len(oranlar) < araclar.AZ_VERI:
         uyarilar.append(f"Oran sadece {len(oranlar)} sözleşmeye dayanıyor; temkinli yorumlanmalı.")
     return {
-        "durum": "profil", "anahtar": a, "firma": ad, "benzer": benzer, "konu": konu,
+        "durum": "profil", "anahtar": a, "firma": ad, "benzer": benzer, "suzgec": _ipucu_metni(il_adi, tur_adi, konu),
         "donem": araclar._araliklar(aylar),
         "ihale_sayisi": len(kodlar), "sozlesme_sayisi": len(kayitlar),
         "toplam_bedel_try": round(sum(r["sozlesme_bedeli"] or 0 for r in kayitlar
@@ -262,9 +318,16 @@ def aday_etiketi(x):
     return " · ".join(p for p in (x["ad"], f"{x['ihale']} ihale", x.get("is_turu"), x.get("il")) if p)
 
 
-def _liste(adaylar):
-    """Numaralı aday listesi (ilk ADAY_SINIRI): '1. Ad · 37 ihale · Hizmet · Konya'."""
-    return "\n".join(f"{i + 1}. {aday_etiketi(x)}" for i, x in enumerate(adaylar[:ADAY_SINIRI]))
+def gosterilen(ham):
+    """Metinde numaralı / düğme olarak gösterilecek aday sayısı: ipucu varsa sadece uyanlar (en çok ADAY_SINIRI),
+    kalanlar kutuda. Arayüz ve geçmiş notu da bunu kullanır (numara ile düğme aynı firmayı göstersin)."""
+    uyan = ham.get("ipucu_uyan")
+    return min(uyan, ADAY_SINIRI) if uyan else min(len(ham.get("adaylar", [])), ADAY_SINIRI)
+
+
+def _liste(adaylar, n):
+    """Numaralı aday listesi (ilk n): '1. Ad · 37 ihale · Hizmet · Konya'."""
+    return "\n".join(f"{i + 1}. {aday_etiketi(x)}" for i, x in enumerate(adaylar[:n]))
 
 
 def ozet(ham):
@@ -279,23 +342,32 @@ def ozet(ham):
         return (f"\"{aranan}\" adıyla ihale kazanmış bir firma bulamadım. Adın bir kısmını (ör. ilk kelimesini) "
                 "yazarak tekrar deneyin.")
     if durum in ("aday", "oneri"):
-        toplam = ham["toplam"]
-        if durum == "oneri":                                        # sadece yazım hatası toleransıyla bulundu
+        toplam, n, uyan = ham["toplam"], gosterilen(ham), ham.get("ipucu_uyan")
+        if uyan is not None and uyan == 0:                          # ipucu verildi ama uyan yok: açıkça söyle
+            bas = (f"\"{aranan}\" adıyla, verdiğiniz bilgiye ({ham['ipucu']}) uyan firma bulamadım. "
+                   f"Bu adla eşleşen {toplam} firma:")
+        elif uyan == 1:                                             # ipucuna uyan tek firma: yine de onay
+            bas = (f"\"{aranan}\" adıyla, verdiğiniz bilgiye ({ham['ipucu']}) uyan tek firma bu. "
+                   "Bunu mu kastettiniz?")
+        elif uyan:
+            bas = (f"\"{aranan}\" adıyla {toplam} firma var; verdiğiniz bilgiye ({ham['ipucu']}) uyan {uyan} tanesi "
+                   "aşağıda. Hangisini kastettiniz?")
+        elif durum == "oneri":                                      # sadece yazım hatası toleransıyla bulundu
             bas = f"\"{aranan}\" adıyla tam eşleşen firma bulamadım. Bunlardan birini mi kastettiniz?"
         elif toplam == 1:                                           # kelime başıyla ya da düzeltilmiş adla tek firma: onay
             bas = f"\"{aranan}\" ile şu firmayı buldum. Bunu mu kastettiniz?"
         else:
             bas = f"\"{aranan}\" adıyla {toplam} firma buldum. Hangisini kastettiniz?"
         son = "Düğmeye tıklayın ya da numarasını yazın."
-        if toplam > ADAY_SINIRI:                                    # kalanlar arama kutusunda
+        if len(ham["adaylar"]) > n:                                 # kalanlar arama kutusunda
             kutuda = min(toplam, LISTE_SINIRI)
-            son += (f" Listede olmayanlar dahil {kutuda} firmayı aşağıdaki kutuda ad, il ya da iş türü yazarak "
+            son += (f" Diğerleri dahil {kutuda} firmayı aşağıdaki kutuda ad, il ya da iş türü yazarak "
                     "arayabilirsiniz.")
             if toplam > LISTE_SINIRI:
-                son += f" Kutuda en çok kazanan {LISTE_SINIRI} firma var; aradığınız yoksa adı biraz daha yazın."
-        return f"{bas}\n\n{_liste(ham['adaylar'])}\n\n{son}"
+                son += f" Kutuda {LISTE_SINIRI} firma var; aradığınız yoksa adı biraz daha yazın."
+        return f"{bas}\n\n{_liste(ham['adaylar'], n)}\n\n{son}"
     p = ham
-    satirlar = [f"**{p['firma']}** — {p['donem']}" + (f" (konu: {p['konu']})" if p.get("konu") else ""), ""]
+    satirlar = [f"**{p['firma']}** — {p['donem']}" + (f" ({p['suzgec']})" if p.get("suzgec") else ""), ""]
     satirlar.append(f"- **{p['ihale_sayisi']} ihale** kazandı ({p['sozlesme_sayisi']} sözleşme), toplam "
                     f"{_tl(p['toplam_bedel_try'])}; son 6 ayda {p['son_6_ay_ihale']} ihale.")
     if p["oran_ortanca_yuzde"] is not None:

@@ -41,6 +41,14 @@ _onceki = ajan._firma_sonucu(_aday, [], {})
 TESTLER.append(("2", {"arac": "firma_profili", "param": {"firma": _aday["adaylar"][1]["ad"].split()[0]},
                       "gecmis": [{"role": "user", "content": "Özkan diye bir rakibim var, ne iş yapıyor?"},
                                  {"role": "assistant", "content": _onceki["cevap"] + ajan.gecmis_notu(_onceki)}]}))
+# Erdem'in canlı denemesi: önceki listede "Özkan Asbaş · Tekirdağ" görünürken yeni soru -> model tahmin etmesin, 3 firma
+TESTLER.append(("özkan tekirdağda bir firma adını tam hatırlamıyorum nasıl bir firma",
+                {"arac": "firma_profili", "param": {"il": "tekirdağ"}, "var": ["Musa Özkan", "kastettiniz"],
+                 "yok": ["sözleşme), toplam"],
+                 "gecmis": [{"role": "user", "content": "Özkan diye bir rakibim var, ne iş yapıyor?"},
+                            {"role": "assistant", "content": _onceki["cevap"] + ajan.gecmis_notu(_onceki)}]}))
+TESTLER.append(("Özkan Asbaş'ın Tekirdağ'daki ihaleleri nasıl?",   # firma kesin: il süzgeç
+                {"arac": "firma_profili", "tablo": "firma_profili", "var": ["il: Tekirdağ"]}))
 HER_CEVAPTA_YOK = ["hesaplanan kayıt", "oran_dayandigi", "veri_yok", "araç çıktısı", "eslesen_", "İstersen", "Dilersen"]
 
 

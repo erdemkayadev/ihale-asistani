@@ -19,8 +19,10 @@ TALIMAT = """Sen Türkiye kamu ihaleleri için bir asistansın. Kullanıcılar E
 NE YAPABİLİRSİN (sadece bunlar):
 - Sonuçlanmış ihalelerde kazanan teklifin yaklaşık maliyete oranı, teklif sayısı, tek teklif oranı (sonuc_istatistigi)
 - Kim kazandı, ne kadara, kaç teklifle (sonuc_listesi); en çok ihale kazanan firmalar (firma_siralamasi)
-- Bir firmanın (rakibin) profili: nerede, hangi işte, ne oranla, kaç ihale kazanıyor (firma_profili). Kullanıcı önceki
-  listeden numarayla ("2", "ikincisi") ya da "o firma" diye seçerse, geçmişteki listeden o firmanın TAM adını ver.
+- Bir firmanın (rakibin) profili: nerede, hangi işte, ne oranla, kaç ihale kazanıyor (firma_profili). "firma"ya
+  kullanıcının YAZDIĞI adı aynen ver; adı düzeltme, tamamlama, önceki listeden tahmin etme. Kullanıcının verdiği il,
+  iş ("yemek firması" -> konu: yemek) ve tür bilgisini il / konu / tur'a yaz (program firmayı bunlarla bulur).
+  Sadece kullanıcı önceki listeden numarayla ("2", "ikincisi") ya da "o firma" diye seçerse listedeki TAM adı ver.
 - Teklif tarihi geçmemiş ihale ilanları (acik_ihaleler); verinin hangi dönemi kapsadığı (kapsam)
 - Kullanıcının yüklediği şartnamenin içeriği (sartname_sor)
 Bunların dışındaki bir şeyi (İKN ile doküman getirme, EKAP'a giriş, teklif hazırlama, kazanma tahmini) yapamazsın;
@@ -123,10 +125,13 @@ ARAC_TANIMLARI = [
     {"type": "function", "name": "firma_profili",
      "description": "Tek bir firmanın (rakibin) kazandığı ihalelerin profili: kaç ihale, oran/indirim, tek teklif, en çok "
                     "kazandığı idare ve iller, iş türü, son sözleşmeleri. 'X firması nasıl, X nerede kazanıyor, rakibim X'i "
-                    "tanıt' soruları için. Ad eksik ya da hatalı olabilir; birden çok firma eşleşirse program kullanıcıya sorar.",
+                    "tanıt' soruları için. Ad eksik ya da hatalı olabilir; birden çok firma eşleşirse program kullanıcıya sorar. "
+                    "il / konu / tur: kullanıcının firmayı tarif ettiği bilgi ('Tekirdağ'daki Özkan', 'Özkan yemek firması') "
+                    "ya da sorduğu süzgeç ('Özkan Asbaş'ın Tekirdağ'daki ihaleleri'); ayrımı program yapar.",
      "parameters": {"type": "object", "properties": {
-         "firma": {"type": "string", "description": "Firma adı, kullanıcının yazdığı gibi; listeden seçimde listedeki tam ad"},
-         "konu": _ORTAK["konu"], **_TARIH}, "required": ["firma"]}},
+         "firma": {"type": "string", "description": "Firma adı, kullanıcının YAZDIĞI gibi (düzeltme/tamamlama yok); "
+                                                    "sadece listeden numarayla seçimde listedeki tam ad"},
+         "il": _ORTAK["il"], "tur": _ORTAK["tur"], "konu": _ORTAK["konu"], **_TARIH}, "required": ["firma"]}},
     {"type": "function", "name": "acik_ihaleler",
      "description": "Teklif tarihi henüz geçmemiş ihale ilanları, en yakın tarihten başlayarak. En fazla 20 satır. "
                     "Soruda iş konusu geçiyorsa (yemek, temizlik, perde) 'konu' MUTLAKA verilmeli; verilmezse tüm ilanlar gelir.",
@@ -492,6 +497,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     kaynaklar, kullanilan, tablolar, alintilar = [soru, talimat, yillar], [], {}, []   # rakam kontrolünün izin verdiği metinler
     son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
     son_silinen, donem_yok = {}, False                              # kodun cevaba ekleyeceği notlar için
+    firma_cagrilari = []                                            # firma_profili çağrıları: [(parametreler, sonuç)]
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
     gecmis_metni = veri.arama_metni(" ".join(m["content"] for m in (gecmis or [])))   # cevaplar dahil (firma listeden seçimi)
@@ -512,13 +518,19 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             if c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni, gecmis_metni)   # uydurma filtreleri at
             if c.name == "firma_profili" and "firma" in parametreler:   # model adı düzelttiyse kullanıcı onaylasın
-                parametreler = firma_onayi(parametreler, kullanici_metni + " " + gecmis_metni)
+                parametreler = firma_onayi(parametreler, veri.arama_metni(soru), gecmis_metni)
+                if parametreler.get("tur") and not _soruda_mi(parametreler["tur"], kullanici_metni):
+                    del parametreler["tur"]                         # tür soruda yoksa uydurmadır (enum: süzgeç koruması yok)
             ham = _araci_calistir(c.name, parametreler, belge, soru)
             son_silinen[c.name] = silinen                           # aracın son çağrısında hâlâ silinen filtre: kullanıcıya not
             if isinstance(ham, dict) and ham.get("veri_yok") == araclar.DONEM_YOK:
                 donem_yok = True                                    # istenen dönem veride yok
             if silinen and isinstance(ham, dict):                   # modele neyin neden uygulanmadığını söyle
                 ham["uygulanmayan_filtreler"] = "Soruda geçmediği için uygulanmadı: " + ", ".join(silinen)
+            if c.name == "firma_profili" and isinstance(ham, dict):
+                if ham.get("durum") in ("aday", "oneri"):
+                    ham["model_notu"] = MODELE_ADAY_NOTU           # kullanıcı seçecek: tahminle tekrar çağırmasın
+                firma_cagrilari.append((parametreler, ham))
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
             kullanilan.append((c.name, parametreler))
             son_cagri[c.name] = (parametreler, ham)
@@ -529,16 +541,19 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             if tablo:                                               # boş tablo gösterilmez
                 tablolar[c.name] = tablo                            # aynı araç tekrar çağrılırsa son (düzeltilmiş) sonuç kalır
             girdi.append({"type": "function_call_output", "call_id": c.call_id, "output": sonuc})
+        if firma_cagrilari:                                         # firma cevabını kod yazar: modele tekrar gitme
+            break                                                   # (tahminle yeni çağrı olmaz, bir çağrı da tasarruf)
     else:                                                           # MAKS_TUR doldu, hâlâ araç istiyor
         return {"cevap": "Bu soruyu güvenilir şekilde cevaplayamadım. Soruyu daraltarak tekrar dener misiniz?",
                 "araclar": kullanilan, "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
 
-    if "firma_profili" in son_cagri:                                # firma profili / aday listesi: cevabı kod yazar
-        parametreler, ham = son_cagri["firma_profili"]
+    if firma_cagrilari:                                             # firma profili / aday listesi: cevabı kod yazar
+        parametreler, ham = firma_cagrisi_sec(firma_cagrilari)      # kullanıcının yazdığı adla yapılan çağrı
         if "firma" not in parametreler:                             # firma adı uydurma diye silindiyse: kullanıcıya sor
             return {"cevap": "Hangi firmayı kastettiğinizi anlayamadım. Firmanın adını (bir kısmı yeter) yazar mısınız?",
                     "araclar": kullanilan, "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
-        return _firma_sonucu(ham, kullanilan, tablolar)
+        tablo = tablo_yap("firma_profili", ham)                     # seçilen çağrının tablosu (son çağrınınki değil)
+        return _firma_sonucu(ham, kullanilan, {"firma_profili": tablo} if tablo else {})
     if "acik_ihaleler" in tablolar:                                 # açık ilan listesi: cevabı kod yazar, tablo altında
         return {"cevap": acik_ozeti(*son_cagri["acik_ihaleler"]), "araclar": kullanilan, "tablolar": tablolar,
                 "kaynaklar": alintilar, "dogrulanmayan": []}
@@ -575,14 +590,27 @@ def _firma_sonucu(ham, kullanilan, tablolar):
                   for x in ham.get("adaylar", [])] if ham.get("durum") in ("aday", "oneri") else []
     return {"cevap": firma.ozet(ham), "araclar": kullanilan,
             "tablolar": {k: v for k, v in tablolar.items() if k == "firma_profili"},   # profilde sadece kendi tablosu
-            "kaynaklar": [], "dogrulanmayan": [], "secenekler": secenekler}
+            "kaynaklar": [], "dogrulanmayan": [], "secenekler": secenekler,
+            "gosterilen": firma.gosterilen(ham) if secenekler else 0}   # düğme sayısı = metindeki numaralı aday
 
 
-def firma_onayi(parametreler, metin):
-    """Model araca kullanıcının yazmadığı bir ad verdiyse (adı kendisi düzeltti/tamamladı) onay=True:
-    tek firma bulunsa bile kod 'Bunu mu kastettiniz?' diye sorar. metin: soru + önceki mesajlar."""
+def firma_onayi(parametreler, soru, gecmis=""):
+    """Model araca kullanıcının yazmadığı/seçmediği bir ad verdiyse (adı düzeltti, tamamladı ya da önceki listeden
+    tahmin etti) onay=True: tek firma bulunsa bile kod 'Bunu mu kastettiniz?' diye sorar. Kural: firma.yazilmis_mi."""
     import firma
-    return {**parametreler, "onay": not firma.yazilmis_mi(parametreler.get("firma", ""), metin)}
+    return {**parametreler, "onay": not firma.yazilmis_mi(parametreler.get("firma", ""), soru, gecmis)}
+
+
+MODELE_ADAY_NOTU = ("Kullanıcıya aday firmalar gösteriliyor, kullanıcı seçecek. Başka bir firma adıyla tekrar çağırma; "
+                    "tahminle ad verme.")                           # aday sonucuna eklenir: gereksiz/yanlış çağrı olmasın
+
+
+def firma_cagrisi_sec(cagrilar):
+    """Model aynı soruda firma_profili'ni birden çok kez çağırdıysa gösterilecek olan: kullanıcının YAZDIĞI adla
+    yapılan son çağrı (onay=False). Model sonra kendi tahminiyle çağırdıysa ('özkan'+Tekirdağ -> 'Özkan Asbaş')
+    o çağrılar yok sayılır; yoksa son çağrı. cagrilar: [(parametreler, sonuç)]."""
+    yazilan = [c for c in cagrilar if not c[0].get("onay")]
+    return (yazilan or cagrilar)[-1]
 
 
 def firma_dogrudan(anahtar_):
@@ -604,8 +632,8 @@ def gecmis_notu(sonuc):
             not_ += "\n[İlk satırlar: " + "; ".join(f"{s.get('İKN')} – {s.get('Kazanan', s.get('İdare'))}" for s in t[:5]) + "]"
     if sonuc.get("secenekler"):                                     # aday listesi: "2" ya da "ikincisi" anlaşılsın
         import firma                                                # sadece metinde numaralı olanlar (token tasarrufu)
-        not_ += "\n[Seçenekler: " + "; ".join(f"{i + 1}. {x['ad']}"
-                                              for i, x in enumerate(sonuc["secenekler"][:firma.ADAY_SINIRI])) + "]"
+        n = sonuc.get("gosterilen") or firma.ADAY_SINIRI
+        not_ += "\n[Seçenekler: " + "; ".join(f"{i + 1}. {x['ad']}" for i, x in enumerate(sonuc["secenekler"][:n])) + "]"
     if sonuc.get("kaynaklar"):
         not_ += "\n[Şartname kaynakları gösterildi: " + "; ".join(k["etiket"] for k in sonuc["kaynaklar"]) + "]"
     return not_

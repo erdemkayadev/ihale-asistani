@@ -88,6 +88,12 @@ Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
   sadece ad birebir ya da her kelime TAM geçiyorsa ve tek firma varsa; yoksa en çok 8 aday (düğme + numaralı liste);
   hiç yoksa tek harf hatasıyla "bunu mu demek istediniz". İş ortaklıkları aday olmaz, profilde ayrı sayılır.
   Aday düğmesi / sıralama satırından "profili göster" modeli ÇAĞIRMAZ (`ajan.firma_dogrudan`).
+  Aday etiketi: ad · ihale · iş türü · il; ilk 8 düğme, hepsi (200'e kadar) aranabilir kutuda.
+  il / konu / tur: firma KESİNSE profili süzer; belirsizse İPUCU (uyanlar başta, "uyan yok" açıkça; uyan tek firmada
+  da onay). Onay (`firma.yazilmis_mi`): modelin verdiği adın bir kelimesi şu anki soruda geçiyorsa hepsi geçmeli
+  (model listeden/kendinden ad tamamlayamaz); hiçbiri geçmiyorsa ("2", "ilki") geçmişe bakılır.
+  firma_profili çağrıldığı turda döngü biter (cevabı kod yazar; tahminle yeni çağrı yok, model çağrısı tasarrufu);
+  birden çok çağrıda kullanıcının yazdığı adla olan gösterilir (`ajan.firma_cagrisi_sec`).
 - Süzgeç korumasında `firma` önceki mesajlara (cevaplar dahil) da bakar (`GECMISE_BAKAN`): kullanıcı listeden "2" der.
 - `ajan.gecmis_notu` tablo özetini de yazar (sıralama adları, ilk satırlar, seçenekler): model "2. kim" sorusunu anlar.
 - API hataları: `ajan.sor` ve `ajan.kart_hazirla` çökmez, sade Türkçe mesaj döner (`_hata_mesaji`: kota / ayar /
@@ -118,7 +124,7 @@ GELISTIRICI=1 ise `rag._json_iste` her çağrının token ve önbellek sayısın
 export PYTHONIOENCODING=utf-8                                                                   # Türkçe çıktı için
 SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # şartname, geliştirme (Luna, ~$0,04)
 .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "      # şartname, push öncesi (Terra, ~$0,3)
-.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı, 9 test (Luna, ~$0,015)
+.venv/Scripts/python.exe -u veri_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "    # veritabanı, 11 test (Luna, ~$0,02)
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
@@ -144,7 +150,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 
 ## Durum (2026-11-29 sonu)
 - Her şey commit'li ve push'lu (main = origin/main). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
-  veritabanı 9/9 (2026-11-30, firma soruları dahil), firma_testi ve baglanti_testi geçiyor.
+  veritabanı 11/11 (2026-11-30, firma ve ipucu soruları dahil), firma_testi ve baglanti_testi geçiyor.
 - Simülasyon geçmişi: 1. tur (şartname dahil, 200 sohbet) %95 → bulunan hatalar kodla düzeltildi → 2. tur
   (şartnamesiz, 200 sohbet) 242/245 (%99), $0,16. Kalan 2 hata simülatörün yanlış etiketi (sistem doğru),
   1'i "ankrada" (düzeltildi). Düzeltmeden sonra simülasyon tekrar koşulmadı.

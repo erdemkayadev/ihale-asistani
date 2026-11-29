@@ -144,11 +144,12 @@ def mesaji_goster(m, sira):
             else:                                                # şartname tablosu: eskisi gibi
                 st.dataframe(satirlar, hide_index=True)
         secenekler = m.get("secenekler", [])
-        for i, s in enumerate(secenekler[:DUGME_SAYISI]):        # ilk adaylar düğme: tıklanınca model çağrılmadan profil
+        n = m.get("gosterilen") or DUGME_SAYISI                  # metindeki numaralı adaylar kadar düğme (ipucuna uyanlar)
+        for i, s in enumerate(secenekler[:n]):                   # düğme: tıklanınca model çağrılmadan profil
             if st.button(s["etiket"], key=f"sec_{sira}_{i}"):
                 st.session_state.dogrudan = (s["anahtar"], s["ad"])
                 st.rerun()
-        if len(secenekler) > DUGME_SAYISI:                       # hepsi: yazdıkça süzülen kutu (ad, il, iş türü)
+        if len(secenekler) > n:                                  # hepsi: yazdıkça süzülen kutu (ad, il, iş türü)
             st.selectbox(f"Tüm {len(secenekler)} firma içinde ara", options=range(len(secenekler)), index=None,
                          format_func=lambda i: secenekler[i]["etiket"], key=f"hepsi_{sira}",
                          placeholder="Firma adı, il ya da iş türü yazın…",
@@ -177,7 +178,8 @@ def cevabi_ekle(sonuc):
     """Asistan cevabını sohbete ekler (not: modelin sonraki soruda göreceği tablo/seçenek özeti)."""
     st.session_state.mesajlar.append({"rol": "assistant", "metin": sonuc["cevap"], "araclar": sonuc["araclar"],
                                       "tablolar": sonuc["tablolar"], "kaynaklar": sonuc["kaynaklar"],
-                                      "secenekler": sonuc.get("secenekler", []), "not": ajan.gecmis_notu(sonuc)})
+                                      "secenekler": sonuc.get("secenekler", []), "gosterilen": sonuc.get("gosterilen", 0),
+                                      "not": ajan.gecmis_notu(sonuc)})
 
 
 def soru_hakki_var():

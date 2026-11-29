@@ -116,3 +116,48 @@ assert p_["onay"] is False
 assert any(t["name"] == "firma_profili" for t in ajan.ARAC_TANIMLARI)       # araç modele tanıtıldı
 
 print("firma_testi: hepsi geçti")
+
+# ---------- 4. il / iş ipucu ve onay açığı (Erdem'in Tekirdağ denemesi) ----------
+soru_tk = veri.arama_metni("özkan tekirdağda bir firma adını tam hatırlamıyorum nasıl bir firma")
+liste_gecmis = veri.arama_metni("1. Özkan Asbaş · 32 ihale · Mal · Tekirdağ 2. Özkanlar Tabuldot ...")
+assert not firma.yazilmis_mi("Özkan Asbaş", soru_tk, liste_gecmis)          # yeni ad yazıyor: listeden tahmin yok
+assert firma.yazilmis_mi("Özkan Asbaş", veri.arama_metni("1"), liste_gecmis)   # listeden numarayla seçim
+assert firma.yazilmis_mi("Özkan Asbaş", veri.arama_metni("ilki"), liste_gecmis)
+assert firma.yazilmis_mi("Özkan", soru_tk, "")                              # kullanıcının yazdığı ad
+t = firma.firma_profili("özkan", il="Tekirdağ")                             # ipucu: Tekirdağ
+assert t["durum"] == "aday", t.get("durum")
+assert t["ipucu_uyan"] >= 3 and t["adaylar"][0]["ad"] == "Özkan Asbaş", (t["ipucu_uyan"], t["adaylar"][:3])
+uyan = [a["ad"] for a in t["adaylar"][:t["ipucu_uyan"]]]
+assert "Musa Özkan" in uyan and "Mehmet Özkan Yılmaz" in uyan, uyan        # 40. ve 53. sıradakiler artık üstte
+assert all(firma.ad_tablosu()[a["anahtar"]]["iller"].get("Tekirdağ") for a in t["adaylar"][:t["ipucu_uyan"]])
+assert t["adaylar"][0]["il"].startswith("Tekirdağ")                         # etikette ipucu ili
+m = firma.ozet(t)
+assert "Tekirdağ" in m and "kastettiniz" in m and "kazandı (" not in m, m[:300]   # profil değil, seçim
+s1 = firma.firma_profili("Özkan Asbaş", il="Tekirdağ")                      # firma kesin: il profili süzer
+assert s1["durum"] == "profil" and [i for i, _ in s1["iller"]] == ["Tekirdağ"], s1.get("iller")
+assert s1["ihale_sayisi"] <= firma.firma_profili("Özkan Asbaş")["ihale_sayisi"]
+tek_il = next(il for il in sorted({i for a in firma.eslestir("özkan")["adaylar"] for i in firma.ad_tablosu()[a["anahtar"]]["iller"]})
+              if sum(1 for a in firma.eslestir("özkan")["adaylar"] if firma.ad_tablosu()[a["anahtar"]]["iller"].get(il)) == 1)
+u = firma.firma_profili("özkan", il=tek_il)                                  # ipucuna uyan tek firma: yine sor
+assert u["durum"] == "aday" and u["ipucu_uyan"] == 1 and "Bunu mu kastettiniz" in firma.ozet(u), (tek_il, u.get("durum"))
+h = firma.firma_profili("imicryl dis", il="Hakkari")                        # firma kesin: il süzgeç (ipucu değil)
+assert h["durum"] == "profil" and h["suzgec"] == "il: Hakkari" and h["ihale_sayisi"] >= 1, h.get("durum")
+ozkan_iller = {i for a in firma.eslestir("özkan", sinir=None)["adaylar"] for i in firma.ad_tablosu()[a["anahtar"]]["iller"]}
+bos_il = next(i for i in sorted({i for f in firma.ad_tablosu().values() for i in f["iller"]}) if i not in ozkan_iller)
+y = firma.firma_profili("özkan", il=bos_il)                                 # belirsiz ad, uyan yok: açıkça söyle
+assert y["durum"] == "aday" and y["ipucu_uyan"] == 0 and "bulamadım" in firma.ozet(y), firma.ozet(y)[:200]
+k = firma.firma_profili("özkan", konu="yemek")                              # iş ipucu
+assert k["ipucu_uyan"] >= 1 and "Özkanlar Yemek" in k["adaylar"][0]["ad"], k["adaylar"][:2]
+assert ajan.firma_onayi({"firma": "Özkan Asbaş"}, soru_tk, liste_gecmis)["onay"] is True
+
+print("firma_testi (ipucu): hepsi geçti")
+
+# ---------- 5. model birden çok firma çağrısı yaparsa: kullanıcının yazdığı adla olan gösterilir ----------
+c1 = ({"firma": "özkan", "il": "Tekirdağ", "onay": False}, {"durum": "aday", "adaylar": [1, 2, 3]})
+c2 = ({"firma": "Özkan Asbaş", "il": "Tekirdağ", "onay": True}, {"durum": "aday", "adaylar": [1]})
+c3 = ({"firma": "Özkan Asbaş", "onay": True}, {"durum": "aday", "adaylar": [1]})
+assert ajan.firma_cagrisi_sec([c1, c2, c3]) is c1                           # tahminle yapılanlar yok sayılır
+assert ajan.firma_cagrisi_sec([c2, c3]) is c3                               # hepsi tahminse son çağrı (zaten onaylı)
+assert ajan.firma_cagrisi_sec([c1]) is c1
+assert "tekrar çağırma" in ajan.MODELE_ADAY_NOTU
+print("firma_testi (çağrı seçimi): hepsi geçti")
