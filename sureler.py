@@ -128,7 +128,8 @@ def bayram_dogrulanmis(yil):
 # ---------- soru türü ve tarih ayıklama (sade yazımla: Türkçe harfsiz yazan da eşleşsin) ----------
 
 NIYET = re.compile(r"son gun|kac gun|ne zamana kadar|\bsure(?!c)|en gec|en erken|hangi tarih|ne zaman|kacina kadar|"
-                   r"gecti mi|kacir|yetis|kac is gunu|ne kadar zaman|edebilir mi|yapabilir mi|basvurabilir|\bhala\b|gec kal")
+                   r"gecti mi|kacir|yetis|kac is gunu|ne kadar zaman|gec kal")
+ZAYIF_NIYET = re.compile(r"edebilir mi|yapabilir mi|basvurabilir|\bhala\b")   # sadece tarih de varsa süre sorusu
 KAPSAM_DISI = re.compile(r"dava|mahkeme|yargi|posta|iadeli|taahhutlu|dilekce|is deneyim|sozlesme suresi|is bitim|teslim|"
                          r"gecikme|ceza|fesih|basvuru bedel|sikayet bedel|fiyat fark|iade|geri al|cozdur")
 GECMIS_YIL = re.compile(r"\b((?:19|20)\d{2})\s*(?:yil|'?\s*(?:de|da|te|ta|nde|nda)(?:ki)?\b)")   # 2023 yılında, 2023'teki
@@ -143,7 +144,7 @@ SONUC_KONU = re.compile(r"sonuc|kesinlesen|ihale karari")           # ihale sonu
 SIKAYET_ONCE = re.compile(r"sikayet\w*\s+(?:karar|uzerine|ettik|etmistik|ettim|etmistim|yaptik)|idarenin sikayet|sikayetimiz|"
                           r"idareye sikayet|karar (?:vermedi|almadi)")
 ACIKLAMA_DISI = re.compile(r"asiri dusuk|sorgula|istendi|isteniyor|istenir|talep edildi|sinir deger")   # idarenin istediği
-ETIKET = {"bildirim": re.compile(r"bildiri|teblig|gonderildi|ulasti|geldi"),
+ETIKET = {"bildirim": re.compile(r"bildir|teblig|gonderildi|ulasti|geldi"),   # bildirim, bildirildi, bildirdi
           "karar": re.compile(r"karar"),
           "farkina": re.compile(r"fark|ogren"),
           "dokuman": re.compile(r"indir|dokuman|sartname"),
@@ -166,8 +167,8 @@ def sure_turu(metin):
     """Süre hesabı sorusu mu? Döner sikayet / itirazen / iptal / iptal_kendi / iptal_belirsiz / davet / bekleme / aciklama
     ya da None (model yolu)."""
     k = kurallar.sade(metin)
-    if not NIYET.search(k) or KAPSAM_DISI.search(k):
-        return None
+    if not (NIYET.search(k) or (ZAYIF_NIYET.search(k) and tarihleri_bul(metin))) or KAPSAM_DISI.search(k):
+        return None                                                 # "iş ortaklığı şikayet edebilir mi": ehliyet sorusu
     if KARAR_SURESI.search(k) and not KARAR_YOK.search(k):
         return None                                                 # "idare kaç günde karar verir": başka süre (model)
     if re.search(r"itirazen|kuruma\w*\s+(?:\w+\s+){0,4}?(?:sikayet|basvur)|kik.?[ae] (?:sikayet|basvur)", k):
@@ -177,7 +178,7 @@ def sure_turu(metin):
     if "sikayet" in k:
         return "sikayet"
     if re.search(r"sozlesmeye davet|davet yazi|sozlesme imzala\w* (?:icin|davet)|imzalamam|"
-                 r"kesin teminat\w*\s+(?:\w+\s+){0,3}?(?:kac gun|ne zaman|son gun)", k):
+                 r"kesin teminat\w*\s+(?:\w+\s+){0,3}?(?:kac gun|ne zaman|son gun)", k) and not re.search(r"mektub|gecerlilik", k):
         return "davet"
     if re.search(r"sozlesme\w* (?:ne zaman|en erken|hangi tarih)\w* imzalan|imzalanabilir", k):
         return "bekleme"
@@ -198,18 +199,22 @@ def _normalize(k, bugun):
     """Ay adlı tarih ('4 aralık 2026'), iki haneli yıl ('4.12.26'), 'dün' / 'bugün' -> gg.aa.yyyy (sade metin üzerinde)."""
     def ay(m):
         gun, ay_, yil = int(m.group(1)), AYLAR.index(m.group(2)) + 1, m.group(3)
-        y = int(yil) if yil else bugun.year
-        if not yil:
+        if yil:
+            return f"{gun:02d}.{ay_:02d}.{yil}"
+        adaylar = []                                                # yılsız: bugüne en yakın yıl ("15 ocak" -> gelecek ocak)
+        for y in (bugun.year - 1, bugun.year, bugun.year + 1):
             try:
-                if date(y, ay_, gun) > bugun + timedelta(days=60):
-                    y -= 1                                          # "4 aralıkta" (ocakta sorulduysa geçen yıl)
+                adaylar.append((abs((date(y, ay_, gun) - bugun).days), y))
             except ValueError:
-                return m.group(0)
-        return f"{gun:02d}.{ay_:02d}.{y}"
+                pass
+        if not adaylar:
+            return m.group(0)
+        return f"{gun:02d}.{ay_:02d}.{min(adaylar)[1]}"
     k = AY_TARIH.sub(ay, k)
     k = KISA_YIL.sub(lambda m: f"{int(m.group(1)):02d}.{int(m.group(3)):02d}.20{m.group(4)}", k)
-    k = re.sub(r"\bdun\b", f"{bugun - timedelta(days=1):%d.%m.%Y}", k)
-    k = re.sub(r"\bbugun\b", f"{bugun:%d.%m.%Y}", k)
+    if not kurallar.TARIH_TAM.search(k):                           # açık tarih varsa "dün"/"bugün" çevrilmez ("dün değil 25.11")
+        k = re.sub(r"\bdun\b", f"{bugun - timedelta(days=1):%d.%m.%Y}", k)
+        k = re.sub(r"\bbugun\b", f"{bugun:%d.%m.%Y}", k)
     return k
 
 
@@ -226,13 +231,17 @@ def tarihleri_bul(metin, bugun=None):
                 continue                                            # 31.02 gibi geçersiz tarih
             if not EN_ESKI_YIL <= g.year <= bugun.year + 10:
                 continue                                            # 31.12.9999 / 01.01.0001: tarih sayılmaz
-            en_iyi, anahtar = "tarih", (41, 0)
+            en_iyi, anahtar = "tarih", (2, 41)                     # (taraf: 0 sol / 1 sağ, mesafe)
             for ad, kalip in ETIKET.items():
                 for e in kalip.finditer(cumle):
-                    sol = e.end() <= m.start()
-                    d = m.start() - e.end() if sol else (e.start() - m.end() if e.start() >= m.end() else 0)
-                    if (d, 0 if sol else 1) < anahtar:
-                        en_iyi, anahtar = ad, (d, 0 if sol else 1)
+                    son_ = e.end() + len(re.match(r"\w*(?:\s+tarihi\w*)?", cumle[e.end():]).group())   # kelimenin sonu
+                    sol = son_ <= m.start()
+                    ara = cumle[son_:m.start()] if sol else cumle[m.end():e.start()]
+                    if (not sol and e.start() < m.end()) or kurallar.TARIH_TAM.search(ara):
+                        continue                                    # arada başka tarih var: o kelime bu tarihin değil
+                    d = len(ara)
+                    if d <= 40 and (0 if sol else 1, d) < anahtar:
+                        en_iyi, anahtar = ad, (0 if sol else 1, d)
             sonuc.setdefault(en_iyi, g)
     return sonuc
 

@@ -624,10 +624,109 @@ if kos("ajan"):
           ["342.000"])
     bekle("2 milyon teklif, 2,5 milyon ym, hizmet alimi, sinir degerin ustundeyiz kesin teminat", ["120.000,00 TL"])
     bekle("750 bin teklif verdik hizmet alimi kesin teminat ne kadar, sinir degerin altindayiz, ym 900 bin", ["81.000,00 TL"])
-    bekle("is deneyim belgemiz 2 milyon, teklifimiz 3 milyon gecici teminat ne kadar", ["90.000,00 TL"], ["60.000"])
+    bekle("is deneyim belgemiz 2 milyon, teklifimiz 3 milyon gecici teminat ne kadar", yok=["60.000"])   # yakın tutar: sorar
+    bekle("1,2 milyar TL lik yapım işi kesin teminat ne kadar sınır değerin üstündeyiz teklifimiz bu", ["72.000.000,00 TL"])
+    bekle("750.000 TL'lik mal alımı ihalesine teklif verdik kesin teminat ne kadar", ["45.000,00 TL"])
+    bekle("teklifimiz 1.200.000 TL, gecici teminati 30.000 TL verdik yeterli mi", ["36.000,00 TL"])
+    bekle("sikayet ettik 01.12.2026 idare 08.12.2026 da reddetti bize 09.12.2026 da bildirdi itirazen sikayet son gun ne zaman",
+          ["21.12.2026"], ["18.12.2026"])
     bekle("asiri dusuk aciklamamiz uygun bulunmadi 03.12.2026 teblig sikayet suresi ne zaman biter", ["14.12.2026"])
     bekle("zeyilname 02.12.2026 da bildirildi ihale 14.12.2026 zeyilnameye sikayet son gun", ["**08.12.2026"])
     for s, h in hatalar:
         print("HATA:", s[:90], "->", h[:400])
     assert not hatalar, f"{len(hatalar)} hata"
     print("ajan: hepsi geçti")
+
+
+# ---------- Eşik test ajanı bulguları (2026-12-01) ----------
+if kos("esik_ajan"):
+    from datetime import date as _d
+    import mevzuat
+    import esik
+    import mevzuat_db
+    import ajan as _ajan
+    B = _d(2026, 11, 30)
+    mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "", "sonuc": None, "dayanaklar": [], "eksik_bilgi": None}
+    hatalar = []
+
+    def bekle(s, var=(), yok=(), gecmis=(), kural=True):
+        try:
+            r = mevzuat.mevzuat_cevapla(s, bugun=B, kullanici_metni=s, kullanici_metinleri=[s, *gecmis])
+        except Exception as e:
+            hatalar.append((s, f"ÇÖKTÜ: {e!r}"))
+            return
+        if bool(r.get("kural")) != kural:
+            hatalar.append((s, f"kural={r.get('kural')} beklenen {kural}: {r['cevap'][:160]}"))
+            return
+        eksik = [v for v in var if v not in r["cevap"]]
+        fazla = [y for y in yok if y in r["cevap"]]
+        if eksik or fazla:
+            hatalar.append((s, f"eksik={eksik} fazla={fazla}: {r['cevap'][:300]}"))
+    for s in ["buyuksehir sinirlari disinda bir ilce belediyesiyiz 500 bin dogrudan temin yapabilir miyiz",
+              "büyükşehir olmayan bir ilde 600 bin TL doğrudan temin olur mu",
+              "bizde büyükşehir yok, 600 bin tl dogrudan temin limiti icinde mi"]:
+        bekle(s, ["340.391", "aşıyor"], ["içinde kalıyor"])
+    bekle("genel bütçeli değiliz, KİT'iz, mal alımı ym 20 milyon eşik değer üstü mü", ["31.223.628", "eşik değerin altında"],
+          ["18.734.124"])
+    bekle("katma bütçeli değil, hizmet ym 20 milyon eşik değer", ["İhaleyi yapan idare hangisi"])
+    bekle("mezun olalı 3,5 yıl, mühendis deneyim yok, kaç lira sayılır", ["tam yıl"], ["18.906.405"])
+    bekle("10 yıllık şirketimde çalışıyorum, 2 yıl önce mezun oldum, mühendisim deneyimim yok", ["7.562.562"], ["37.812.810"])
+    bekle("30 yıllık mezun makine mühendisiyim, iş deneyim belgem var, 62/h ile kaç tl sayılır", ["uygulanmaz"], ["56.719.215"])
+    bekle("mezun olalı 12 sene, mühendisim, 2 yıl önce iş deneyim belgesi aldım", ["uygulanmaz"], ["45.375.372"])
+    bekle("itiraz başvurusu için kika ne kadar yatırıyoruz, ym 20 milyon", ["129.385"], ["10.000,00"])
+    for s in ["itirazen şikayet bedeli iade edilir mi", "kik payı iade edilir mi sözleşme feshedildi",
+              "idareye şikayet başvurusu bedeli var mı", "doğrudan temin ile alım kaç günde yapılır, ne kadar sürer",
+              "pazarlık usulünde teklif süresi ne kadar", "eşik değer üstü ihalede ilan süresi kaç gün",
+              "temsil ağırlama konaklama alımı doğrudan temin ile yapılabilir mi",
+              "1,5 milyon tl hastaya özel protez alımı doğrudan temin 22/f ile olur mu",
+              "dogrudan temin sinirini asmamak icin 3 faturaya bolsek 900 bin olur mu"]:
+        bekle(s, kural=False)
+    bekle("ilan suresi kac gun ihale 2 milyon", gecmis=["dogrudan temin limiti?"], kural=False)
+    bekle("2027 yılında doğrudan temin limiti ne olacak", ["değişecek"])
+    for s in ["bu ihalede itirazen şikayet bedeli ne kadar, ym 12 milyon", "bu ihale eşik değer üstü mü ym 20 milyon belediye",
+              "bu işte doğrudan temin limiti aşılıyor mu 400 bin", "bu ihalenin kik payı ne kadar, sözleşme 9 milyon"]:
+        if _ajan.belge_gerekli_mi(s, None):
+            hatalar.append((s, "şartname istedi"))
+    bekle("itirazen şikayet ücreti ne kadar ym 5 milyon", ["64.652"])
+    bekle("dt limiti kac tl", ["1.021.827"])
+    bekle("esik degr ustu mu ym 40 milyon belediye", ["31.223.628", "üstünde"])
+    bekle("eşik üstü ihale mi, yaklaşık maliyet 35 milyon, belediye hizmet", ["üstünde"])
+    bekle("peki 50 milyon olursa", ["194.085"], gecmis=["ym 25 milyon", "itirazen sikayet bedeli ne kadar?"])
+    bekle("2011 yılında mezun oldum inşaat mühendisiyim deneyimim yok", ["52.937.934", "56.719.215"])
+    bekle("hizmet alımı ihalesine girebilir miyim, mezun olalı 5 yıl, mühendisim deneyimim yok", ["yapım"])
+    bekle("500 bin TL'lik alım doğrudan temin olur mu", ["bu sınırı aşıyor"])
+    # --- kod inceleme ajanı (ikinci tur) ---
+    bekle("Belediyenin 40 milyon TL'lik ihalesi eşik değer üstü mü?", ["686.924.429"])
+    bekle("15.01.2026 tarihli ihalede yaklaşık maliyet 16 milyon, mal alımı, bakanlık, eşik değer üstü mü?", ["önceki dönem"],
+          ["eşik değerin altında"])
+    bekle("İKN 2026 / 1234567 ihalesi doğrudan temin 300 bin TL aşıyor mu?", ["300.000"], ["1.234.567"])
+    bekle("Firma vergi no 1234567890, doğrudan temin ile 300 bin TL alım yapılabilir mi", ["300.000"], ["1.234.567.890"])
+    bekle("Şartnameye şikayet edeceğiz, doküman indirme tarihi 20.11.2026 ihale tarihi 10.12.2026, son gün ne?",
+          ["**30.11.2026"])
+    bekle("Kararın tebliğ tarihi 20.11.2026 ihale tarihi 05.12.2026 şikayet için son gün", ["30.11.2026"])
+    bekle("Dün değil 25.11.2026'da bildirim geldi, şikayet son gün?", ["07.12.2026"], ["09.12.2026"])
+    bekle("İhale 15 ocak'ta, açıklama talebi için son gün ne?", ["26.12.2026"], ["2025"])
+    bekle("4 milyon TL'lik ihaleye 3,5 milyon TL verdik geçici teminat ne kadar", yok=["120.000"])
+    bekle("Teklif ve yaklaşık maliyet 3 milyon ve 4 milyon, hizmet alımı, sınır değerin üstündeyiz, kesin teminat ne kadar",
+          yok=["240.000", "180.000"])
+    for s in ["İş ortaklığı şikayet edebilir mi?", "Teklif vermeyen firma ihaleye şikayet edebilir mi?",
+              "Eşik değerin üstündeki ihalelerde yabancı istekliler katılabilir mi?",
+              "21/f pazarlık ihalesinde geçici teminat alınır mı?", "Doğrudan temin ile yazılım lisansı alınabilir mi?",
+              "Geçici kabul yapıldı, hizmet alımı, teklifimiz 2 milyon, kesin teminat ne kadar kalır?",
+              "Kesin teminat mektubunun süresi ne zamana kadar olmalı?"]:
+        bekle(s, kural=False)
+    bekle("Mezun olalı 7,5 yıl, inşaat mühendisiyim, iş deneyimim yok", ["tam yıl"], ["18.906.405"])
+    bekle("Bakanlığa bağlı hastane döner sermayesinden 25 milyon mal alımı eşik değer üstü mü", ["İhaleyi yapan idare hangisi"])
+    bekle("belediye değiliz bakanlığa bağlı genel müdürlük, hizmet ym 25 milyon esik deger ustu mu", ["18.734.124", "üstünde"],
+          ["31.223.628"])
+    bekle("8 yıl", ["30.250.248"], gecmis=["Mühendisim, mezunum, deneyimim yok, kaç TL iş deneyimi sayılır?"])
+    bekle("Teklifimiz 3,5 milyon idi, sonra 3,4 milyona indirdik, geçici teminat ne kadar", yok=["105.000,00 TL"])
+    m3, ek = esik.tebliğ_metinleri(mevzuat_db.baglan())                 # satır yer değiştirirse okuma reddedilir
+    takas = m3.replace("3.406.508", "#1").replace("6.813.294", "3.406.508").replace("#1", "6.813.294") \
+              .replace("2.668.214", "#2").replace("5.336.645", "2.668.214").replace("#2", "5.336.645")
+    if "_hata" not in esik.oku(takas, ek):
+        hatalar.append(("oku", "21/f ile 53/j-1 yer değiştirdi ama kabul edildi"))
+    for s, h in hatalar:
+        print("HATA:", s[:90], "->", h[:300])
+    assert not hatalar, f"{len(hatalar)} hata"
+    print("esik_ajan: hepsi geçti")

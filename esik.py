@@ -39,6 +39,32 @@ def tebliğ_metinleri(db):
     return m3, ek
 
 
+EK_BOLUM = {"8": ["esik_genel", "esik_diger", "esik_yapim"], "3(g)": ["k3g"],
+            "13(b)": ["b13_1a", "b13_1b", "b13_2a", "b13_2b", "b13_2c", "b13_3a", "b13_3b"], "21(f)": ["pazarlik_f"],
+            "22(d)": ["dt_buyuksehir", "dt_diger"], "53(j)/1": ["kik_pay_sinir"],
+            "53(j)/2": ["bedel_ym1", "bedel1", "bedel_ym2", "bedel2", "bedel_ym3", "bedel3", "bedel4"],
+            "62(h)": ["muhendis_yillik"]}                             # Ek tablodaki "MADDE x" başlığı -> Madde 3 kalemleri
+
+
+def _ek_bolum_kontrol(ciftler, ek):
+    """Ek tablodaki her "MADDE …" bölümünün tutarları, Madde 3'te o bende ait kalemlerle aynı mı? Döner hata metni ya da None."""
+    parca = re.split(r"MADDE\s+([0-9]+\s*(?:\([a-zğüşıöç]\))?\s*(?:/\s*\d)?)\s*\|", ek)
+    if len(parca) < 3:
+        return "Ek tabloda madde başlıkları okunamadı"
+    m3 = dict(zip(ANAHTARLAR, ciftler))
+    goruldu = set()
+    for i in range(1, len(parca), 2):
+        ad = re.sub(r"\s+", "", parca[i])
+        if ad not in EK_BOLUM:
+            return f"Ek tabloda beklenmeyen bölüm: {ad}"
+        goruldu.add(ad)
+        if set(EK_CIFT.findall(parca[i + 1])) != {m3[k] for k in EK_BOLUM[ad]}:
+            return f"Ek tablodaki {ad} tutarları Madde 3'teki ilgili kalemlerle uyuşmuyor"
+    if goruldu != set(EK_BOLUM):
+        return "Ek tabloda bazı bölümler eksik"
+    return None
+
+
 def oku(m3, ek):
     """Saf okuma (test edilebilir). Döner {anahtar: yeni tutar, "_yazi": {anahtar: "1.021.827"}, "_bas", "_son"} ya da
     {"_hata": neden}."""
@@ -54,6 +80,9 @@ def oku(m3, ek):
     for grup in SIRALI:
         if any(d[a] >= d[b] for a, b in zip(grup, grup[1:])):
             return {"_hata": f"tutar sırası beklenenden farklı: {grup}"}
+    hata = _ek_bolum_kontrol(ciftler, ek)                          # satırlar yer değiştirdiyse yakalanır
+    if hata:
+        return {"_hata": hata}
     m = DONEM.search(ek)
     b = BASLANGIC.search(m3)
     if not m or not b:
@@ -83,35 +112,72 @@ def degerler(db, bugun, yenile=False):
 
 # ---------- soru türü (sade yazım) ----------
 
-LIMIT_NIYET = re.compile(r"limit|sinir|ne kadar|kac (?:tl|lira|para)|yapilabilir mi|yapabilir mi|olur mu|asar|asiyor|"
-                         r"asmayan|alinabilir mi|altinda mi|ustunde mi|tutar")
-KAPSAM_DISI = re.compile(r"yerli|fiyat avantaj|kdv|parcala|yillik toplam|odenek|kac teklif|piyasa arastir|nasil yapilir|"
-                         r"damga")
+LIMIT_NIYET = re.compile(r"limit|sinir|ne kadar|kac (?:tl|lira|para)|asar|asiyor|asmayan|altinda mi|ustunde mi|"
+                         r"ustu mu|alti mi|tutar")                  # "yapılabilir mi" tek başına limit sorusu değil
+KAPSAM_DISI = re.compile(r"yerli|fiyat avantaj|kdv|parcala|\bbol(?:sek|ersek|mek|erek|unur|dur|duk)\b|fatura|"
+                         r"yillik toplam|odenek|kac teklif|piyasa arastir|nasil yapilir|damga|iade|geri al|"
+                         r"temsil|agirlama|konaklama|22\s*[/.\-]?\s*\(?[a-ce-z]\)?(?![a-z])|"
+                         r"kac gun|\bsure(?!c)|surer|ne zaman|kac gunde|ilan suresi|katil|yabanci|teminat|belge iste")
+ESIK_KONU = re.compile(r"esik\s*(?:de\w*|ust\w*|alt\w*)")           # "eşik değer", "esik degr", "eşik üstü"
+
+
+def kapsam_disi(metin):
+    """Eşik/limit yolunun cevaplamadığı konu (süre, iade, parçalama, temsil ağırlama, başka 22 bendi...)."""
+    return bool(KAPSAM_DISI.search(kurallar.sade(metin)))
 
 
 def esik_turu(metin):
     """bedel / pay / dt / 21f / esik / muhendis ya da None."""
     k = kurallar.sade(metin)
+    if re.search(r"muhendis|mimar", k) and "mezun" in k and not re.search(r"iade|kdv", k):
+        return "muhendis"                                           # "yıl" geçtiği için süre kelimeleri burada sorun değil
     if KAPSAM_DISI.search(k):
         return None
     tutar_var = bool(kurallar.tutarlari_bul(metin)[0])
-    if re.search(r"muhendis|mimar", k) and "mezun" in k:
-        return "muhendis"
-    if re.search(r"(?:itirazen|basvuru)\w*\s+(?:sikayet\w*\s+)?(?:basvuru\w*\s+)?bedel", k):
-        return "bedel"
+    niyet = bool(LIMIT_NIYET.search(k)) or tutar_var
+    if re.search(r"itiraz\w*", k) and re.search(r"bedel|ucret|yatir|ne kadar|kac (?:tl|lira|para)", k):
+        return "bedel"                                              # itiraz(en şikayet) başvuru bedeli
     if re.search(r"kik pay|kurum pay|ihale kurumu pay|onbinde bes|kik.?[ae] (?:ne kadar )?(?:para )?yatir|kik bedel", k):
         return "pay"
-    if re.search(r"dogrudan temin|22\s*[/.\-]?\s*\(?d\b", k) and (LIMIT_NIYET.search(k) or tutar_var):
+    if re.search(r"dogrudan temin|\bdt\b|22\s*[/.\-]?\s*\(?d\)?(?![a-z])", k) and niyet:
         return "dt"
-    if re.search(r"21\s*[/.\-]?\s*\(?f\b", k) or ("pazarlik" in k and (LIMIT_NIYET.search(k) or tutar_var)
-                                                  and not re.search(r"21\s*[/.\-]?\s*\(?[a-eg-z]\b", k)):
+    if (re.search(r"21\s*[/.\-]?\s*\(?f\)?(?![a-z])", k) or "pazarlik" in k) and niyet \
+            and not re.search(r"21\s*[/.\-]?\s*\(?[a-eg-z]\)?(?![a-z])", k):
         return "21f"
-    if "esik deger" in k:
+    if ESIK_KONU.search(k) and niyet:
         return "esik"
     return None
 
 
 # ---------- hesap: döner {metin, soru, kurallar (kanun satırları), anahtarlar (tebliğden alıntılanacak tutarlar)} ----------
+
+def idare_turu(k):
+    """'genel' (bakanlık, genel/katma bütçe; olumsuz değilse), 'diger' (belediye, KİT, il özel idaresi) ya da None
+    (belirsiz: döner sermaye, üniversite, hastane, birden çok ipucu...). Tebliğ Madde 4: 5018 öncesi bütçe statüsü."""
+    if re.search(r"doner sermaye|universite|hastane|sgk|sosyal guvenlik|fon\b|ajans|birlig", k):
+        return None                                                 # statüsü yorum ister: sorulur
+    genel = re.search(r"(?:genel|katma) butce\w*(?!\w*\s+(?:\w+\s+){0,1}(?:degil|olmayan|disi))", k) \
+        and not re.search(r"(?:genel|katma) butce\w*\s+(?:\w+\s+){0,1}(?:degil|olmayan|disi)", k)
+    bakanlik = re.search(r"bakanlik|bakanlig", k)
+    diger = re.search(r"belediye|\bkit\b|kamu iktisadi|il ozel idare|iktisadi devlet", k) \
+        and not re.search(r"belediye\w*\s+(?:degil|olmayan)", k)
+    if (genel or bakanlik) and not diger:
+        return "genel"
+    if diger and not (genel or bakanlik):
+        return "diger"
+    return None
+
+
+def buyuksehir_mi(k):
+    """True (açıkça büyükşehir içi) / False (dışı, değil, olmayan, yok) / None (belirsiz ya da hiç geçmiyor)."""
+    if "buyuksehir" not in k:
+        return None
+    if re.search(r"buyuksehir\w*.{0,25}?\b(?:mi|mu)\b|bilmiyor|emin degil", k):
+        return None
+    if re.search(r"buyuksehir\w*(?:\s+\w+){0,3}?\s+(?:degil\w*|disi\w*|olmayan|yok)\b|buyuksehir\s+yok", k):
+        return False
+    return True
+
 
 def _tutar(b, *sira):
     """b içinden ilk bulunan tutar ve etiketi."""
@@ -121,7 +187,26 @@ def _tutar(b, *sira):
     return None, None
 
 
-def esik_hesapla(tur, metin_k, b, is_turu, d):
+def mezuniyet_yili(k, bugun):
+    """Mezuniyetten bu yana tam yıl: (n, belirsiz). "mezun olalı 7 yıl" / "7 yıldır mezunum" / "2 yıl önce mezun" -> 7;
+    "2011 yılında mezun" -> (bugun.yil - 2011, belirsiz: ay bilinmiyor). Ondalıklı yıl ("3,5 yıl") ya da bulunamazsa (None, _)."""
+    if re.search(r"\d+[.,]\d+\s*(?:yil|sene)", k):
+        return None, False                                          # "3,5 yıl": tam yıl sorulur
+    m = re.search(r"((?:19|20)\d{2})\s*(?:yil\w*|'?\s*(?:de|da|te|ta)\b)?\s*(?:\w+\s+){0,2}?mezun", k)
+    if m:
+        return bugun.year - int(m.group(1)), True
+    for kalip in (r"mezun\w*\s+(?:\w+\s+){0,2}?(\d{1,2})\s*(?:yil|sene)", r"(\d{1,2})\s*(?:yil|sene)\w*\s+(?:\w+\s+){0,2}?mezun"):
+        m = re.search(kalip, k)
+        if m:
+            return int(m.group(1)), False
+    tek = re.findall(r"(?<![\d.,])(\d{1,2})\s*(?:yil|sene)", k)
+    if "mezun" in k and len(tek) == 1:
+        return int(tek[0]), False                                   # takip cevabı: "8 yıl"
+    return None, False
+
+
+def esik_hesapla(tur, metin_k, b, is_turu, d, bugun=None):
+    bugun = bugun or date.today()                                    # mezuniyet yılından tam yıl hesabı için
     tl = kurallar.tl
     metin, soru, idler, anahtar, varsayim = [], None, [], [], []
     if tur == "bedel":
@@ -159,14 +244,14 @@ def esik_hesapla(tur, metin_k, b, is_turu, d):
             soru = "Sözleşme bedelini yazarsanız tutarı hesaplarım."
         elif x > s:
             metin.append(f"Sözleşme bedeli {tl(x)}, {tl(s)} sınırını aşıyor: KİK payı sözleşme bedelinin onbinde beşi: "
-                         f"{tl(x)} × 0,0005 = **{tl(x * 0.0005)}** (sözleşme imzalanırken yatırıldığı aranır).")
+                         f"{tl(x)} × 0,0005 = **{tl(kurallar.yukari(x * 0.0005))}** (sözleşme imzalanırken yatırıldığı aranır).")
         else:
             metin.append(f"Sözleşme bedeli {tl(x)}, {tl(s)} sınırını aşmıyor: KİK payı alınmaz.")
     elif tur == "dt":
         idler.append("esik_22d")
         anahtar += ["dt_buyuksehir", "dt_diger"]
         x, _ = _tutar(b, "tutar", "ym", "teklif")
-        bs = None if "buyuksehir" not in metin_k else not re.search(r"buyuksehir\w*\s+(?:degil|disi)", metin_k)
+        bs = buyuksehir_mi(metin_k)
         satirlar = {True: ("Büyükşehir belediyesi sınırları içindeki idareler", d["dt_buyuksehir"]),
                     False: ("Diğer idareler", d["dt_diger"])}
         if x is None:
@@ -176,8 +261,8 @@ def esik_hesapla(tur, metin_k, b, is_turu, d):
             sec = [bs] if bs is not None else [True, False]
             for k_ in sec:
                 a, v = satirlar[k_]
-                durum = "içinde kalıyor" if x <= v else "aşıyor"
-                metin.append(f"{a} için 22/d sınırı {tl(v)}: {tl(x)} bu sınırın {durum}.")
+                durum = "bu sınırın içinde kalıyor" if x <= v else "bu sınırı aşıyor"
+                metin.append(f"{a} için 22/d sınırı {tl(v)}: {tl(x)} {durum}.")
             if bs is None:
                 soru = "İdare büyükşehir belediyesi sınırları içinde mi? Sonuç buna göre değişiyor."
         metin.append("Bu yalnızca tutar sınırıdır; alımın 22/d kapsamına girip girmediği ayrıca değerlendirilir.")
@@ -193,31 +278,32 @@ def esik_hesapla(tur, metin_k, b, is_turu, d):
             metin.append(f"21/f: yaklaşık maliyeti {tl(v)}'ye kadar olan mamul mal, malzeme veya hizmet alımları "
                          "pazarlık usulüyle yapılabilir.")
         else:
-            durum = "içinde kalıyor" if x <= v else "aşıyor"
-            metin.append(f"21/f sınırı {tl(v)} (mal ve hizmet alımları): yaklaşık maliyet {tl(x)} bu sınırın **{durum}**.")
+            durum = "bu sınırın içinde kalıyor" if x <= v else "bu sınırı aşıyor"
+            metin.append(f"21/f sınırı {tl(v)} (mal ve hizmet alımları): yaklaşık maliyet {tl(x)} **{durum}**.")
             if is_turu is None:
                 varsayim.append("İşin mal veya hizmet alımı olduğu varsayıldı (21/f yapım işlerini saymıyor).")
     elif tur == "esik":
         idler += ["esik_8", "esik_13"]
         x, _ = _tutar(b, "ym", "tutar")
+        genel_a = ("Genel bütçeli / katma bütçeli idarelerin mal ve hizmet alımları", "esik_genel")
+        diger_a = ("Diğer idarelerin (belediye, KİT, il özel idaresi vb.) mal ve hizmet alımları", "esik_diger")
+        yapim_a = ("Yapım işleri", "esik_yapim")
+        idare = idare_turu(metin_k)
         if is_turu == "yapim":
-            sec = [("Yapım işleri", "esik_yapim")]
+            sec = [yapim_a]
         else:
-            genel = re.search(r"bakanlik|bakanlig|genel butce|katma butce", metin_k)
-            diger = re.search(r"belediye", metin_k)
-            if genel and not diger:
-                sec = [("Genel bütçeli / katma bütçeli idarelerin mal ve hizmet alımları", "esik_genel")]
-            elif diger and not genel:
-                sec = [("Diğer idarelerin (belediye vb.) mal ve hizmet alımları", "esik_diger")]
-            else:
-                sec = [("Genel bütçeli / katma bütçeli idarelerin mal ve hizmet alımları", "esik_genel"),
-                       ("Diğer idarelerin mal ve hizmet alımları", "esik_diger")]
-                if is_turu is None:
-                    sec.append(("Yapım işleri", "esik_yapim"))
-                if x is not None:
+            sec = [genel_a] if idare == "genel" else [diger_a] if idare == "diger" else [genel_a, diger_a]
+            if is_turu is None:
+                sec.append(yapim_a)                                 # iş türü yazılmadı: yapım eşiği de gösterilir
+            if x is not None and (idare is None or is_turu is None):
+                sorular_ = []
+                if idare is None:
                     idler.append("esik_butce")
-                    soru = ("İhaleyi yapan idare hangisi? Eşik değer idarenin 5018 sayılı Kanundan önceki bütçe "
-                            "statüsüne göre belirlenir (genel / katma bütçe ya da diğer).")
+                    sorular_.append("İhaleyi yapan idare hangisi? Eşik değer idarenin 5018 sayılı Kanundan önceki bütçe "
+                                    "statüsüne göre belirlenir (genel / katma bütçe ya da diğer).")
+                if is_turu is None:
+                    sorular_.append("İş mal alımı, hizmet alımı mı yoksa yapım işi mi?")
+                soru = " ".join(sorular_)
         for a, k_ in sec:
             anahtar.append(k_)
             v = d[k_]
@@ -231,24 +317,28 @@ def esik_hesapla(tur, metin_k, b, is_turu, d):
         idler.append("esik_62h")
         anahtar.append("muhendis_yillik")
         v = d["muhendis_yillik"]
-        if re.search(r"deneyim\w*\s+(?:var|bulunuyor|mevcut)", metin_k):
+        if re.search(r"deneyim\w*\s+(?:belge\w*\s+)?(?:var|bulunuyor|mevcut|aldim|aldik)|belge\w*\s+(?:var|aldim|aldik)", metin_k):
             idler.append("esik_62h_deneyimli")
             metin.append("Bu hüküm iş deneyimi bulunan mimar ve mühendisler için uygulanmaz.")
         else:
             if not re.search(r"deneyim\w*\s+(?:yok|bulunmuyor|bulunmayan)|deneyimsiz", metin_k):
                 varsayim.append("İş deneyiminizin bulunmadığı varsayıldı (bu hüküm deneyimi olanlara uygulanmaz).")
-            m = re.search(r"(\d{1,2})\s*(?:yil|sene)", metin_k)
-            if m:
-                n = int(m.group(1))
-                s = min(n, 15)
+            n, belirsiz = mezuniyet_yili(metin_k, bugun)
+            if n is not None:
+                if is_turu in ("mal", "hizmet", "danismanlik"):
+                    metin.append("Dikkat: 62/h hükmü yalnızca lisans eğitimine uygun YAPIM işi ihalelerinde uygulanır.")
+                yillar_ = sorted({min(x, 15) for x in ([n] if not belirsiz else [n - 1, n])})
+                hes = [f"{s} yıl × {tl(v)} = **{tl(s * v)}**" for s in yillar_]
                 metin.append(f"İş deneyimi bulunmayan mühendis veya mimarın, lisans eğitimine uygun yapım işi ihalelerinde "
-                             f"mezuniyetten sonra geçen her yılı {tl(v)} benzer iş deneyimi sayılır (en çok 15 yıl): "
-                             f"{s} yıl × {tl(v)} = **{tl(s * v)}**." + (" (15 yıl sınırı uygulandı.)" if n > 15 else "")
+                             f"mezuniyetten sonra geçen her tam yılı {tl(v)} benzer iş deneyimi sayılır (en çok 15 yıl): "
+                             + " ya da ".join(hes) + "." + (" (15 yıl sınırı uygulandı.)" if max(n, 0) > 15 else "")
                              + " Girebileceğiniz ihalenin büyüklüğü, o ihalede istenen iş deneyimi oranına göre bu "
                              "tutarla karşılaştırılarak belirlenir.")
+                if belirsiz:
+                    soru = "Mezuniyet tarihinizi (gün/ay/yıl) yazarsanız tam yıl sayısını kesinleştiririm."
             else:
-                metin.append(f"Mezuniyetten sonra geçen her yıl {tl(v)} benzer iş deneyimi sayılır (en çok 15 yıl, lisans "
-                             "eğitimine uygun yapım işlerinde).")
-                soru = "Mezuniyetinizden bu yana kaç tam yıl geçtiğini yazarsanız tutarı hesaplarım."
+                metin.append(f"Mezuniyetten sonra geçen her tam yıl {tl(v)} benzer iş deneyimi sayılır (en çok 15 yıl, "
+                             "lisans eğitimine uygun yapım işlerinde).")
+                soru = "Mezuniyetinizden bu yana kaç tam yıl geçtiğini (ya da mezuniyet tarihinizi) yazarsanız tutarı hesaplarım."
     return {"metin": "\n".join(metin) if tur == "esik" else "\n\n".join(metin), "soru": soru,
             "kurallar": list(dict.fromkeys(idler)), "anahtarlar": anahtar, "varsayimlar": varsayim}

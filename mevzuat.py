@@ -375,6 +375,9 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         cevapli = [a for a in adaylar if a and a.get("cevap")]
         if cevapli:
             kural = _birlestir(cevapli)
+            notlar = [a["kural_notu"] for a in adaylar if a and a.get("kural_notu")]
+            if notlar:                                              # bir konu cevaplandı, diğerinin kuralı kapalı: söylenir
+                kural["cevap"] = kural["cevap"] + "\n\n" + " ".join(dict.fromkeys(notlar))
         elif kural is None:
             kural = next((a for a in adaylar if a), None)           # devre dışı notu
     if kural and kural.get("cevap"):
@@ -506,6 +509,8 @@ def kural_konusu_mu(metin):
     k = rag._kucuk(metin or "")
     if sureler.sure_turu(metin) and (kurallar.TARIH_TAM.search(k) or sureler.tarihleri_bul(metin)):  # süre + tarih
         return True
+    if esik.esik_turu(metin) and kurallar.tutarlari_bul(metin)[0]:   # eşik/limit + tutar: hesap mümkün
+        return True
     tem = teminat_turu(metin)                                       # teminat: hesap girdisi kullanıcının mesajındaysa
     if tem == "mektup" and kurallar.TARIH_TAM.search(k) and kurallar.GECERLILIK.search(kurallar.sade(metin)):
         return True
@@ -560,15 +565,16 @@ TEM_MIKTAR = re.compile(r"ne kadar|kac|oran|yuzde|hesapla|tutar|miktar|%|\btl\b|
                         r"neye gore|neyin|hangi bedel")                # "teklif üzerinden mi alınır" de oran sorusudur
 TEM_KAPSAM_DISI = re.compile(r"kabul edil|hangi deger|iade|geri al|gelir kayd|irat|nakit|devlet ic borclanma|tahvil|"
                              r"cozdur|kimden|muhatab|ek kesin|fiyat fark|alt yuklenici|is ortakligi|ortak girisim|"
-                             r"konsorsiyum|kismi teklif|cerceve anlasma|yerli istekli|teknolojik")
+                             r"konsorsiyum|kismi teklif|cerceve anlasma|yerli istekli|teknolojik|gecici kabul|kesin kabul|"
+                             r"kalan teminat|ne kadar kalir|kac para kalir")
 TEM_ISTISNA = re.compile(r"pazarlik|21\s*/?\s*\(?[bcf]\b|21 inci madde")
 KISA_SINIR = re.compile(r"^\W*(?:evet\W+|hayir\W+)?(?:teklif\w*\s+)?(alt|ust|uzer)\w*\W*$")   # "üstündeyiz" tek başına
 YANLIS_9 = re.compile(r"%\s*9|yuzde\s*9|yuzde dokuz|sinir deger")   # mal/danışmanlıkta olmayan kuralı varsayan soru
 TEM_SURE_SORUSU = re.compile(r"kac (?:is )?gun|ne zaman|son gun|kac gunde|en gec")   # "kaç gün içinde vermeliyim"
 TEM_OLCU = re.compile(r"ne kadar|oran|yuzde|%|hesapla|tutar|miktar")  # süre sorusunda bile miktar soruluyorsa
 SIKAYET_KONU = re.compile(r"sikayet|itirazen")                      # şikayet süresi sorusu teminat değildir
-GECICI = re.compile(r"\bgecici\b")
-KESIN = re.compile(r"\bkesin\b")                                    # "kesinleşen" değil
+GECICI = re.compile(r"gecici\s+teminat|\bgecici\b(?!\s+kabul)")      # "geçici kabul" teminat değil
+KESIN = re.compile(r"kesin\s+teminat|\bkesin\b(?!\s+kabul)")        # "kesinleşen", "kesin kabul" değil
 TAKIP_EN_COK = 12                                                   # takip cevabı kısa olur ("sınır değerin altındayız")
 TEM_KAPSAM = ("Bu hesap yalnızca teminatın oranını/tutarını ya da süresini kodla hesaplar; teminat olarak kabul edilen "
               "değerler, mektubun biçimi ve ihale dokümanındaki özel hükümler ayrıca kontrol edilmelidir.")
@@ -743,22 +749,35 @@ def sure_cevabi(metinler, bugun, db):
 ESIK_SORU = re.compile(r"\?|nasil|nedir|neden|hangi|ne zaman")       # takip cevabında yeni soru işareti
 
 
+def _esik_takip_benzeri(metin):
+    """Kısa, sorusu olmayan, bilgi veren mesaj ("ym 25 milyon", "peki 50 milyon olursa", "belediye", "büyükşehir dışı")."""
+    k = kurallar.sade(metin)
+    if len(metin.split()) > TAKIP_EN_COK or ESIK_SORU.search(k) or esik.kapsam_disi(metin) or teminat_turleri(metin) \
+            or sureler.sure_turu(metin) or esik.esik_turu(metin):
+        return False
+    return bool(kurallar.tutarlari_bul(metin)[0] or re.search(r"buyuksehir|belediye|bakanlik|\bkit\b|\d+\s*(?:yil|sene)", k)
+                or is_turu_bul(metin))
+
+
 def esik_sorusu(metinler, bugun):
-    """(tür, kullanılan metinler). Kısa takip cevabı ("yaklaşık maliyet 25 milyon", "büyükşehir") önceki soruyla birleşir;
-    kendi sorusu olan ya da başka konuya geçen mesaj takip sayılmaz."""
-    if sureler.gecmis_yil_mi(metinler[0], bugun):
-        return None, []
+    """(tür, kullanılan metinler eskiden yeniye). En çok 3 kısa takip cevabı önceki eşik sorusuyla birleşir; kendi sorusu
+    olan ya da başka konuya (süre, iade…) geçen mesaj takip sayılmaz."""
+    k0 = kurallar.sade(metinler[0])
+    if sureler.gecmis_yil_mi(metinler[0], bugun) and "mezun" not in k0:
+        return None, []                                             # "2025'te limit neydi": o yılın tebliği yüklü değil
     tur = esik.esik_turu(metinler[0])
     if tur:
         return tur, [metinler[0]]
-    if len(metinler) > 1 and len(metinler[0].split()) <= TAKIP_EN_COK:
-        k = kurallar.sade(metinler[0])
-        bilgi = kurallar.tutarlari_bul(metinler[0])[0] or re.search(r"buyuksehir|belediye|bakanlik|\d+\s*(?:yil|sene)", k)
-        if bilgi and not ESIK_SORU.search(k) and not teminat_turu(metinler[0]) and not sureler.sure_turu(metinler[0]):
-            onceki = esik.esik_turu(metinler[1])
-            if onceki:
-                return onceki, [metinler[1], metinler[0]]
+    for j in range(1, min(len(metinler), 4)):
+        if not _esik_takip_benzeri(metinler[j - 1]):
+            return None, []
+        onceki = esik.esik_turu(metinler[j])
+        if onceki:
+            return onceki, list(reversed(metinler[:j + 1]))
     return None, []
+
+
+IL_YIL = re.compile(r"\b(20\d{2})\s*(?:yil\w*|'?\s*(?:de|da|te|ta|nde|nda)(?:ki)?\b)")   # "2027 yılında"
 
 
 def _esik_alintisi(yazi, db):
@@ -783,13 +802,29 @@ def esik_cevabi(is_turu, metinler, bugun, db):
     if "_hata" in d:
         return {"kural_notu": f"Not: Eşik değer ve parasal limit tutarları hesaplanamadı ({d['_hata']}). Yeni dönem "
                               "tutarlarını Kamu İhale Kurumu'nun güncel Eşik Değerler Tebliği'nden doğrulayın."}
+    if tur != "muhendis":                                           # soruda geçen tarih / yıl bu dönemin dışındaysa rakam yok
+        tarihler = [g for m in kullanilan for g in sureler.tarihleri_bul(m, bugun).values()]
+        yillar = [int(y) for m in kullanilan for y in IL_YIL.findall(kurallar.sade(m))]
+        once = [g for g in tarihler if g < d["_bas"]]
+        sonra = [g for g in tarihler if g > d["_son"]] + [y for y in yillar if y > d["_bas"].year]
+        if once or sonra:
+            donem = f"{d['_bas']:%d.%m.%Y}–{d['_son']:%d.%m.%Y}"
+            yazi = (f"Sorduğunuz tarih ({once[0]:%d.%m.%Y}) önceki döneme giriyor; o dönemin eşik değer ve parasal limit "
+                    f"tutarları yüklü değil (yüklü tebliğ {donem} dönemi için).") if once else                    (f"Sorduğunuz dönem için tutarlar her yıl 1 Şubat'ta yeni tebliğle değişecek ve henüz yüklü değil "
+                    f"(yüklü tebliğ {donem} dönemi için). Şu anki dönemin tutarlarını isterseniz tarihsiz sorabilirsiniz.")
+            return {"bulundu": True, "cevap": yazi + "\n\n" + SON_NOT, "sonuc": None, "kaynaklar": [], "soru_sor": None,
+                    "kural": True}
     b = {}
-    for m in kullanilan:
-        b.update(kurallar.teminat_bilgileri(m, bugun))
+    for i, m in enumerate(kullanilan):
+        bm = kurallar.teminat_bilgileri(m, bugun)
+        if i and "tutar" in bm:                                     # takipte yeni etiketsiz tutar eskisinin yerine geçer
+            for a in ("ym", "teklif", "tutar", "_cakisma"):
+                b.pop(a, None)
+        b.update(bm)
     if is_turu is None:
         for m in reversed(kullanilan):
             is_turu = is_turu_bul(m) or is_turu
-    r = esik.esik_hesapla(tur, " ".join(kurallar.sade(m) for m in kullanilan), b, is_turu, d)
+    r = esik.esik_hesapla(tur, " ".join(kurallar.sade(m) for m in kullanilan), b, is_turu, d, bugun)
     etkin = kurallar.etkin_kurallar(db)
     if not all(etkin.get(kid) for kid in r["kurallar"]):
         return {"kural_notu": KURAL_NOTU}

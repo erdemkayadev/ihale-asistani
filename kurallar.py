@@ -426,7 +426,7 @@ ARA_SAYI = (r"\d{1,3}(?:\.\d{3})+(?:,\d+)?"                          # 2.450.000
             r"|\d{1,3}(?: \d{3}){2,}"                               # 2 500 000 (boşluklu binlik)
             r"|\d+\.\d{1,2}(?=\s*(?:bucuk\s*)?(?:milyar|milyon|bin)\b)"   # 2.5 milyon (noktalı ondalık)
             r"|\d+(?:,\d+)?")                                       # 2,45 / 500 / 3200000
-PARCA = re.compile(rf"(?<![\d.,/])({ARA_SAYI})(\s*bucuk)?(?:\s*(milyar|milyon|bin)\b)?")
+PARCA = re.compile(rf"(?<![\d.,/])({ARA_SAYI})(\s*bucuk)?(?:\s*(milyar|milyon)[a-z]*|\s*(bin)(?:lik|luk)?\b)?")   # "milyona" de
 PARA = re.compile(r"\s*(?:tl\b|lira\b|try\b|₺)")
 SIRA = {"milyar": 3, "milyon": 2, "bin": 1, None: 0}
 TUR_ICINDE = {"hizmet": "Hizmet alımında", "yapim": "Yapım işinde"}
@@ -449,6 +449,11 @@ def _sayi(metin):
     return float(metin.replace(".", "").replace(",", "."))
 
 
+def _birim(p):
+    """PARCA eşleşmesinin birimi: milyar / milyon / bin / None."""
+    return p.group(3) or p.group(4)
+
+
 def tutarlari_bul(metin):
     """Metindeki para tutarları: [(başlangıç, bitiş, tutar)]. "1 milyar 200 milyon", "2 milyon 450 bin" tek tutardır.
     Yüzde, yıl, gün, tarih ve birimsiz kısa sayılar tutar sayılmaz."""
@@ -460,9 +465,9 @@ def tutarlari_bul(metin):
         j, tutar = i, 0.0
         while True:                                                 # azalan birim zinciri: milyar > milyon > bin > (yok)
             p = parcalar[j]
-            tutar += (_sayi(p.group(1)) + (0.5 if p.group(2) else 0)) * CARPAN[p.group(3)]
-            if j + 1 < len(parcalar) and SIRA[p.group(3)] > 0 and not k[p.end():parcalar[j + 1].start()].strip() \
-                    and SIRA[parcalar[j + 1].group(3)] < SIRA[p.group(3)]:
+            tutar += (_sayi(p.group(1)) + (0.5 if p.group(2) else 0)) * CARPAN[_birim(p)]
+            if j + 1 < len(parcalar) and SIRA[_birim(p)] > 0 and not k[p.end():parcalar[j + 1].start()].strip() \
+                    and SIRA[_birim(parcalar[j + 1])] < SIRA[_birim(p)]:
                 j += 1
                 continue
             break
@@ -471,10 +476,11 @@ def tutarlari_bul(metin):
         if para:
             son = para.end()
         once = k[max(0, m.start() - 7):m.start()]
-        birim = any(parcalar[x].group(3) for x in range(i, j + 1))
+        birim = any(_birim(parcalar[x]) for x in range(i, j + 1))
         sayi = m.group(1)
         binlik = bool(re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?: \d{3}){2,}", sayi))
-        uzun = bool(re.fullmatch(r"\d{5,}", sayi))                  # 3200000 (birimsiz ama yıl/gün olamayacak kadar uzun)
+        uzun = bool(re.fullmatch(r"\d{5,}", sayi)) and bool(re.search(   # 3200000: sadece önünde tutar etiketi varsa
+            r"(?:teklif\w*|bedel\w*|maliyet\w*|\bym\b|tutar\w*)\s*$", k[max(0, m.start() - 25):m.start()]))
         if not re.search(r"(%|yuzde)\s*$", once) and (birim or para or binlik or uzun) and tutar > 0:
             bulunan.append((m.start(), son, round(tutar, 2)))
         i = j + 1
@@ -525,6 +531,9 @@ def _etiket_ata(bulunan, etiketler, k):
     if all(a.get(i, b_.get(i)) == b_.get(i, a.get(i)) for i in birlesik) and len(etiket_basi) == len(set(etiket_basi)):
         secenekler.append((puan(birlesik, (za - set(b_)) | (zb - set(a)) | (za & zb)), birlesik))   # çelişmeyen birleşim
     en_iyi = min(p for p, _ in secenekler)
+    if en_iyi[0] and len(bulunan) > 1 and any(len(x) < len(bulunan) and len({eb for _, eb in x.values()}) < len(etiketler)
+                         for p, x in secenekler if p == en_iyi):
+        return None                                                 # hem boşta tutar hem boşta etiket var: tahmin yok
     adaylar_ = [{i: ad for i, (ad, _) in x.items()} for p, x in secenekler if p == en_iyi]
     return adaylar_[0] if all(x == adaylar_[0] for x in adaylar_) else None
 
@@ -544,7 +553,7 @@ def teminat_bilgileri(metin, bugun=None):
         if tutar not in degerler[ad]:
             degerler[ad].append(tutar)
         sonuc.setdefault(ad, tutar)
-    cakisma = {ad: v for ad, v in degerler.items() if len(v) > 1 and ad != "tutar"}
+    cakisma = {ad: v for ad, v in degerler.items() if len(v) > 1}     # etiketsiz birden çok tutar da sorulur
     if atanan is None:                                              # iki okuma eşit derecede tutarlı: tahmin yok
         cakisma = {"etiket": [x[2] for x in bulunan]}
     if cakisma:
@@ -591,6 +600,11 @@ def teminat_hesapla(tur, is_turu, b, istisna=False):
         parca = [f"{ad_.get(a, a)}: {', '.join(tl(x) for x in v)}" for a, v in b["_cakisma"].items()]
         return {"metin": "Mesajınızda aynı kalem için birden çok tutar var (" + "; ".join(parca) + ").",
                 "soru": "Hesap için hangisinin geçerli olduğunu yazar mısınız?", "kurallar": [], "varsayimlar": []}
+    etiketli = [b[a] for a in ("teklif", "ym") if b.get(a) is not None]
+    if tur != "mektup" and b.get("tutar") is not None and any(0.5 <= b["tutar"] / x <= 2 for x in etiketli if x):
+        return {"metin": f"Mesajda etiketli tutarın yanında ne olduğu belli olmayan bir tutar daha var ({tl(b['tutar'])}).",
+                "soru": "Hesap için teklif bedelinizi ve (gerekiyorsa) yaklaşık maliyeti açıkça yazar mısınız?",
+                "kurallar": [], "varsayimlar": []}                  # "3,5 milyon idi, sonra 3,4 milyona indirdik"
     teklif = b.get("teklif")
     if teklif is None and b.get("tutar") is not None and tur != "mektup":
         teklif = b["tutar"]
