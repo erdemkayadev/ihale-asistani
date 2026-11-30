@@ -94,3 +94,148 @@ def uzman_sayfasi():
         satir.append(f"| {k['id']} | {k['is_turu']} | {deger} | {k['zincir']}, Madde {k['madde']} {k['fikra']} | "
                      f"{k['kanit']} | {k['aciklama']} |")
     return "\n".join(satir) + "\n"
+
+
+# ---------- tarih ayıklama: sadece KULLANICININ kendi metninden (model tarih uyduramaz) ----------
+
+TARIH_TAM = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b")    # 15.03.2022
+YIL = re.compile(r"(?<![\d./])((?:19|20)\d{2})(?![\d])(?![./]\d)")   # 2010 (tam tarihin parçası değil; 4734 değil)
+CUMLE_AYIRICI = re.compile(r",\s|;|\?|!|\.\s|\n")                   # tarih noktaları bölünmesin diye ". " ile
+ETIKET = {"ilan": re.compile(r"ilan|davet"), "ihale": re.compile(r"ihale"), "kabul": re.compile(r"kabul"),
+          "belge": re.compile(r"belge|tarihli|aldı|düzenlen")}      # en yakın anahtar kelime tarihin türünü belirler
+
+
+def _yakin_etiket(cumle, bas, son):
+    """Tarihe en yakın anahtar kelimenin etiketi (aynı cümle parçası içinde); yoksa None."""
+    en_iyi, mesafe = None, 10 ** 6
+    for etiket, kalip in ETIKET.items():
+        for m in kalip.finditer(cumle):
+            d = bas - m.end() if m.end() <= bas else (m.start() - son if m.start() >= son else 0)
+            if d < mesafe:
+                en_iyi, mesafe = etiket, d
+    return en_iyi if mesafe <= 40 else None
+
+
+def tarihleri_ayikla(metinler, bugun):
+    """Kullanıcı metinlerinden (önce şimdiki mesaj, sonra öncekiler) belge / kabul / ilan / ihale tarihleri.
+    Döner: {etiket: (date, sadece_yil)}; sadece yıl verilmişse tarih o yılın 31 Aralık'ıdır (çağıran varsayımı yazar)."""
+    sonuc = {}
+    for metin in metinler:
+        for cumle in CUMLE_AYIRICI.split(rag._kucuk(metin or "")):
+            bulunan = []                                            # (başlangıç, bitiş, tarih, sadece_yil)
+            for m in TARIH_TAM.finditer(cumle):
+                try:
+                    bulunan.append((m.start(), m.end(), date(int(m.group(3)), int(m.group(2)), int(m.group(1))), False))
+                except ValueError:
+                    pass                                            # 31.02 gibi geçersiz tarih
+            for m in YIL.finditer(cumle):
+                yil = int(m.group(1))
+                if yil <= bugun.year + 1:
+                    bulunan.append((m.start(), m.end(), date(yil, 12, 31), True))
+            for bas, son, tarih, sadece_yil in bulunan:
+                etiket = _yakin_etiket(cumle, bas, son)
+                if etiket and etiket not in sonuc:                  # şimdiki mesaj önceliklidir
+                    sonuc[etiket] = (tarih, sadece_yil)
+    return sonuc
+
+
+# ---------- iş deneyimi zaman hesabı (üç değerli: gecerli / gecersiz / belirsiz) ----------
+
+SINIR_PAYI = 7                                                      # gün: sınıra bu kadar yakınsa kesin hüküm yok
+TUR_ADI = {"mal": "Mal alımı", "hizmet": "Hizmet alımı", "yapim": "Yapım işi", "danismanlik": "Danışmanlık hizmet alımı"}
+EN_ESKI = date(1900, 1, 1)                                          # "kabul belge tarihinden önce" senaryosunun alt ucu
+
+
+def _yaz(t):
+    """date -> '15.03.2022'."""
+    return t.strftime("%d.%m.%Y")
+
+
+def _yil_once(t, n):
+    """t tarihinden n yıl önce (29 Şubat -> 28 Şubat)."""
+    try:
+        return t.replace(year=t.year - n)
+    except ValueError:
+        return t.replace(year=t.year - n, day=28)
+
+
+def _tek(kabul, ilan, ihale, n, bugun):
+    """Tek senaryo: (durum, pencere başı). durum: gecerli / gecerli_ara / gecersiz / gecersiz_sonra / sinir."""
+    basi = _yil_once(ilan, n)
+    ust = ihale or max(ilan, bugun)                                 # ilan ile ihale arası kabul de sayılır
+    if kabul > ust:
+        return "gecersiz_sonra", basi
+    if abs((kabul - basi).days) < SINIR_PAYI:
+        return "sinir", basi
+    if kabul < basi:
+        return "gecersiz", basi
+    return ("gecerli_ara" if kabul > ilan else "gecerli"), basi
+
+
+def is_deneyimi_zaman(is_turu, belge=None, kabul=None, ilan=None, ihale=None, bugun=None, yapimla_ilgili=False):
+    """İş deneyim belgesinin zaman şartı. Tarih girdileri (date, sadece_yil) ya da None.
+    Döner: {"sonuc", "gerekce", "soru", "varsayimlar", "kurallar", "pencere"}."""
+    bugun = bugun or date.today()
+    sure_id = "isd_danismanlik_yapim_sure" if is_turu == "danismanlik" and yapimla_ilgili else f"isd_{is_turu}_sure"
+    kural = KURAL[sure_id]
+    n, kabul_turu = kural["deger"], kural["kabul_turu"]
+    varsayimlar, kurallar_ = [], [sure_id]
+    # kabul tarihinin olası uçları
+    if kabul:
+        d, yil = kabul
+        kabul_adaylari = [date(d.year, 1, 1), date(d.year, 12, 31)] if yil else [d]
+        if yil:
+            varsayimlar.append(f"Kabul tarihi olarak sadece yıl ({d.year}) verildi.")
+    elif belge:
+        d, yil = belge
+        kabul_adaylari = [d, EN_ESKI]                               # belge kabulden SONRA düzenlenir: kabul <= belge tarihi
+        if yil:
+            varsayimlar.append(f"Belge tarihi olarak sadece yıl verildi; en lehte olan {_yaz(d)} alındı.")
+        varsayimlar.append(f"İş deneyim belgesi işin {kabul_turu}ünden sonra düzenlenir; bu yüzden {kabul_turu} en geç "
+                           f"belge tarihindedir ({_yaz(d)}).")
+    else:
+        return {"sonuc": "belirsiz", "gerekce": "Belgenin ya da işin kabul tarihi bilinmeden süre şartı değerlendirilemez.",
+                "soru": f"İş deneyim belgenizin tarihi ya da işin {kabul_turu} tarihi nedir?", "varsayimlar": [],
+                "kurallar": kurallar_, "pencere": None}
+    # ilk ilan tarihinin olası uçları
+    if ilan:
+        ilan_adaylari = [ilan[0]]
+    else:
+        ilan_adaylari = [bugun, _yil_once(bugun, 1)]
+        varsayimlar.append(f"İlk ilan tarihi belirtilmediği için ilanın {_yaz(ilan_adaylari[1])} ile {_yaz(bugun)} arasında "
+                           "yapıldığı varsayıldı; sonuç bu aralıktaki her tarih için aynı.")
+    ihale_t = ihale[0] if ihale else None
+    sonuclar = {(k, i): _tek(k, i, ihale_t, n, bugun) for k in kabul_adaylari for i in ilan_adaylari}
+    durumlar = {d for d, _ in sonuclar.values()}
+    basi = min(b for _, b in sonuclar.values())
+    pencere = f"{_yaz(basi)} ve sonrası"                         # en erken pencere başı
+    tur = TUR_ADI.get(is_turu, is_turu)
+    temel = f"{tur} ihalelerinde iş deneyimi, ilk ilan tarihinden geriye son {n} yıl içinde {kabul_turu}ü yapılmış işe ait olmalı."
+    if "sinir" in durumlar:
+        return {"sonuc": "belirsiz", "gerekce": temel + f" İşin {kabul_turu} tarihi bu {n} yıllık sınıra çok yakın; gün "
+                "sayımı kararı değiştirebilir, ilan tarihini ve maddenin aslını kontrol edin.", "soru": None,
+                "varsayimlar": varsayimlar, "kurallar": kurallar_, "pencere": pencere}
+    if len(durumlar) > 1 and len({d.startswith("gecerli") for d in durumlar}) > 1:
+        kabul_degisti = any(len({sonuclar[(k, i)][0].startswith("gecerli") for k in kabul_adaylari}) > 1
+                            for i in ilan_adaylari)
+        soru = (f"Belgedeki işin {kabul_turu} tarihi nedir (gün.ay.yıl)? Karar belge tarihine değil {kabul_turu} tarihine göre verilir."
+                if kabul_degisti else "İhalenin ilk ilan (ya da davet) tarihi nedir?")
+        return {"sonuc": "belirsiz", "gerekce": temel + " Verilen bilgilerle sonuç kesinleşmiyor.", "soru": soru,
+                "varsayimlar": varsayimlar, "kurallar": kurallar_, "pencere": pencere}
+    durum = sorted(durumlar)[0]
+    if durum.startswith("gecerli"):
+        if "gecerli_ara" in durumlar:
+            kurallar_.append(f"isd_{is_turu}_ara")
+        return {"sonuc": "gecerli", "gerekce": temel + f" İşin {kabul_turu} tarihi bu süre içinde kalıyor.", "soru": None,
+                "varsayimlar": varsayimlar, "kurallar": kurallar_, "pencere": pencere}
+    if durum == "gecersiz_sonra":
+        gerekce = temel + f" Belirtilen {kabul_turu} tarihi ihale tarihinden sonra; bu iş deneyimi o ihalede kullanılamaz."
+    else:
+        en_gec = max(kabul_adaylari)
+        gerekce = temel + f" İşin {kabul_turu} tarihi (en geç {_yaz(en_gec)}) bu sürenin dışında kalıyor (sınır: {_yaz(basi)})."
+        if belge and is_turu == "mal":
+            kurallar_.append("isd_mal_gecici")
+            gerekce += (" Belgenin eski tarihte düzenlenmiş olması tek başına geçersiz kılmaz, ama geçici madde süre "
+                        "şartını da kaldırmaz.")
+    return {"sonuc": "gecersiz", "gerekce": gerekce, "soru": None, "varsayimlar": varsayimlar, "kurallar": kurallar_,
+            "pencere": pencere}

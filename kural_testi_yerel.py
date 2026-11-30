@@ -26,3 +26,54 @@ if kos("tablo"):
     sayfa = kurallar.uzman_sayfasi()
     assert "Mal Alımı İhaleleri Uygulama Yönetmeliği" in sayfa and "son beş yıl" in sayfa and "|" in sayfa
     print("tablo: hepsi geçti")
+
+
+# ---------- Task 2: tarih ayıklama ve iş deneyimi zaman hesabı (saf, veritabanı yok) ----------
+if kos("hesap"):
+    import kurallar
+    B = date(2026, 12, 1)
+    ay = kurallar.tarihleri_ayikla
+    # tarih ayıklama: kullanıcının kendi metninden, etiketiyle
+    t = ay(["İş deneyim belgem 2010 tarihli, geçerli mi?"], B)
+    assert t["belge"] == (date(2010, 12, 31), True) and "ilan" not in t and "kabul" not in t, t
+    t = ay(["mal", "İş deneyim belgem 2010 tarihli, geçerli mi?"], B)   # iki turlu: tarih önceki mesajda
+    assert t["belge"] == (date(2010, 12, 31), True), t
+    t = ay(["İşin kesin kabulü 15.03.2022 tarihinde yapıldı, ihalenin ilan tarihi 10.11.2026"], B)
+    assert t["kabul"] == (date(2022, 3, 15), False) and t["ilan"] == (date(2026, 11, 10), False), t
+    t = ay(["4734 sayılı kanuna göre belgem geçerli mi"], B)
+    assert t == {}, t                                               # kanun numarası yıl değildir
+    t = ay(["2019 yılında kabulü yapılan işin belgesi"], B)
+    assert t["kabul"] == (date(2019, 12, 31), True), t
+
+    h = kurallar.is_deneyimi_zaman
+    # Erdem'in örneği: mal, belge 2010 -> kabul en geç 2010 -> son 5 yıl dışında -> GEÇERSİZ (ilan tarihi bilinmese de)
+    r = h("mal", belge=(date(2010, 12, 31), True), bugun=B)
+    assert r["sonuc"] == "gecersiz" and "isd_mal_sure" in r["kurallar"] and r["varsayimlar"], r
+    # belge tarihi pencere içinde: kabul daha önce olabilir -> BELİRSİZ, kabul tarihi sorulur
+    r = h("mal", belge=(date(2024, 5, 1), False), ilan=(date(2026, 11, 10), False), bugun=B)
+    assert r["sonuc"] == "belirsiz" and "kabul" in r["soru"], r
+    # kabul tarihi pencere içinde -> GEÇERLİ
+    r = h("hizmet", kabul=(date(2023, 6, 1), False), ilan=(date(2026, 11, 10), False), bugun=B)
+    assert r["sonuc"] == "gecerli" and "isd_hizmet_sure" in r["kurallar"], r
+    # yapım 15 yıl
+    assert h("yapim", kabul=(date(2015, 1, 1), False), ilan=(date(2026, 11, 10), False), bugun=B)["sonuc"] == "gecerli"
+    assert h("yapim", kabul=(date(2010, 1, 1), False), ilan=(date(2026, 11, 10), False), bugun=B)["sonuc"] == "gecersiz"
+    # danışmanlık: genel 5 yıl, yapımla ilgili 15 yıl
+    assert h("danismanlik", kabul=(date(2015, 1, 1), False), ilan=(date(2026, 11, 10), False), bugun=B)["sonuc"] == "gecersiz"
+    r = h("danismanlik", kabul=(date(2015, 1, 1), False), ilan=(date(2026, 11, 10), False), bugun=B, yapimla_ilgili=True)
+    assert r["sonuc"] == "gecerli" and "isd_danismanlik_yapim_sure" in r["kurallar"], r
+    # sınır payı: pencere başına 7 günden yakın -> BELİRSİZ
+    r = h("mal", kabul=(date(2021, 11, 13), False), ilan=(date(2026, 11, 10), False), bugun=B)
+    assert r["sonuc"] == "belirsiz" and "sınır" in r["gerekce"], r
+    # ilan ile ihale tarihi arasında kabul -> GEÇERLİ (ara dönem kuralı)
+    r = h("mal", kabul=(date(2026, 11, 20), False), ilan=(date(2026, 11, 10), False), ihale=(date(2026, 12, 15), False), bugun=B)
+    assert r["sonuc"] == "gecerli" and "isd_mal_ara" in r["kurallar"], r
+    # ilan tarihi yok: bugün ve bir yıl önce iki sonuç aynı -> sonuç + varsayım; farklı -> ilan tarihi sorulur
+    r = h("mal", kabul=(date(2024, 1, 1), False), bugun=B)
+    assert r["sonuc"] == "gecerli" and any("ilan" in v for v in r["varsayimlar"]), r
+    r = h("mal", kabul=(date(2021, 6, 1), False), bugun=B)
+    assert r["sonuc"] == "belirsiz" and "ilan" in r["soru"], r
+    # sadece yıl verilen kabul: yıl içinde gün belirsiz ve sonuç değişiyorsa sorulur
+    r = h("mal", kabul=(date(2021, 12, 31), True), ilan=(date(2026, 6, 15), False), bugun=B)
+    assert r["sonuc"] == "belirsiz" and "kabul" in r["soru"], r
+    print("hesap: hepsi geçti")
