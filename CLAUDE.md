@@ -251,6 +251,12 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     15 gün içinde Bilgi Edinme Değerlendirme Kurulu. ÖNEMLİ: Madde 42 "erişilen bilgi ve belgeler ticari amaçla
     çoğaltılamaz, kullanılamaz, izinsiz yayınlanamaz" -> EKAP verisini bilgi edinme yoluyla alıp üründe kullanmak
     (yol haritası 5-7) bu yolla YAPILAMAZ; avukata sorulacaklar listesine eklendi.
+  - Erdem kararı (2026-12-01): kural motoru YAKLAŞIM B = değerler tabloda (her satır: değer + iş türü + belge/madde
+    + yürürlük), mantık küçük Python fonksiyonlarında; her satırın değeri gösterdiği madde metninde geçmeli (test).
+    Model sadece bilgi ayıklar, sonucu kod yazar. Erdem şartı: "EN ÖNEMLİSİ sistem her gün güncel kalmalı":
+    mevzuat, bülten, KİK kararları vb. yenilenince/eklenince bulunup sisteme girmeli. Önerilen bağ: güncelleme
+    hattı yeni sürüm yükleyince kural testleri yeniden koşar; tutmayan kural OTOMATİK devre dışı (o konuda alıntılı
+    "yorum" cevabına düşer + uyarı) ve Erdem'e haber gider. Eski kural asla sessizce cevap vermez.
   - Erdem kararı (2026-12-01): önce 1. yön (isteklinin kendi teklif hataları, kural motoru), 2. yön sonra.
     Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
     limitler, sınır değer en son.
