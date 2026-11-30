@@ -1086,4 +1086,50 @@ if kos("sinir"):
     g = G(["ym 5 milyon, en düşük teklif 3,9 milyon, diğerleri 4,2 ve 4,5 milyon"], B)
     assert g["teklifler"] == [D(3900000), D(4200000), D(4500000)] and not g["_soru"], g   # metindeki sırayla
     assert st("sınır değer nasıl hesaplanır") is None and st("sınır değer kaç olur") == "hesap"
+    # ---- Task 5 inceleme bulguları: emin dille yanlış değer yok (doğru değer ya da _soru) ----
+    def dogru_ya_da_soru(metin, teklifler, gecersiz=None):
+        g = G([metin], B)
+        ok = g["_soru"] or (g["teklifler"] == [D(x) for x in teklifler] and
+                            (gecersiz is None or g["gecersiz"] == [D(x) for x in gecersiz]))
+        assert ok, (metin, g)
+        return g
+    # 1) telefon / vergi / dosya numarası teklif değil
+    for m_ in ["ym 150 bin, teklifler 110 bin, 125 bin, 140 bin. tel 05321234567",
+               "vergi no 1234567890, ym 150 bin, teklifler 110 bin 125 bin 140 bin",
+               "dosya no 123456, ym 150 bin, teklifler 110 bin 125 bin 140 bin"]:
+        dogru_ya_da_soru(m_, [110000, 125000, 140000])
+    assert G(["ym 150 bin teklifler 110 bin 125 bin, ayrıca 998877"], B)["_soru"]   # bağlanamayan uzun sayı: sorulur
+    assert G(["ym 150 bin teklifler 110 bin 125 bin, ref 998877"], B)["teklifler"] == [D(110000), D(125000)]   # numara: yok sayılır
+    # 2) liste etiketinden önceki etiketsiz tutar teklif değil
+    g = G(["5 milyonluk yapım işinde teklifler 4,1 milyon, 4,3 milyon, 4,6 milyon geldi"], B)
+    assert g["_soru"] and D(5000000) not in g["teklifler"], g
+    # 3) eleme ifadeleri
+    dogru_ya_da_soru("ym 100 bin, teklifler 48 bin 55 bin 62 bin; 44 bin teklifin teminatı eksikti", [48000, 55000, 62000], [44000])
+    dogru_ya_da_soru("ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin teklif değerlendirmeye alınmadı", [48000, 55000], [44000])
+    dogru_ya_da_soru("ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin veren firma da elendi", [48000, 55000], [44000])
+    dogru_ya_da_soru("ym 100 bin, teklifler 48 bin 55 bin 62 bin, 70 bin teklif veren firma yeterlik alamadı", [48000, 55000, 62000], [70000])
+    dogru_ya_da_soru("ym 100 bin, teklifler 44 bin 48 bin 55 bin, 44 bin teklifin teminati eksik", [48000, 55000], [44000])
+    g = G(["ym 100 bin, teklifler 44 bin 48 bin 55 bin, bir teklif uygun bulunmadı"], B)
+    assert g["_soru"], g                                           # hangisi elendi belli değil
+    # 4) sonek etiketli teklif dışı tutarlar
+    for m_ in ["ym 5 milyon teklifler 4,1 milyon 4,3 milyon, 2 milyonluk teminat",
+               "ym 5 milyon teklifler 4,1 milyon 4,3 milyon, 300 bin kesin teminat yatırdık",
+               "ym 5 milyon teklifler 4,1 milyon 4,3 milyon, bize 2 milyon iş deneyimi lazım"]:
+        dogru_ya_da_soru(m_, [4100000, 4300000])
+    # 5) olumsuzluk / soru biçimleri
+    for m_ in ["bu ihale personele dayalı mı?", "personel çalıştırılmasına dayalı hizmet alımı mı değil mi bilmiyorum",
+               "personel çalıştırılmasına dayalı olup olmadığını bilmiyorum"]:
+        assert sinir.personel_mi(sd_(m_)) is None, m_
+    assert sinir.n_bul(sd_("N 1,20 değil 1,00")) == D("1.00") and sinir.n_bul(sd_("N katsayısı 1,20 değil, 1,00")) == D("1.00")
+    assert sinir.n_bul(sd_("N 1,20 değil")) is None                 # sadece olumsuz: değer yok
+    assert "Malzemeli Yemek Hizmetleri" not in sinir.r_grubu(sd_("yemek malzemeli değil"))
+    assert sinir.r_grubu(sd_("yemek malzemeli mi bilmiyorum")) == ["Malzemeli Yemek Hizmetleri", "Diğer Hizmetler"]
+    # 6) iki tutar tek tutara birleşmesin
+    assert G(["ym 5 milyon teklifler 4,1 milyon 4,3 milyon 450 bin"], B)["_soru"]
+    assert G(["ym 5 milyon teklifler 4 milyon 300 bin, 4,5 milyon"], B)["teklifler"] == [D(4300000), D(4500000)]   # tam sayılı zincir okunur
+    # 7) tanım / kural sorusu (tutarsız) model yoluna
+    for m_ in ["sınır değer nedir", "sınır değer ne demek", "sınır değerin altında kalan teklif reddedilir mi"]:
+        assert st(m_) is None, (m_, st(m_))
+    assert st("R katsayısı kaç") == "tanim_r" and st("ym 1 milyon teklifimiz 700 bin sınır değerin altında mı") == "hesap"
+    assert G(["ym 100 bin teklifler %48 %55 %62"], B)["_soru"]     # oranla liste: tutar değil, sessizce boş liste olmasın
     print("sinir: hepsi geçti")
