@@ -213,3 +213,32 @@ if kos("genel"):
                                 kullanici_metinleri=["Mal alımında iş deneyimini gösteren belgeler nelerdir?"])
     assert not r.get("kural") and cagri, r
     print("genel: hepsi geçti")
+
+
+# ---------- Erdem'in arayüz denemesi (2026-12-01): aynı sohbette ikinci soru, birincinin bilgileriyle karışmamalı ----------
+if kos("sohbet"):
+    import kurallar
+    import mevzuat
+    B = date(2026, 11, 30)
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+    yeni = "Temizlik ihalesine 2016'da bitirdiğimiz işin belgesini koyabilir miyiz?"
+    gecmis = [yeni, "mal", "2010 tarihli iş deneyim belgem geçerli mi?"]   # önce şimdiki mesaj
+    for param in (None, "mal"):                                     # model geçmişten "mal" verse bile
+        r = mevzuat.mevzuat_cevapla("Temizlik işine ait iş deneyim belgesi kullanılabilir mi?", is_turu=param, bugun=B,
+                                    kullanici_metni=yeni, kullanici_metinleri=gecmis)
+        assert r.get("kural") and not cagri, (param, r["cevap"][:200])
+        assert "Hizmet alımı" in r["cevap"] and "2010" not in r["cevap"] and "Mal alımı" not in r["cevap"], r["cevap"]
+        assert r["soru_sor"] and "kabul" in r["soru_sor"], r
+    # yeni mesaj kendi tarihini veriyorsa geçmişteki tarih kullanılmaz
+    t = kurallar.tarihleri_ayikla(["2019 tarihli belgem hizmet ihalesinde geçerli mi?", "2010 tarihli belgem geçerli mi?",
+                                   "ilan tarihi 10.11.2026"], B)
+    assert t == {"belge": (date(2019, 12, 31), True)}, t
+    # kısa takip cevabında (tarih yok) geçmiş kullanılır
+    t = kurallar.tarihleri_ayikla(["mal", "İş deneyim belgem 2010 tarihli, geçerli mi? ilan tarihi 10.11.2026"], B)
+    assert t["belge"] == (date(2010, 12, 31), True) and t["ilan"] == (date(2026, 11, 10), False), t
+    # takipte sadece ilan tarihi verilirse önceki sorunun belgesiyle birleşir
+    t = kurallar.tarihleri_ayikla(["ilan tarihi 10.11.2026", "Hizmet alımı için 2025 tarihli iş deneyim belgem geçerli mi?"], B)
+    assert t["belge"] == (date(2025, 12, 31), True) and t["ilan"] == (date(2026, 11, 10), False), t
+    print("sohbet: hepsi geçti")

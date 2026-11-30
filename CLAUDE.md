@@ -280,6 +280,10 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     teknolojik ürün kural dışı); eksik bilgi cevabına son not; tarihsiz "kaç yıl?" sorusu da kural tablosundan
     (model 39/12 mezuniyet fıkrasını seçmişti), tutar/oran soruları bu yola girmez. Son koşu 15/15 (Luna, ~$0,06 toplam).
     Komut: `python -u mevzuat_testi.py --son 15` (sadece kural soruları, ~$0,02).
+    Erdem arayüz denemesi (2026-12-01): aynı sohbette 2. soru 1. sorunun bilgileriyle karışıyordu (önceki "mal" türü
+    ve 2010 tarihi). Kural (bozma): şimdiki mesaj kendi belge/kabul/bitiş tarihini veriyorsa YENİ sorudur, geçmiş
+    kullanılmaz; vermiyorsa ("mal", "ilan tarihi …") takip cevabıdır, en yakın önceki soruyla birleşir. İş türü de
+    önce şimdiki mesajdan (temizlik -> hizmet dahil), model geçmişten başka tür verse bile (kural_testi_yerel sohbet).
     Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
     limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem

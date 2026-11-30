@@ -119,11 +119,32 @@ def _yakin_etiket(cumle, bas, son):
     return en_iyi if mesafe <= 40 else None
 
 
+VAKA = {"belge", "kabul", "bitis"}                                  # bir "vaka"yı tanımlayan tarihler
+
+
 def tarihleri_ayikla(metinler, bugun):
     """Kullanıcı metinlerinden (önce şimdiki mesaj, sonra öncekiler) belge / kabul / ilan / ihale tarihleri.
+    Şimdiki mesaj kendi belge/kabul/bitiş tarihini veriyorsa YENİ bir sorudur: geçmiş kullanılmaz (önceki sorunun
+    tarihleriyle karışmasın). Vermiyorsa ("mal", "ilan tarihi 10.11.2026") takip cevabıdır: geçmişle birleşir.
     Döner: {etiket: (date, sadece_yil)}; sadece yıl verilmişse tarih o yılın 31 Aralık'ıdır (çağıran varsayımı yazar)."""
+    if not metinler:
+        return {}
+    simdiki = _ayikla(metinler[0], bugun)
+    if VAKA & set(simdiki):
+        return simdiki
+    sonuc = dict(simdiki)
+    for metin in metinler[1:]:
+        for etiket, deger in _ayikla(metin, bugun).items():
+            sonuc.setdefault(etiket, deger)                         # şimdiki mesaj önceliklidir
+        if VAKA & set(sonuc):
+            break                                                   # en yakın önceki soru bulundu; daha eskiye gitme
+    return sonuc
+
+
+def _ayikla(metin, bugun):
+    """Tek bir mesajdan tarihler."""
     sonuc = {}
-    for metin in metinler:
+    for metin in [metin]:
         for cumle in CUMLE_AYIRICI.split(rag._kucuk(metin or "")):
             bulunan = []                                            # (başlangıç, bitiş, tarih, sadece_yil)
             for m in TARIH_TAM.finditer(cumle):

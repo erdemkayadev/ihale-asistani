@@ -338,13 +338,15 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     bos = {"bulundu": False, "cevap": "", "sonuc": None, "kaynaklar": [], "soru_sor": None}
     metinler = kullanici_metinleri or [tespit]                     # kullanıcının KENDİ mesajları (önce şimdiki)
     tur_notu = None
-    if is_turu is None and not is_turu_bul(" ".join(metinler)):
-        ipucu = TUR_IPUCU.search(rag._kucuk(" ".join(metinler)))
-        if ipucu:                                                   # temizlik ihalesi = hizmet alımı (yaygın, açık)
-            is_turu = "hizmet"
-            tur_notu = f"'{ipucu.group(0)}' işi hizmet alımı olarak değerlendirildi."
-    yapimla = is_turu_bul(tespit) is None and bool(re.search(r"danışmanlık", rag._kucuk(" ".join(metinler)))) \
-        and bool(re.search(r"yapım", rag._kucuk(" ".join(metinler))))
+    simdiki_tur = is_turu_bul(metinler[0])                          # şimdiki mesajın kendi iş türü (geçmişten önce)
+    ipucu = TUR_IPUCU.search(rag._kucuk(metinler[0])) if not simdiki_tur else None
+    if simdiki_tur:
+        is_turu = simdiki_tur                                       # model geçmişten başka tür verse bile mesaj esas
+    elif ipucu:                                                     # temizlik ihalesi = hizmet alımı (yaygın, açık)
+        is_turu = "hizmet"
+        tur_notu = f"'{ipucu.group(0)}' işi hizmet alımı olarak değerlendirildi."
+    simdi_k = rag._kucuk(metinler[0])                               # sadece şimdiki mesaj (önceki sorularla karışmasın)
+    yapimla = is_turu_bul(metinler[0]) is None and "danışmanlık" in simdi_k and "yapım" in simdi_k
     if yapimla:
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
     if is_turu is None and TURE_OZGU.search(tespit):                # kural türe göre değişiyor: model çağrılmadan sor
