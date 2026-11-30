@@ -160,7 +160,7 @@ for _t in ARAC_TANIMLARI:                                            # parametre
     _t["strict"] = False
 
 
-def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
+def _araci_calistir(ad, parametreler, belge, kullanici_sorusu="", kullanici_metinleri=None):
     """Modelin istediği aracı çalıştırır. Döner: JSON'a çevrilebilir sonuç."""
     try:
         if ad == "kapsam":
@@ -185,7 +185,8 @@ def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
             from datetime import date as _date
             tarih = _date.fromisoformat(parametreler["tarih"]) if parametreler.get("tarih") else None
             return mevzuat.mevzuat_cevapla(parametreler.get("soru") or kullanici_sorusu, parametreler.get("is_turu"),
-                                           tarih, kullanici_metni=kullanici_sorusu)   # tür/tarih kullanıcının metninden
+                                           tarih, kullanici_metni=kullanici_sorusu,
+                                           kullanici_metinleri=kullanici_metinleri or [kullanici_sorusu])   # tarihler kullanıcının mesajlarından
         return {"hata": f"Bilinmeyen araç: {ad}"}
     except TypeError as hata:                                       # model tanımsız bir parametre gönderdiyse
         return {"hata": f"Geçersiz parametre: {hata}"}
@@ -566,6 +567,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
     gecmis_metni = veri.arama_metni(" ".join(m["content"] for m in (gecmis or [])))   # cevaplar dahil (firma listeden seçimi)
+    ham_kullanici = [soru] + [m["content"] for m in reversed(gecmis or []) if m["role"] == "user"]   # kural motoru: önce şimdiki mesaj
     sohbet = len(soru) < 30 and SOHBET.match(veri.arama_metni(soru) or "")   # "teşekkürler", "tamam" gibi kısa mesaj
     zorunlu = belge is not None and not sohbet                      # belge varken karttan ezbere cevap yok: önce araç
     for tur in range(MAKS_TUR):
@@ -588,7 +590,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 parametreler = firma_onayi(parametreler, veri.arama_metni(soru), gecmis_metni)
                 if parametreler.get("tur") and not _soruda_mi(parametreler["tur"], kullanici_metni):
                     del parametreler["tur"]                         # tür soruda yoksa uydurmadır (enum: süzgeç koruması yok)
-            ham = _araci_calistir(c.name, parametreler, belge, soru)
+            ham = _araci_calistir(c.name, parametreler, belge, soru, ham_kullanici)
             son_silinen[c.name] = silinen                           # aracın son çağrısında hâlâ silinen filtre: kullanıcıya not
             if isinstance(ham, dict) and ham.get("veri_yok") == araclar.DONEM_YOK:
                 donem_yok = True                                    # istenen dönem veride yok
