@@ -785,4 +785,11 @@ if kos("sinir"):
     sen = mevzuat_indir._metin(tampon.getvalue(), ".docx", formul=True)
     assert sen.count(iz) == 2, sen                                  # bağlantıdaki 1 + AlternateContent'teki 1 (Fallback sayılmaz)
     assert sen.count("XQZ") == 1, sen                               # w:ins içindeki formül bir kez
+    # R katsayısı kararı yerel mevzuat belgesi (Görev 2)
+    import mevzuat_hazirla as mh                                    # yerel belge tanıtıcı
+    d = mh.yerel_belgeler(date(2026, 12, 1))                        # bugün: karar geçerli
+    assert len(d) == 1 and d[0]["zincir"] == mh.R_ZINCIR and d[0]["yururluk"] == date(2026, 2, 1)
+    assert "Diğer Hizmetler | 0,78" in d[0]["metin"] and "1/2/2026 ve sonrasında" in d[0]["metin"]
+    assert mh.yerel_belgeler(date(2026, 1, 15)) == []               # karar henüz geçerli değil
+    pr = mh.parcala(d[0]["metin"], d[0]); assert pr and all(x["metin"] for x in pr)   # parçalanır, boş parça yok
     print("sinir: hepsi geçti")

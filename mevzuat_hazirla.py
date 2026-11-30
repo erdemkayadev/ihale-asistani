@@ -187,6 +187,34 @@ def dokumanlar(belge):
     return sonuc
 
 
+R_ZINCIR = "Sınır Değer Tespit Katsayısı Kararı"                    # R katsayısı kararlarının sürüm zinciri anahtarı
+R_KLASOR = Path("belgeler/mevzuat/r_katsayisi")                     # yıl klasörleri: <yıl>/karar.docx + bilgi.json
+
+
+def yerel_belgeler(bugun=None):
+    """KİK kataloğunda olmayan, elle konan belgeler (R katsayısı kararı): bugün geçerli olan EN YENİ yıl, tek belge.
+    Döner: dokumanlar() ile aynı anahtarlı sözlüklerin listesi (geçerli karar yoksa boş)."""
+    import mevzuat_indir                                            # metin çıkarıcı (geç içe aktarma)
+    bugun = bugun or date.today()                                   # verilmediyse bugün
+    adaylar = []                                                    # (geçerlilik başı, yıl klasörü, bilgi)
+    for bilgi_yolu in sorted(R_KLASOR.glob("*/bilgi.json")):        # her yıl klasöründeki bilgi dosyası
+        bilgi = json.load(open(bilgi_yolu, encoding="utf-8"))       # ad, karar_tarihi, gecerli_bas, kaynak_url
+        bas = date.fromisoformat(bilgi["gecerli_bas"])              # kararın uygulanmaya başladığı gün
+        if bas <= bugun and (bilgi_yolu.parent / "karar.docx").exists():   # henüz geçerli olmayan ya da dosyası olmayan atlanır
+            adaylar.append((bas, bilgi_yolu.parent, bilgi))
+    if not adaylar:
+        return []
+    bas, klasor, bilgi = max(adaylar, key=lambda x: x[0])           # en yeni geçerli karar
+    metin = mevzuat_indir._metin((klasor / "karar.docx").read_bytes(), ".docx")   # tablo "satır | hücre" olarak gelir
+    metin = OZEL_BOSLUK.sub(" ", metin)                             # bölünmez boşluk temizliği (dokumanlar ile aynı)
+    if len(metin.strip()) < EN_KISA_DOSYA:                          # boş / bozuk dosya
+        return []
+    return [{"id": f"r_katsayisi_{klasor.name}", "ust_id": f"r_katsayisi_{klasor.name}", "zincir": R_ZINCIR,
+             "dosya": "karar.docx", "ek": False, "ad": bilgi["ad"], "metin_adi": bilgi["ad"], "tur": "karar",
+             "is_turu": "hizmet", "yururluk": bas, "rg_tarih": None, "rg_sayi": None,
+             "kaynak_url": bilgi["kaynak_url"], "metin": metin}]
+
+
 def atiflar(metin):
     """Metindeki madde atıfları: '4734 sayılı Kanunun 38 inci maddesi' -> '4734:38'; 'bu Yönetmeliğin 63 üncü
     maddesi' -> '@:63' (aynı belge). Sıra korunur, tekrar yok."""

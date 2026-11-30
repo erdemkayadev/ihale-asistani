@@ -34,6 +34,7 @@ def belgeleri_yaz(db, sinir=None):
     """Kapsam A belgelerini ve parçalarını yazar (varsa dokunmaz). Döner: (yeni belge, yeni parça)."""
     katalog = json.load(open("belgeler/mevzuat/katalog.json", encoding="utf-8"))
     dokler = [d for b in mh.guncel_belgeler(katalog) for d in mh.dokumanlar(b)]
+    dokler += mh.yerel_belgeler()                                   # elle konan R katsayısı kararı
     yeni_b = yeni_p = 0
     for d in dokler[:sinir] if sinir else dokler:
         parcalar = mh.parcala(d["metin"], d)
