@@ -942,4 +942,148 @@ if kos("sinir"):
         assert sh["alt"] < hz["sd"] <= sh["ust"], (ym, tk, r, hz, sh)
         assert ym * D("0.60") * r < hz["sd_tam"] <= ym * r, (ym, tk, r, hz)   # kesin değer kesin sınırlarda
     print("sinir: rastgele en büyük SD/(YM/N) =", en_buyuk.quantize(D("0.000001")))
+    # ---- Task 5: R okuma, kanıtlı kural satırları, girdi tespiti ----
+    import kurallar, rag                                            # kural tablosu, sade, _duz
+    db = mevzuat_db.baglan()
+    B = date(2026, 12, 1)                                           # sabit "bugün"
+    r = sinir.r_degerleri(db, B, yenile=True)                       # R kararından okuma
+    assert r["Diğer Hizmetler"] == D("0.78") and r["Bilgisayar Sistemlerine Yönelik Hizmetler"] == D("0.87"), r
+    assert r["_bas"] == date(2026, 2, 1) and r["_son"] == date(2027, 1, 31), r
+    assert [r[g] for g in sinir.GRUPLAR] == [D(x) for x in "0.77 0.87 0.77 0.72 0.74 0.78 0.78".split()], r
+    assert "_hata" in sinir.r_degerleri(db, date(2027, 2, 15), yenile=True)   # yeni dönem kararı yüklenmedi
+    assert "_hata" in sinir.r_degerleri(db, date(2026, 1, 15))     # karar henüz yürürlükte değil
+    assert "_hata" in sinir.r_oku("Diğer Hizmetler | 0,78")              # eksik tablo reddedilir
+    karar = "\n".join(x[0] for x in db.execute("""SELECT p.metin FROM mevzuat_parca p JOIN mevzuat_belge b ON b.id = p.belge_id
+        WHERE b.baslik = %s AND b.guncel ORDER BY p.sira""", (mh.R_ZINCIR,)).fetchall())   # gerçek karar metni
+    assert "_hata" not in sinir.r_oku(karar)
+    assert "_hata" in sinir.r_oku(karar.replace("Diğer Hizmetler | 0,78", "Diğer Hizmetler | 1,78"))   # 0,5 < R < 1
+    assert "_hata" in sinir.r_oku(karar.replace("Sigorta Hizmetleri | 0,74\n", ""))   # satır eksik
+    assert "_hata" in sinir.r_oku(karar.replace("Araç Kiralama Hizmetleri", "Araç Kiralama"))   # grup adı değişti
+    yer = karar.replace("Mühendislik Hizmetleri | 0,72\nSigorta Hizmetleri | 0,74", "Sigorta Hizmetleri | 0,74\nMühendislik Hizmetleri | 0,72")
+    assert yer != karar and "_hata" in sinir.r_oku(yer)             # sıra değişti
+    assert "_hata" in sinir.r_oku(karar.replace("1/2/2026 ve sonrasında", "ve sonrasında"))   # başlangıç cümlesi yok
+    assert "_hata" in sinir.r_oku(karar.replace("1/2/2026 ve sonrasında", "1/7/2026 ve sonrasında"))   # 1 Şubat değil
+    assert "_hata" in sinir.r_oku(karar.replace("(2026 YILI)", "(2025 YILI)"))   # yıl başlığı tarihle çelişiyor
+    assert "_hata" in sinir.r_oku(karar + "\nDiğer Hizmetler | 0,80")   # aynı grup iki kez
+    # kural satırları: hepsi etkin, ham formül tek işlemle bozulunca kapanır
+    sd_kurallar = [k for k in kurallar.KURALLAR if k["konu"] == "sinir"]
+    beklenen_id = {"sd_yapim_aralik", "sd_yapim_ort", "sd_yapim_k", "sd_yapim_formul", "sd_yapim_n", "sd_yapim_tek",
+                   "sd_hizmet_personel", "sd_hizmet_formul", "sd_r", "sd_sonuc_hizmet", "sd_sonuc_yapim",
+                   "sd_esik_yari_hizmet", "sd_esik_yari_yapim", "sd_liste", "sd_mal_yok"}
+    assert beklenen_id <= {k["id"] for k in sd_kurallar}, {k["id"] for k in sd_kurallar}
+    etkin = kurallar.etkin_kurallar(db, yenile=True)
+    assert all(etkin[k["id"]] for k in sd_kurallar), [k["id"] for k in sd_kurallar if not etkin[k["id"]]]
+    bozuk = {**kurallar.KURAL["sd_yapim_formul"], "kanit": "(K×Tort2)/(C×N×2)"}; assert not kurallar.kural_durumu(bozuk, db)
+    assert kurallar.KURAL["sd_yapim_formul"]["ham"] == "(K×Tort2)/(C×N)"
+    bozuk = {**kurallar.KURAL["sd_yapim_formul"], "ham": "(K×Tort2)/(C+N)"}   # tek işlem değişti: _duz aynı, ham farklı
+    assert rag._duz(bozuk["ham"]) == rag._duz(kurallar.KURAL["sd_yapim_formul"]["ham"])   # kanıt kontrolü tek başına yakalamazdı
+    assert not kurallar.kural_durumu(bozuk, db)
+    for kid, eski, yeni in [("sd_yapim_k", "K=(3,2 C-C^2-0,6)/(C+1)", "K=(3,2 C-C^2+0,6)/(C+1)"),
+                            ("sd_yapim_k", "C < 0,60 → K=C", "C < 0,50 → K=C"),
+                            ("sd_yapim_n", "(1,20)", "(1,25)"),
+                            ("sd_hizmet_formul", "bc06300b9e6d", "bc06300b9e6e"),
+                            ("sd_yapim_ort", "(n-1)", "(n)")]:
+        k = kurallar.KURAL[kid]
+        hamlar = k["ham"] if isinstance(k["ham"], tuple) else (k["ham"],)
+        assert any(eski in h for h in hamlar), (kid, eski)
+        yeni_ham = tuple(h.replace(eski, yeni) for h in hamlar)
+        assert not kurallar.kural_durumu({**k, "ham": yeni_ham if isinstance(k["ham"], tuple) else yeni_ham[0]}, db), kid
+    assert kurallar.kural_durumu({**kurallar.KURAL["sd_yapim_formul"], "ham": " (K×Tort2)/(C×N)\n"}, db)   # boşluk farkı önemsiz
+    eski_kural = kurallar.KURAL["tem_gecici"]; assert "ham" not in eski_kural and kurallar.kural_durumu(eski_kural, db)
+    # sabitler kanıta bağlı: 0,40 / 1,20 / 0,60 / N ifadeleri ilgili satırların kanıtında
+    assert "% 120’sinin üzerindeki ve % 40’ının altındaki" in kurallar.KURAL["sd_yapim_aralik"]["kanit"]
+    assert "yüzde 60’ından düşük ve yaklaşık maliyetten yüksek olanlar dışındaki" in kurallar.KURAL["sd_hizmet_formul"]["kanit"]
+    assert "(1,00)" in kurallar.KURAL["sd_yapim_n"]["kanit"] and "(1,20)" in kurallar.KURAL["sd_yapim_n"]["kanit"]
+    assert "0,855" in kurallar.KURAL["sd_yapim_k"]["aciklama"]
+    assert sinir.ALT_ORAN == D("0.40") and sinir.UST_ORAN == D("1.20") and sinir.HIZMET_ALT == D("0.60")
+    assert all(k["zincir"] == mh.R_ZINCIR for k in sd_kurallar if k["id"] == "sd_r")
+    assert "sd_yapim_formul" in kurallar.uzman_sayfasi() and "(K×Tort2)/(C×N)" in kurallar.uzman_sayfasi()
+    # girdi tespiti: tür
+    st = sinir.sinir_turu
+    for s_, b_ in [("sınır değer ne olur ym 5 milyon teklifler 4,1 4,3 milyon", "hesap"),
+                   ("teklifimiz aşırı düşük sayılır mı", "hesap"), ("sinir degerin altinda miyiz", "hesap"),
+                   ("SD ne çıkar ym 1 milyon", "hesap"), ("sınır değerin altında mıyız, kesin teminat ne kadar", "hesap"),
+                   ("R katsayısı kaç", "tanim_r"), ("diğer hizmetlerde r katsayisi nedir", "tanim_r"),
+                   ("sınır değer tespit katsayısı nedir", "tanim_r"),
+                   ("aşırı düşük teklif açıklaması nasıl yazılır", None), ("aşırı düşük açıklamada hangi belgeler istenir", None),
+                   ("aşırı düşük sorgulamasında %80 iş kalemleri", None), ("aşırı düşük açıklama süresi kaç gün", None),
+                   ("sınır değerin altındayız kesin teminat ne kadar", None), ("kesin teminat ne kadar", None),
+                   ("aşırı düşük teklif tutanağı", None), ("aşırı düşük analiz nasıl hazırlanır", None),
+                   ("ihale ne zaman", None), ("merhaba", None)]:
+        assert st(s_) == b_, (s_, st(s_), b_)
+    # personel, R grubu, N
+    sd_ = kurallar.sade
+    assert sinir.personel_mi(sd_("temizlik ihalesi")) is None and sinir.personel_mi(sd_("güvenlik hizmeti")) is None
+    assert sinir.personel_mi(sd_("personel çalıştırılmasına dayalı hizmet")) is True
+    assert sinir.personel_mi(sd_("personel çalıştırılmasına dayalı olmayan hizmet")) is False
+    assert sinir.personel_mi(sd_("personele dayalı değil")) is False
+    assert len(sinir.r_grubu(sd_("yemek ihalesi sınır değer"))) == 2                                   # yemek_belirsiz
+    assert sinir.r_grubu(sd_("yemek ihalesi")) == ["Malzemeli Yemek Hizmetleri", "Diğer Hizmetler"]
+    assert sinir.r_grubu(sd_("malzemeli yemek hizmeti")) == ["Malzemeli Yemek Hizmetleri"]
+    assert sinir.r_grubu(sd_("araç kiralama ihalesi")) == ["Araç Kiralama Hizmetleri"]
+    assert sinir.r_grubu(sd_("öğrenci taşıma")) == ["Personel/Öğrenci Taşıma Hizmetleri"]
+    assert sinir.r_grubu(sd_("yazılım bakım hizmeti")) == ["Bilgisayar Sistemlerine Yönelik Hizmetler"]
+    assert sinir.r_grubu(sd_("temizlik")) == ["Diğer Hizmetler"]
+    assert sinir.r_grubu(sd_("araç kiralama ve temizlik")) == ["Araç Kiralama Hizmetleri", "Diğer Hizmetler"]
+    assert sinir.r_grubu(sd_("ihale")) == []                       # bilinmiyor: sorulacak
+    assert sinir.r_grubu(sd_("sosyal sigorta primleri dahil temizlik")) == ["Diğer Hizmetler"]   # sigorta primi grup değil
+    assert sinir.n_bul(sd_("sınır değer katsayısı (N) 1,00")) == D("1.00")
+    assert sinir.n_bul(sd_("N 1,2")) == D("1.20") and sinir.n_bul(sd_("n=1.20")) == D("1.20")
+    assert sinir.n_bul(sd_("n katsayısı 1")) == D("1.00")
+    assert sinir.n_bul(sd_("bina yapım işi")) is None and sinir.n_bul(sd_("n 12 teklif")) is None   # aralık dışı
+    assert sinir.n_bul(sd_("N 1,00 mı 1,20 mi")) is None           # iki farklı N: sorulur
+    assert sinir.n_tahmin(sd_("okul binası yapımı")) == [D("1.00")]
+    assert sinir.n_tahmin(sd_("köprü yapım işi")) == [D("1.20")]
+    assert sinir.n_tahmin(sd_("yapım işi")) == [D("1.00"), D("1.20")]
+    assert sinir.n_tahmin(sd_("hastane yolu yapımı")) == [D("1.00"), D("1.20")]   # iki ipucu: belirsiz
+    assert sinir.n_tahmin(sd_("ihale yoluyla bina yapımı")) == [D("1.00")]   # "yoluyla" yol işi değil
+    # girdiler: tutar listesi
+    G = sinir.girdiler
+    g = G(["ym 5 milyon, teklifler 4,1 milyon; 4.250.000 TL; 4 milyon 300 bin; 3.950.000"], B)   # liste_yazimlari
+    assert g["ym"] == D(5000000) and sorted(g["teklifler"]) == [D(3950000), D(4100000), D(4250000), D(4300000)] and not g["_soru"], g
+    assert G(["ym 5 milyon teklifler 4,2 milyon 4,2 milyon 4,6 milyon"], B)["_soru"]           # ayni_tutar_iki_kez
+    g = G(["5 milyon ym, teklifler 4,2 4,4 5,1 milyon"], B)                                     # ym_sonra_etiket
+    assert g["ym"] == D(5000000) and g["teklifler"] == [D(4200000), D(4400000), D(5100000)] and not g["_soru"], g
+    g = G(["yaklaşık maliyet 5 milyon. Teklifler 4,1 / 4,3 / 4,5 milyon"], B)
+    assert g["teklifler"] == [D(4100000), D(4300000), D(4500000)] and not g["_soru"], g
+    g = G(["ym 1 milyon teklifler 850 bin, 900 bin ve 780 bin"], B)
+    assert g["teklifler"] == [D(850000), D(900000), D(780000)] and not g["_soru"], g
+    g = G(["ym 100 bin, teklifler 44 bin, 48 bin, 55 bin; 44 bin TL'lik teklif elendi"], B)
+    assert g["teklifler"] == [D(48000), D(55000)] and g["gecersiz"] == [D(44000)] and not g["_soru"], g   # elenen çıkar
+    g = G(["ym 100 bin, teklifler 48 bin 55 bin 62 bin, bizim teklif 50 bin"], B)
+    assert D(50000) in g["teklifler"] and g["benim"] == D(50000) and len(g["teklifler"]) == 4 and g["benim_eklendi"], g   # kendi teklifi eklenir
+    g = G(["ym 100 bin, teklifler 48 bin 50 bin 62 bin, bizim teklif 50 bin"], B)
+    assert g["teklifler"] == [D(48000), D(50000), D(62000)] and not g["benim_eklendi"] and not g["_soru"], g   # listede: iki kez sayılmaz
+    g = G(["teklifimiz 50 bin, yaklaşık maliyet 100 bin"], B)
+    assert g["benim"] == D(50000) and g["ym"] == D(100000) and g["teklifler"] == [] and not g["_soru"], g   # teklif öncesi
+    g = G(["kar hariç yaklaşık maliyet 900 bin, teklifimiz 850 bin"], B)
+    assert g["kar_haric_ym"] == D(900000) and g["ym"] is None and g["benim"] == D(850000), g
+    g = G(["teklifler 48 bin 55 bin 62 bin"], B); assert g["ym"] is None and len(g["teklifler"]) == 3, g   # YM yok: Task 6 sorar
+    assert G(["ym 100 bin, 48 bin ile altında mıyız"], B)["_soru"]  # tek etiketsiz tutar: sizin mi rakip mi
+    assert G(["ym 5 milyon ym 6 milyon teklifler 4 milyon 4,5 milyon"], B)["_soru"]   # iki farklı YM
+    assert G(["teklifler 4,2 4,4 milyon ym 5 milyon 5,5 milyon"], B)["_soru"]  # ym hangisi: belirsiz
+    assert G(["ym 5, teklifler 4,2 4,4 milyon"], B)["_soru"]        # birimsiz "5" okunamadı
+    assert G(["ym 5 milyon teklifler 4100000 4250000 4300000"], B)["teklifler"] == [D(4100000), D(4250000), D(4300000)]
+    g = G(["ym 100 bin, teklifler 44 bin 48 bin 55 bin, 44 bin elenmiş olabilir"], B)
+    assert g["teklifler"] == [D(44000), D(48000), D(55000)] and g["supheli"] == [D(44000)] and not g["_soru"], g
+    g = G(["ym 100 bin, 3 firma teklif verdi: 44 bin, 48 bin, 55 bin"], B)
+    assert g["teklifler"] == [D(44000), D(48000), D(55000)] and not g["_soru"], g   # "3 firma" sayı ama tutar değil
+    g = G(["ilan tarihi 15.03.2026, ym 100 bin teklifler 48 bin 55 bin"], B)
+    assert g["ilan"] == date(2026, 3, 15) and g["teklifler"] == [D(48000), D(55000)], g
+    g = G(["teklifler 44 bin 48 bin 55 bin", "ym 100 bin sınır değer ne"], B)   # takip: yeni mesaj (önce) + eski liste
+    assert g["ym"] == D(100000) and g["teklifler"] == [D(44000), D(48000), D(55000)] and not g["_soru"], g
+    g = G(["44 bin elendi", "ym 100 bin teklifler 44 bin 48 bin 55 bin"], B)   # sonraki mesajda eleme
+    assert g["teklifler"] == [D(48000), D(55000)] and g["gecersiz"] == [D(44000)], g
+    assert G(["ym 100 bin teklifler 44 bin 48 bin, 60 bin elendi"], B)["teklifler"] == [D(44000), D(48000)]   # listede olmayan elenen
+    assert G(["sınır değer 52 bin çıktı, ym 100 bin, teklifler 48 bin 55 bin"], B)["teklifler"] == [D(48000), D(55000)]   # SD tutarı teklif değil
+    # okunamayan yazımlar: tahmin yok, sorulur (yerel denemede bulunanlar)
+    assert G(["ym 1 milyon teklifler 700 800 900 bin"], B)["_soru"]   # boşluklu binlik mi üç teklif mi
+    assert G(["ym 1 milyon teklifler 700-800 bin"], B)["_soru"]     # aralık: 700 sessizce düşmesin
+    assert G(["teklifler 4.1 4.3 4.5 milyon, ym 5 milyon"], B)["_soru"]   # noktalı ondalık birim paylaşmaz
+    assert G(["ym 5 milyon 4,2 4,4"], B)["_soru"]                   # "5 milyon 4,2" zinciri şüpheli
+    assert G(["ym 2 500 000 TL"], B)["ym"] == D(2500000) and not G(["ym 2 500 000 TL"], B)["_soru"]   # tek YM: okunur
+    assert not G(["ym 100 bin teklifler 48 bin 55 bin, ilk 3 sırada"], B)["_soru"]   # sıra sayısı tutar değil
+    g = G(["ym 5 milyon, en düşük teklif 3,9 milyon, diğerleri 4,2 ve 4,5 milyon"], B)
+    assert g["teklifler"] == [D(3900000), D(4200000), D(4500000)] and not g["_soru"], g   # metindeki sırayla
+    assert st("sınır değer nasıl hesaplanır") is None and st("sınır değer kaç olur") == "hesap"
     print("sinir: hepsi geçti")
