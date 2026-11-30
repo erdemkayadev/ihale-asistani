@@ -271,6 +271,15 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     soru, teknolojik ürün/iş ortaklığı/alt yüklenici/tutar/benzer iş kural yoluna girmez; kanıt ifadesi güncel
     metinde yoksa kural devre dışı + "yeniden kontrol ediliyor" notu. Mevzuat yeniden yüklenince
     kurallar.etkin_kurallar(db, yenile=True). Sıradaki kural konuları: teminatlar, süreler, eşik/limitler, sınır değer.
+    Zorlayıcı test (Erdem isteği, 2026-12-01): mevzuat_testi.py'ye 15 gerçek hayat sorusu (karaktersiz yazım, sınıra 3
+    gün, yanlış öncül "10 yıl", iki turlu, iş ortaklığı, günlük dil "temizlik", ilan-ihale arası kabul). İlk koşu 10/15;
+    bulunan ve kodla düzeltilen: "ihalesi için 2012" yılı ihale tarihi sanılıyordu (ihale etiketi artık sadece "ihale
+    tarihi"/"ihale 05.12.2026"); "bitirdik" = bitiş (kabul ondan sonra -> sor); "bu ihalede kullanabilir miyiz" süre
+    sorusu şartname mesajına düşmez (mevzuat.kural_konusu_mu); temizlik/güvenlik/yemek -> hizmet (varsayım yazılır);
+    iş ortaklığı/alt yüklenici/tutar/benzer iş geçse de süre hesaplanır + "bu kısım değerlendirilmedi" notu (sadece
+    teknolojik ürün kural dışı); eksik bilgi cevabına son not; tarihsiz "kaç yıl?" sorusu da kural tablosundan
+    (model 39/12 mezuniyet fıkrasını seçmişti), tutar/oran soruları bu yola girmez. Son koşu 15/15 (Luna, ~$0,06 toplam).
+    Komut: `python -u mevzuat_testi.py --son 15` (sadece kural soruları, ~$0,02).
     Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
     limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem

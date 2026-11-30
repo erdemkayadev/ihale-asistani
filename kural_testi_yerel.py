@@ -109,11 +109,10 @@ if kos("cevap"):
     r = mevzuat.mevzuat_cevapla("hizmet alımı ihalesinde 2024 tarihli iş deneyim belgem geçerli mi", bugun=B,
                                 kullanici_metinleri=["hizmet alımı ihalesinde 2024 tarihli iş deneyim belgem geçerli mi"])
     assert not cagri and r["soru_sor"] and "kabul" in r["soru_sor"], r
-    # tarihi olmayan genel kural sorusu kural yoluna girmez (bugünkü alıntılı cevap)
+    # tarihsiz genel SÜRE sorusu da kural tablosundan (2026-12-01 zorlayıcı test: model yanlış fıkra seçti)
     r = mevzuat.mevzuat_cevapla("Hizmet alımında iş deneyim belgeleri son kaç yıl içinde olmalı?", bugun=B,
                                 kullanici_metinleri=["Hizmet alımında iş deneyim belgeleri son kaç yıl içinde olmalı?"])
-    assert cagri and not r.get("kural"), r
-    cagri.clear()
+    assert not cagri and r.get("kural") and "5 yıl" in r["cevap"], r
     # hedef dışı: teknolojik ürün deneyim belgesi -> kural yok
     r = mevzuat.mevzuat_cevapla("2019 tarihli teknolojik ürün deneyim belgem mal ihalesinde geçerli mi", bugun=B,
                                 kullanici_metinleri=["2019 tarihli teknolojik ürün deneyim belgem mal ihalesinde geçerli mi"])
@@ -132,3 +131,85 @@ if kos("cevap"):
                              None, "mal", ["mal", "İş deneyim belgem 2010 tarihli, geçerli mi?"])
     assert r.get("kural") and "sağlamıyor" in r["cevap"] and not cagri, r
     print("cevap: hepsi geçti")
+
+
+# ---------- Zorlayıcı testten (2026-12-01) çıkan düzeltmeler ----------
+if kos("zor"):
+    import kurallar
+    import mevzuat
+    import ajan
+    B = date(2026, 11, 30)
+    ay = kurallar.tarihleri_ayikla
+    # "ihale" kelimesi yakın diye yıl ihale tarihi sayılmaz; sadece "ihale tarihi" / "ihale 05.12.2026" ihale tarihidir
+    t = ay(["Yapım işi ihalesi için 2012 yılında geçici kabulü yapılan işin iş deneyim belgesi geçerli mi?"], B)
+    assert t.get("kabul") == (date(2012, 12, 31), True) and "ihale" not in t, t
+    t = ay(["Hizmet alımı ihalesi için 2025 yılında aldığım iş deneyim belgesi geçerli mi? İlan tarihi 15.11.2026."], B)
+    assert t.get("belge") == (date(2025, 12, 31), True) and t.get("ilan") == (date(2026, 11, 15), False) and "ihale" not in t, t
+    t = ay(["Yapım ihalesinin ilanı 01.11.2026'da yapıldı, ihale 05.12.2026'da. İşimizin geçici kabulü 20.11.2026'da yapıldı"], B)
+    assert t == {"ilan": (date(2026, 11, 1), False), "ihale": (date(2026, 12, 5), False), "kabul": (date(2026, 11, 20), False)}, t
+    # "bitirdik" bitiş tarihidir: kabul ondan SONRA olabilir -> kesin hüküm yok, eşik cümlesiyle kabul sorulur
+    t = ay(["abi 2016da bitirdiğimiz temizlik işinin belgesi var"], B)
+    assert t.get("bitis") == (date(2016, 12, 31), True) and "kabul" not in t and "belge" not in t, t
+    r = kurallar.is_deneyimi_zaman("hizmet", bitis=t["bitis"], bugun=B)
+    assert r["sonuc"] == "belirsiz" and "kabul" in r["soru"] and "önceyse sağlamaz" in r["gerekce"], r
+    # belirsiz cevapta eşik cümlesi: "kabul X tarihi veya sonrasındaysa sağlar, öncesindeyse sağlamaz"
+    r = kurallar.is_deneyimi_zaman("hizmet", belge=(date(2025, 12, 31), True), ilan=(date(2026, 11, 15), False), bugun=B)
+    assert r["sonuc"] == "belirsiz" and "15.11.2021" in r["gerekce"] and "önceyse sağlamaz" in r["gerekce"], r
+    # şartname yükleme mesajı süre sorusunu yutmaz
+    assert not ajan.belge_gerekli_mi("Yapım ihalesinin ilanı 01.11.2026'da yapıldı, işimizin geçici kabulü 20.11.2026'da "
+                                     "yapıldı, iş bitirme belgesini bu ihalede kullanabilir miyiz?", None)
+    assert ajan.belge_gerekli_mi("Bu ihalede iş deneyimi isteniyor mu?", None)   # gerçekten şartname sorusu
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+    # temizlik/güvenlik/yemek -> hizmet alımı (varsayım cevapta yazılır)
+    m = ["abi 2016da bitirdiğimiz temizlik işinin belgesi var, şimdiki temizlik ihalesine koyabilir miyiz?"]
+    r = mevzuat.mevzuat_cevapla("2016'da tamamlanmış temizlik işine ait iş deneyim belgesi kullanılabilir mi?", bugun=B,
+                                kullanici_metni=m[0], kullanici_metinleri=m)
+    assert r.get("kural") and not cagri and "hizmet alımı" in r["cevap"].lower() and "kabul" in (r["soru_sor"] or ""), r
+    # iş ortaklığı: süre şartı yine hesaplanır, ortaklık kısmının değerlendirilmediği açıkça yazılır
+    m = ["Mal alımı ihalesine iş ortaklığı olarak gireceğiz, pilot ortağın 2019 tarihli iş deneyim belgesi geçerli mi?"]
+    r = mevzuat.mevzuat_cevapla(m[0], bugun=B, kullanici_metni=m[0], kullanici_metinleri=m)
+    assert r.get("kural") and "sağlamıyor" in r["cevap"] and "iş ortaklığı" in r["cevap"] and not cagri, r["cevap"]
+    # teknolojik ürün deneyim belgesi hâlâ kural dışı (kendi kuralı var)
+    m = ["2019 tarihli teknolojik ürün deneyim belgem mal ihalesinde geçerli mi"]
+    r = mevzuat.mevzuat_cevapla(m[0], bugun=B, kullanici_metni=m[0], kullanici_metinleri=m)
+    assert not r.get("kural") and cagri, r
+    cagri.clear()
+    # eksik bilgi cevabında da son not var (kaynak gösteriliyorsa)
+    mevzuat._json_iste = lambda t_, g, *a, **k: {"bulundu": True, "cevap": "Kural açıklaması.", "sonuc": None,
+                                              "dayanaklar": [{"parca_no": 1, "alinti": " ".join(g.split("[1]", 1)[1].split("\n", 2)[2].split()[:12])}],
+                                              "eksik_bilgi": "Teklif bedeliniz nedir?"}
+    r = mevzuat.mevzuat_cevapla("hizmet alımında geçici teminat oranı benim teklifime uygun mu", bugun=B)
+    assert r["kaynaklar"] and "Kurul kararlarına bakılmadı" in r["cevap"], r
+    print("zor: hepsi geçti")
+
+
+# ---------- Tarihsiz genel süre sorusu da kural tablosundan (model yanlış fıkra seçebiliyor) ----------
+if kos("genel"):
+    import mevzuat
+    B = date(2026, 11, 30)
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+    for soru, tur, beklenen, madde in [("Yapım işlerinde iş deneyim belgesi kaç yıl geriye kadar kabul ediliyor?", "yapim", "15 yıl", "39"),
+                                       ("Hizmet alımında iş deneyim belgeleri son kaç yıl içinde olmalı?", "hizmet", "5 yıl", "39"),
+                                       ("Mal alımında iş deneyiminin süresi ne kadar?", "mal", "5 yıl", "37")]:
+        r = mevzuat.mevzuat_cevapla(soru, bugun=B, kullanici_metinleri=[soru])
+        assert r.get("kural") and beklenen in r["cevap"] and not cagri, (soru, r["cevap"][:300])
+        assert any(f"Madde {madde} " in k["etiket"] for k in r["kaynaklar"]), [k["etiket"] for k in r["kaynaklar"]]
+    r = mevzuat.mevzuat_cevapla("Danışmanlık ihalelerinde iş deneyim belgesi kaç yıl geriye gider?", bugun=B,
+                                kullanici_metinleri=["Danışmanlık ihalelerinde iş deneyim belgesi kaç yıl geriye gider?"])
+    assert r.get("kural") and "5 yıl" in r["cevap"] and "15 yıl" in r["cevap"], r["cevap"][:300]   # genel + yapımla ilgili
+    # tutar / oran / benzer iş soruları "ne kadar" içerse de süre cevabı ALMAZ
+    for s in ["Yapım işinde iş deneyim tutarı ne kadar olmalı?", "Hizmet alımında iş deneyim oranı ne kadar istenebilir?",
+              "Mal alımında benzer iş deneyimi ne kadar eskiye gidebilir? iş ortaklığında pilot ortak ne kadar sağlamalı"]:
+        r = mevzuat.mevzuat_cevapla(s, bugun=B, kullanici_metinleri=[s])
+        assert not (r.get("kural") and "yıl içinde" in r["cevap"] and "tutar" in s), (s, r["cevap"][:200])
+        assert not (r.get("kural") and ("oran" in s or "pilot" in s)), (s, r["cevap"][:200])
+    cagri.clear()
+    # süre sorusu olmayan genel soru kural yoluna girmez
+    r = mevzuat.mevzuat_cevapla("Mal alımında iş deneyimini gösteren belgeler nelerdir?", bugun=B,
+                                kullanici_metinleri=["Mal alımında iş deneyimini gösteren belgeler nelerdir?"])
+    assert not r.get("kural") and cagri, r
+    print("genel: hepsi geçti")

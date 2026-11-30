@@ -419,7 +419,10 @@ BELGE_ATFI = re.compile(r" (bu ihale|bu işin|bu işte|bu ilan|şartname|belgede
 def belge_gerekli_mi(soru, belge):
     """Belge yüklü değilken soru BELİRLİ bir ihaleye/belgeye mi atıf yapıyor ("bu ihalede", "şartnamede")? O zaman
     model çağrılmadan yükleme mesajı. Genel kural soruları ("teminat oranı", "iş deneyim belgesi") mevzuata gider."""
-    return belge is None and bool(BELGE_ATFI.search(veri.arama_metni(soru) or ""))
+    if belge is not None or not BELGE_ATFI.search(veri.arama_metni(soru) or ""):
+        return False
+    import mevzuat                                                  # süre sorusu mevzuattan cevaplanır, şartname gerekmez
+    return not mevzuat.kural_konusu_mu(soru)
 
 
 def mevzuat_parametreleri(parametreler, kullanici_metni):

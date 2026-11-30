@@ -26,6 +26,7 @@ TUR_KALIP = {                                                       # soruda iş
 TURE_OZGU = re.compile(r"iş deneyim|benzer iş|yaklaşık maliyet|sınır değer|aşırı düşük|tip (idari )?şartname|"
                        r"tip sözleşme|fiyat farkı|muayene|kabul|ihale dokümanı|yeterlik|teklif mektubu|standart form",
                        re.IGNORECASE)                               # kuralı iş türüne göre değişen konular
+TUR_IPUCU = re.compile(r"temizlik|özel güvenlik|güvenlik hizmet|yemek hizmet|yemek ihale|catering|personel çalıştır")   # hizmet
 TARIH_TAM = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b")    # 15.03.2024 / 15/03/2024
 TARIH_YIL = re.compile(r"\b((?:19|20)\d{2})(?:\s*yılı|\s*'?\s*(?:de|da|te|ta|deki|daki|teki|taki|nde|nda)\b)", re.IGNORECASE)
 MADDE_NO = re.compile(r"(?:madde\s*(\d+)|(\d+)\s*(?:\.|'?\s*(?:inci|ıncı|uncu|üncü|nci|ncı|ncu|ncü))?\s*madde)",
@@ -336,6 +337,12 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     tarih = tarih or tarih_bul(tespit, bugun)
     bos = {"bulundu": False, "cevap": "", "sonuc": None, "kaynaklar": [], "soru_sor": None}
     metinler = kullanici_metinleri or [tespit]                     # kullanıcının KENDİ mesajları (önce şimdiki)
+    tur_notu = None
+    if is_turu is None and not is_turu_bul(" ".join(metinler)):
+        ipucu = TUR_IPUCU.search(rag._kucuk(" ".join(metinler)))
+        if ipucu:                                                   # temizlik ihalesi = hizmet alımı (yaygın, açık)
+            is_turu = "hizmet"
+            tur_notu = f"'{ipucu.group(0)}' işi hizmet alımı olarak değerlendirildi."
     yapimla = is_turu_bul(tespit) is None and bool(re.search(r"danışmanlık", rag._kucuk(" ".join(metinler)))) \
         and bool(re.search(r"yapım", rag._kucuk(" ".join(metinler))))
     if yapimla:
@@ -343,10 +350,12 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     if is_turu is None and TURE_OZGU.search(tespit):                # kural türe göre değişiyor: model çağrılmadan sor
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
-    kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla)   # kritik soru: sonucu KOD verir, model çağrılmaz
+    kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
     if kural and kural.get("cevap"):
         return kural
     sonuc = _model_cevabi(soru, is_turu, tarih, bugun, db)
+    if tur_notu:
+        sonuc["cevap"] = tur_notu + "\n\n" + sonuc["cevap"]
     if kural and kural.get("kural_notu"):                           # kural devre dışı: kullanıcı bilsin
         sonuc["cevap"] = sonuc["cevap"] + "\n\n" + kural["kural_notu"]
     return sonuc
@@ -387,7 +396,7 @@ def _model_cevabi(soru, is_turu, tarih, bugun, db):
         aciklama = ic_terim_temizle(sonuc["cevap"]) if gecerli else ""
         if aciklama and _dogrulanmayan_sayilar(aciklama, gecerli, soru):
             aciklama = ""                                           # sayısı doğrulanamayan açıklama gösterilmez
-        return {**bos, "cevap": "\n\n".join(x for x in (aciklama, sonuc["eksik_bilgi"]) if x),
+        return {**bos, "cevap": "\n\n".join(x for x in (aciklama, sonuc["eksik_bilgi"], SON_NOT if gecerli else "") if x),
                 "soru_sor": sonuc["eksik_bilgi"],
                 "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
     if not gecerli:                                                 # doğrulanmış dayanak yok: uydurma yerine "bulamadım"
@@ -406,9 +415,12 @@ def _model_cevabi(soru, is_turu, tarih, bugun, db):
 # ---------- kural yolu: kritik sorularda sonucu kural motoru verir (kurallar.py) ----------
 
 ISD_KONU = re.compile(r"iş deneyim|iş bitirme|iş durum belgesi")      # iş deneyimi zaman şartı sorusu
-ISD_DURUM = re.compile(r"geçerli|kullan|sayıl|geçer mi|olur mu|uygun mu|eski|kaç yıl|yeterli")
-ISD_KAPSAM_DISI = re.compile(r"teknolojik ürün|iş ortaklığı|ortak girişim|pilot ortak|konsorsiyum|alt yüklenici|tutar|"
-                             r"güncelle|benzer iş|yüzde|oran")         # bu ilk sürümün hesaplamadığı konular
+ISD_KONU_GUNLUK = re.compile(r"(?:işin|işinin|işimizin|işimin)\s+(?:iş\s+)?belge|bitirdiğ\w*\s+\w+\s+işin")   # "temizlik işinin belgesi"
+ISD_DURUM = re.compile(r"geçerli|kullan|sayıl|geçer mi|olur mu|uygun mu|eski|kaç yıl|yeterli|koyabilir|girebilir|"
+                       r"sunabilir|işe yarar")
+ISD_KAPSAM_DISI = re.compile(r"teknolojik ürün")                   # kendi geçerlilik kuralı var: bu hesap uygulanmaz
+ISD_EK_KONU = {"iş ortaklığı": r"iş ortaklığı|ortak girişim|pilot ortak|konsorsiyum", "alt yüklenici": r"alt yüklenici",
+               "tutar": r"tutar|güncelle|yüzde|oran", "benzer iş": r"benzer iş"}   # süre hesabı yapılır, bu kısım ayrıca
 SONUC_YAZI = {"gecerli": "Süre şartını sağlıyor görünüyor.",
               "gecersiz": "Süre şartını sağlamıyor görünüyor; bu belge bu ihalede iş deneyimi olarak kullanılamaz.",
               "belirsiz": "Verilen bilgilerle kesin bir sonuç verilemiyor."}
@@ -431,16 +443,49 @@ def _kural_alintisi(kural_id, db):
     return None
 
 
-def kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla_ilgili=False):
+SURE_SORUSU = re.compile(r"kaç yıl|son kaç|geriye|eskiye|süresi|ne kadar süre|kaç senelik|kaç sene")   # zaman şartı genel sorusu
+
+
+def _sure_bilgisi(is_turu, db):
+    """Tarihsiz "iş deneyimi kaç yıl?" sorusu: kural tablosundaki açıklamalar + birebir alıntılar (sonucu kod yazar)."""
+    idler = [f"isd_{is_turu}_sure"] + (["isd_danismanlik_yapim_sure"] if is_turu == "danismanlik" else []) \
+        + [f"isd_{is_turu}_ara"]
+    etkin = kurallar.etkin_kurallar(db)
+    if not all(etkin.get(i) for i in idler):
+        return {"kural_notu": KURAL_NOTU}
+    kaynaklar = [a for a in (_kural_alintisi(i, db) for i in idler) if a]
+    if len(kaynaklar) < len(idler):
+        return {"kural_notu": KURAL_NOTU}
+    cumleler = [kurallar.KURAL[i]["aciklama"] for i in idler]
+    cevap = "\n\n".join([" ".join(cumleler), "Belgenizin tarihini (ya da işin kabul tarihini) ve ihalenin ilan tarihini "
+                         "yazarsanız belgenizin bu şartı sağlayıp sağlamadığını hesaplayabilirim.", SON_NOT])
+    return {"bulundu": True, "cevap": cevap, "sonuc": None, "kaynaklar": kaynaklar, "soru_sor": None, "kural": True}
+
+
+def kural_konusu_mu(metin):
+    """Metin, kural motorunun cevaplayacağı türden mi (iş deneyimi + durum + tarih)? Şartname mesajı bunu yutmasın."""
+    k = rag._kucuk(metin or "")
+    return bool((ISD_KONU.search(k) or ISD_KONU_GUNLUK.search(k)) and ISD_DURUM.search(k) and not ISD_KAPSAM_DISI.search(k)
+                and (kurallar.YIL.search(k) or kurallar.TARIH_TAM.search(k)))
+
+
+def kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla_ilgili=False, tur_notu=None):
     """Soru kural motorunun konusuna girerse cevabı kod yazar. Konu dışı -> None; kural devre dışı -> {"kural_notu"}."""
     tum = rag._kucuk(" ".join([soru] + list(metinler)))
-    if not is_turu or not ISD_KONU.search(tum) or not ISD_DURUM.search(tum) or ISD_KAPSAM_DISI.search(tum):
+    if not is_turu or not (ISD_KONU.search(tum) or ISD_KONU_GUNLUK.search(tum)) \
+            or not (ISD_DURUM.search(tum) or SURE_SORUSU.search(tum)) \
+            or ISD_KAPSAM_DISI.search(tum):
         return None
+    ek_konular = [ad for ad, kalip in ISD_EK_KONU.items() if re.search(kalip, tum)]
     t = kurallar.tarihleri_ayikla(metinler, bugun)                  # tarihler SADECE kullanıcının metninden
-    if "belge" not in t and "kabul" not in t:
-        return None                                                 # tarih yok: genel kural sorusu, alıntılı cevap yeter
+    if not {"belge", "kabul", "bitis"} & set(t):
+        if SURE_SORUSU.search(tum) and not ek_konular:              # "kaç yıl?" genel sorusu: kural tablosundan (model yok)
+            return _sure_bilgisi(is_turu, db)
+        return None                                                 # süre dışı genel soru: alıntılı model cevabı
     r = kurallar.is_deneyimi_zaman(is_turu, belge=t.get("belge"), kabul=t.get("kabul"), ilan=t.get("ilan"),
-                                   ihale=t.get("ihale"), bugun=bugun, yapimla_ilgili=yapimla_ilgili)
+                                   ihale=t.get("ihale"), bugun=bugun, yapimla_ilgili=yapimla_ilgili, bitis=t.get("bitis"))
+    if tur_notu:
+        r["varsayimlar"].insert(0, tur_notu)
     etkin = kurallar.etkin_kurallar(db)
     if not all(etkin.get(kid) for kid in r["kurallar"]):            # dayanak metni değişmiş: kural cevap vermez
         return {"kural_notu": KURAL_NOTU}
@@ -452,6 +497,9 @@ def kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla_ilgili=False):
         parcalar_.append("Varsayımlar: " + " ".join(r["varsayimlar"]))
     if r["soru"]:
         parcalar_.append(r["soru"])
+    if ek_konular:                                                  # sorunun hesaplanmayan kısmı açıkça söylenir
+        parcalar_.append(f"Sorunuzdaki {', '.join(ek_konular)} kısmı bu hesapta değerlendirilmedi; bu konudaki kuralı "
+                         "ayrıca sorabilirsiniz.")
     parcalar_ += [KURAL_KAPSAM, SON_NOT]
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": SONUC_YAZI[r["sonuc"]], "kaynaklar": kaynaklar,
             "soru_sor": r["soru"], "kural": True}

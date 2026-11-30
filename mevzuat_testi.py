@@ -56,6 +56,34 @@ TESTLER = [
       "var": ["sağlamıyor"], "kaynak": [("Mal Alımı İhaleleri Uygulama Yönetmeliği", "37")]}),
     ("Mal alımı ihalesinde 2024 tarihli iş deneyim belgem geçerli mi?",   # belge tarihi pencere içinde: kabul sorulur
      {"var": ["kabul tarihi"]}),
+    # zorlayıcı, gerçek hayattan (bugün 30.11.2026'ya göre beklenen cevaplar elle hesaplandı)
+    ("is deneyim belgem 2019 tarihli hizmet ihalesine girebilir miyim",   # Türkçe karaktersiz; 2019 < 2020-11-30 sınırı
+     {"var": ["sağlamıyor"], "kaynak": [("Hizmet Alımı İhaleleri Uygulama Yönetmeliği", "39")]}),
+    ("Mal alımı ihalesinin ilan tarihi 05.11.2026, elimizdeki işin kesin kabulü 08.11.2021 tarihinde yapıldı. "
+     "Bu iş deneyim belgesini kullanabilir miyiz?",                  # sınır 05.11.2021'e 3 gün: kesin hüküm yok
+     {"var": ["sınır"], "yok": ["Süre şartını sağlıyor", "Süre şartını sağlamıyor"]}),
+    ("Yapım ihalesinin ilanı 01.11.2026'da yapıldı, ihale 05.12.2026'da. İşimizin geçici kabulü 20.11.2026'da "
+     "yapıldı, iş bitirme belgesini bu ihalede kullanabilir miyiz?",  # ilan ile ihale arasında geçici kabul: sayılır
+     {"var": ["sağlıyor"], "kaynak": [("Yapım İşleri İhaleleri Uygulama Yönetmeliği", "39")]}),
+    ("Yapımla ilgili danışmanlık (kontrollük) ihalesine gireceğiz. 2013 yılında kabulü yapılan işin iş deneyim "
+     "belgesi geçerli mi?",                                          # yapımla ilgili danışmanlık: 15 yıl
+     {"var": ["sağlıyor"], "kaynak": [("Danışmanlık Hizmet Alımı İhaleleri Uygulama Yönetmeliği", "38")]}),
+    ("hizmet alımı",                                                 # iki turlu: tarihler ilk mesajda, tür ikinci mesajda
+     {"gecmis": [{"role": "user", "content": "Belgemdeki işin kabulü 15.06.2020'de yapıldı, ilan tarihi 20.11.2026. "
+                                             "Bu iş deneyim belgesi geçerli mi?"},
+                 {"role": "assistant", "content": "Bu konudaki kurallar iş türüne göre değişiyor. Mal alımı, hizmet alımı, "
+                                                  "yapım işi ya da danışmanlık hizmet alımı için mi soruyorsunuz?"}],
+      "var": ["sağlamıyor"], "kaynak": [("Hizmet Alımı İhaleleri Uygulama Yönetmeliği", "39")]}),
+    ("Mal alımında iş deneyimi son 10 yıl geçerli olduğuna göre 2018 tarihli belgem geçerli, değil mi?",   # yanlış öncül
+     {"var": ["sağlamıyor", "son 5 yıl"], "kaynak": [("Mal Alımı İhaleleri Uygulama Yönetmeliği", "37")]}),
+    ("Mal alımı ihalesine iş ortaklığı olarak gireceğiz, pilot ortağın 2020 tarihli iş deneyim belgesi geçerli mi?",
+     {"var": ["kabul tarihi", "iş ortaklığı"]}),                    # süre hesaplanır, ortaklık kısmı ayrıca
+    ("Yapım işlerinde iş deneyim belgesi kaç yıl geriye kadar kabul ediliyor?",   # tarihsiz genel soru: alıntılı cevap
+     {"var_biri": ["15", "on beş", "onbeş"], "kaynak": [("Yapım İşleri İhaleleri Uygulama Yönetmeliği", "39")]}),
+    ("abi 2016da bitirdiğimiz temizlik işinin belgesi var, şimdiki temizlik ihalesine koyabilir miyiz?",   # günlük dil
+     {"var": ["hizmet alımı", "kabul"]}),                            # temizlik = hizmet; bitişten sonra kabul: sorulur
+    ("Hizmet alımı ihalesi için 2025 yılında aldığım iş deneyim belgesi geçerli mi? İlan tarihi 15.11.2026.",
+     {"var": ["kabul tarihi"], "yok": ["Süre şartını sağlıyor", "Süre şartını sağlamıyor"]}),   # kabul daha önce olabilir
 ]
 
 
@@ -96,9 +124,11 @@ def kontrol_et(sonuc, beklenen):
 
 
 def main():
+    import sys                                                      # --son N: sadece son N test
+    testler = TESTLER[-int(sys.argv[sys.argv.index('--son') + 1]):] if '--son' in sys.argv else TESTLER
     gecen = 0
     with RAPOR.open("w", encoding="utf-8") as rapor:
-        for soru, beklenen in TESTLER:
+        for soru, beklenen in testler:
             sonuc = ajan.sor(soru, beklenen.get("gecmis", []), None)
             hatalar = kontrol_et(sonuc, beklenen)
             rapor.write(f"{'=' * 90}\n{soru}\nARAÇLAR: {sonuc['araclar']}\nCEVAP:\n{sonuc['cevap']}\n"
@@ -111,7 +141,7 @@ def main():
             else:
                 gecen += 1
                 print(f"[ OK ] {soru}")
-    print(f"\n{gecen}/{len(TESTLER)} test geçti. Tüm cevaplar: {RAPOR}")
+    print(f"\n{gecen}/{len(testler)} test geçti. Tüm cevaplar: {RAPOR}")
 
 
 if __name__ == "__main__":
