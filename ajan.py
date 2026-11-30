@@ -25,6 +25,9 @@ NE YAPABİLİRSİN (sadece bunlar):
   Sadece kullanıcı önceki listeden numarayla ("2", "ikincisi") ya da "o firma" diye seçerse listedeki TAM adı ver.
 - Teklif tarihi geçmemiş ihale ilanları (acik_ihaleler); verinin hangi dönemi kapsadığı (kapsam)
 - Kullanıcının yüklediği şartnamenin içeriği (sartname_sor)
+- Kamu ihale MEVZUATI: kanun, yönetmelik, tebliğ kuralları (geçici teminat oranı, şikayet süresi, iş deneyim kuralı,
+  aşırı düşük teklif, "mevzuata uygun mu") (mevzuat_sor). Belirli bir ihalenin şartnamesinde ne yazdığı sorulmuyorsa
+  genel kural sorusu budur. Cevabı ve alıntıları program yazar; sen sadece aracı kullanıcının sorusuyla çağır.
 Bunların dışındaki bir şeyi (İKN ile doküman getirme, EKAP'a giriş, teklif hazırlama, kazanma tahmini) yapamazsın;
 "yapabilirim" diye vaat etme, kullanıcıyı da yapamayacağın bir seçime yönlendirme.
 
@@ -64,6 +67,7 @@ CEVAP BİÇİMİ (kullanıcı bunu okuyacak):
 
 BELGE_VAR = """ŞARTNAME: Kullanıcı "{ad}" adlı belgeyi yükledi. "Bu ihalede", "şartnamede", "belgede", "iş deneyimi",
 "teminat", "süre", "yeterlik", "ceza", "ödeme" gibi sorular bu belgeyle ilgilidir: sartname_sor aracını kullan, İKN isteme.
+Soru açıkça "mevzuata / kanuna / yönetmeliğe / tebliğe göre" ya da genel kural soruyorsa mevzuat_sor kullan.
 Belgeden doğrulanmış ihale kartı (sorudan önce bilinenler):
 {kart}
 Şartname cevabı kuralları:
@@ -141,6 +145,16 @@ ARAC_TANIMLARI = [
                     "Geçmiş ihale sonuçları ya da kazananlar için KULLANMA.",
      "parameters": {"type": "object", "properties": {"soru": {"type": "string", "description": "Belgeye sorulacak soru"}},
                     "required": ["soru"]}},
+    {"type": "function", "name": "mevzuat_sor",
+     "description": "Kamu ihale mevzuatında (4734, 4735, uygulama yönetmelikleri, Kamu İhale Genel Tebliği, eşik değerler, "
+                    "başvurular, muayene-kabul, fiyat farkı esasları, tip şartnameler) arama yapar; madde alıntılı cevabı "
+                    "program yazar. Genel kural, oran, süre, tutar, 'mevzuata uygun mu' soruları için.",
+     "parameters": {"type": "object", "properties": {
+         "soru": {"type": "string", "description": "Kullanıcının mevzuat sorusu (kendi kelimeleriyle; takipte açık hâli)"},
+         "is_turu": {"type": "string", "enum": ["mal", "hizmet", "yapim", "danismanlik"],
+                     "description": "Sadece kullanıcı iş türünü söylediyse"},
+         "tarih": {"type": "string", "description": "Sadece kullanıcı tarih/yıl söylediyse YYYY-MM-DD"}},
+         "required": ["soru"]}},
 ]
 for _t in ARAC_TANIMLARI:                                            # parametreler isteğe bağlı: katı şema doğrulamasını kapat
     _t["strict"] = False
@@ -166,6 +180,12 @@ def _araci_calistir(ad, parametreler, belge, kullanici_sorusu=""):
         if ad == "firma_profili":
             import firma                                            # firma modülü (ad tablosu) sadece gerekince yüklensin
             return firma.firma_profili(**parametreler)
+        if ad == "mevzuat_sor":
+            import mevzuat                                          # PostgreSQL bağlantısı sadece gerekince
+            from datetime import date as _date
+            tarih = _date.fromisoformat(parametreler["tarih"]) if parametreler.get("tarih") else None
+            return mevzuat.mevzuat_cevapla(parametreler.get("soru") or kullanici_sorusu, parametreler.get("is_turu"),
+                                           tarih, kullanici_metni=kullanici_sorusu)   # tür/tarih kullanıcının metninden
         return {"hata": f"Bilinmeyen araç: {ad}"}
     except TypeError as hata:                                       # model tanımsız bir parametre gönderdiyse
         return {"hata": f"Geçersiz parametre: {hata}"}
@@ -392,8 +412,31 @@ def madde_tamamla(cevap, alintilar):
     return cevap
 
 
-SARTNAME_SORUSU = re.compile(r" (bu ihalede|şartname|iş deneyim|teminat|benzer iş|kısmi teklif|yeterlik|alt yüklenici|"
-                             r"fiyat farkı|avans|ceza|ödeme)")      # veritabanında olmayan, sadece şartnamede olan konular
+BELGE_ATFI = re.compile(r" (bu ihale|bu işin|bu işte|bu ilan|şartname|belgede|dokümanda|ihale doküman)")   # belirli belge
+
+
+def belge_gerekli_mi(soru, belge):
+    """Belge yüklü değilken soru BELİRLİ bir ihaleye/belgeye mi atıf yapıyor ("bu ihalede", "şartnamede")? O zaman
+    model çağrılmadan yükleme mesajı. Genel kural soruları ("teminat oranı", "iş deneyim belgesi") mevzuata gider."""
+    return belge is None and bool(BELGE_ATFI.search(veri.arama_metni(soru) or ""))
+
+
+def mevzuat_parametreleri(parametreler, kullanici_metni):
+    """mevzuat_sor parametrelerinden kullanıcının SÖYLEMEDİĞİ iş türü ve tarihi atar (model uydurmasın)."""
+    import mevzuat
+    p, metin = dict(parametreler), rag_kucuk(kullanici_metni)
+    if p.get("is_turu") and not (p["is_turu"] in mevzuat.TUR_KALIP and mevzuat.TUR_KALIP[p["is_turu"]].search(metin)):
+        del p["is_turu"]
+    if p.get("tarih") and str(p["tarih"])[:4] not in metin:          # yıl kullanıcının metninde yoksa uydurmadır
+        del p["tarih"]
+    return p
+
+
+def rag_kucuk(metin):
+    """Türkçe küçük harf (rag._kucuk ile aynı; rag'ı yüklemeden)."""
+    return (metin or "").replace("I", "ı").replace("İ", "i").lower()
+
+
 BELGE_GEREKLI = ("Bu soru bir ihalenin şartnamesiyle ilgili. Sol menüden ihalenin idari şartnamesini (PDF ya da Word) "
                  "yükleyin, sonra aynı soruyu tekrar sorun; cevabı şartnamedeki maddeden alıntıyla veririm.")
 SOHBET = re.compile(r" (teşekkür|tesekkur|sağ ?ol|sag ?ol|eyvallah|tamam|ok|merhaba|selam|günaydın)")   # araç gerektirmez
@@ -500,7 +543,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     """Soruyu cevaplar. gecmis: [{"role": "user"/"assistant", "content": "..."}]. belge: rag.belge_hazirla() sonucu.
     Döner: {"cevap", "araclar": [(ad, parametreler)], "tablolar": {araç: satırlar},
             "kaynaklar": [{"etiket", "alinti"}] (şartname alıntıları), "dogrulanmayan": [sayılar]}."""
-    if belge is None and SARTNAME_SORUSU.search(veri.arama_metni(soru) or ""):   # belge yok: model İKN istemesin
+    if belge_gerekli_mi(soru, belge):                               # belirli belgeye atıf, belge yok: model İKN istemesin
         return {"cevap": BELGE_GEREKLI, "araclar": [], "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
     girdi = list(gecmis or []) + [{"role": "user", "content": soru}]
     bugun = date.today()
@@ -517,6 +560,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
     son_silinen, donem_yok = {}, False                              # kodun cevaba ekleyeceği notlar için
     firma_cagrilari = []                                            # firma_profili çağrıları: [(parametreler, sonuç)]
+    mevzuat_sonucu = None                                           # mevzuat_sor'un kodla yazılmış cevabı
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
     gecmis_metni = veri.arama_metni(" ".join(m["content"] for m in (gecmis or [])))   # cevaplar dahil (firma listeden seçimi)
@@ -534,7 +578,9 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             parametreler = json.loads(c.arguments or "{}")
             parametreler = {k: v for k, v in parametreler.items() if v not in (None, "")}   # boş parametreleri at
             silinen = []
-            if c.name != "sartname_sor":
+            if c.name == "mevzuat_sor":                             # uydurma iş türü / tarih atılır
+                parametreler = mevzuat_parametreleri(parametreler, kullanici_metni)
+            elif c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni, gecmis_metni)   # uydurma filtreleri at
             if c.name == "firma_profili" and "firma" in parametreler:   # model adı düzelttiyse kullanıcı onaylasın
                 parametreler = firma_onayi(parametreler, veri.arama_metni(soru), gecmis_metni)
@@ -550,6 +596,8 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 if ham.get("durum") in ("aday", "oneri"):
                     ham["model_notu"] = MODELE_ADAY_NOTU           # kullanıcı seçecek: tahminle tekrar çağırmasın
                 firma_cagrilari.append((parametreler, ham))
+            if c.name == "mevzuat_sor" and isinstance(ham, dict) and "cevap" in ham:
+                mevzuat_sonucu = ham                                # cevabı ve alıntıları kod yazdı
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
             kullanilan.append((c.name, parametreler))
             son_cagri[c.name] = (parametreler, ham)
@@ -560,12 +608,15 @@ def _sor(soru, gecmis=None, belge=None, model=None):
             if tablo:                                               # boş tablo gösterilmez
                 tablolar[c.name] = tablo                            # aynı araç tekrar çağrılırsa son (düzeltilmiş) sonuç kalır
             girdi.append({"type": "function_call_output", "call_id": c.call_id, "output": sonuc})
-        if firma_cagrilari:                                         # firma cevabını kod yazar: modele tekrar gitme
+        if firma_cagrilari or mevzuat_sonucu:                       # cevabı kod yazdı: modele tekrar gitme
             break                                                   # (tahminle yeni çağrı olmaz, bir çağrı da tasarruf)
     else:                                                           # MAKS_TUR doldu, hâlâ araç istiyor
         return {"cevap": "Bu soruyu güvenilir şekilde cevaplayamadım. Soruyu daraltarak tekrar dener misiniz?",
                 "araclar": kullanilan, "tablolar": {}, "kaynaklar": [], "dogrulanmayan": []}
 
+    if mevzuat_sonucu:                                              # mevzuat: cevap, sonuç, alıntılar ve notlar kodla
+        return {"cevap": mevzuat_sonucu["cevap"], "araclar": kullanilan, "tablolar": {},
+                "kaynaklar": mevzuat_sonucu["kaynaklar"], "dogrulanmayan": []}
     if firma_cagrilari:                                             # firma profili / aday listesi: cevabı kod yazar
         parametreler, ham = firma_cagrisi_sec(firma_cagrilari)      # kullanıcının yazdığı adla yapılan çağrı
         if "firma" not in parametreler:                             # firma adı uydurma diye silindiyse: kullanıcıya sor
@@ -655,7 +706,7 @@ def gecmis_notu(sonuc):
         n = sonuc.get("gosterilen") or firma.ADAY_SINIRI
         not_ += "\n[Seçenekler: " + "; ".join(f"{i + 1}. {x['ad']}" for i, x in enumerate(sonuc["secenekler"][:n])) + "]"
     if sonuc.get("kaynaklar"):
-        not_ += "\n[Şartname kaynakları gösterildi: " + "; ".join(k["etiket"] for k in sonuc["kaynaklar"]) + "]"
+        not_ += "\n[Kaynaklar (alıntılar) gösterildi: " + "; ".join(k["etiket"] for k in sonuc["kaynaklar"]) + "]"
     return not_
 
 

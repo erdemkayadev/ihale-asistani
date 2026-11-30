@@ -216,15 +216,17 @@ def _dogrulanmayan_sayilar(metin, gecerli, soru):
     return [x for x in SAYI.findall(metin or "") if sade(x) not in izin]
 
 
-def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None):
-    """Mevzuat sorusunu cevaplar. Döner: {"bulundu", "cevap", "sonuc", "kaynaklar": [{"etiket", "alinti"}], "soru_sor"}.
+def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullanici_metni=None):
+    """Mevzuat sorusunu cevaplar. kullanici_metni: kullanıcının kendi mesajı (iş türü / tarih ondan tespit edilir;
+    soru modelin yeniden yazdığı hâl olabilir). Döner: {"bulundu", "cevap", "sonuc", "kaynaklar": [{"etiket", "alinti"}], "soru_sor"}.
     Korumalar (spec §4): iş türü belirsizse modelsiz soru; alıntı birebir doğrulama + bir kez düzelttirme; etiketi ve
     tarihi kod koyar; sonuç/cevaptaki sayılar alıntıda olmalı; eksik bilgide önce soru; eski tarih notu; son not."""
     bugun = bugun or date.today()
-    is_turu = is_turu or is_turu_bul(soru)
-    tarih = tarih or tarih_bul(soru, bugun)
+    tespit = kullanici_metni or soru                                # iş türü / tarih KULLANICININ metninden (model eklemesin)
+    is_turu = is_turu or is_turu_bul(tespit)
+    tarih = tarih or tarih_bul(tespit, bugun)
     bos = {"bulundu": False, "cevap": "", "sonuc": None, "kaynaklar": [], "soru_sor": None}
-    if is_turu is None and TURE_OZGU.search(soru):                  # kural türe göre değişiyor: model çağrılmadan sor
+    if is_turu is None and TURE_OZGU.search(tespit):                # kural türe göre değişiyor: model çağrılmadan sor
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
     notlar = []

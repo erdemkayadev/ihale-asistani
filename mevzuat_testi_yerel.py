@@ -232,3 +232,26 @@ if kos("cevap"):
     b1 = cagri[0].split("[1]", 1)[1].split("\n", 1)[0]                     # [1] parçasının başlık satırı
     assert r["kaynaklar"] and r["kaynaklar"][0]["etiket"].split(",")[0] in b1, (r["kaynaklar"], b1)
     print("cevap: hepsi geçti")
+
+
+# ---------- Task 6: ajan entegrasyonu (model çağırmaz) ----------
+if kos("ajan"):
+    import ajan                                                             # yönlendirme
+    import mevzuat
+    # belge yokken "yükleyin" mesajı sadece belirli bir ihaleye/belgeye atıf varsa
+    assert not ajan.belge_gerekli_mi("4734'e göre geçici teminat oranı nedir", None)
+    assert not ajan.belge_gerekli_mi("iş deneyim belgesi kaç yıl içinde olmalı", None)
+    assert ajan.belge_gerekli_mi("Bu ihalede iş deneyimi isteniyor mu?", None)
+    assert ajan.belge_gerekli_mi("şartnamede geçici teminat ne kadar", None)
+    assert not ajan.belge_gerekli_mi("Bu ihalede iş deneyimi isteniyor mu?", {"ad": "x"})   # belge varsa erken dönüş yok
+    assert any(t["name"] == "mevzuat_sor" for t in ajan.ARAC_TANIMLARI)
+    # modelin uydurduğu iş türü / tarih atılır; kullanıcının söylediği kalır
+    p = ajan.mevzuat_parametreleri({"soru": "x", "is_turu": "yapim", "tarih": "2023-05-01"}, " geçici teminat oranı")
+    assert "is_turu" not in p and "tarih" not in p, p
+    p = ajan.mevzuat_parametreleri({"soru": "x", "is_turu": "yapim", "tarih": "2023-05-01"}, " yapım işinde 2023 yılında teminat")
+    assert p.get("is_turu") == "yapim" and p.get("tarih") == "2023-05-01", p
+    # araç çalışır (sahte model)
+    mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "", "sonuc": None, "dayanaklar": [], "eksik_bilgi": None}
+    r = ajan._araci_calistir("mevzuat_sor", {"soru": "4734 sayılı kanunun 10. maddesi"}, None, "4734 10. madde")
+    assert "bulamadım" in r["cevap"], r
+    print("ajan: hepsi geçti")
