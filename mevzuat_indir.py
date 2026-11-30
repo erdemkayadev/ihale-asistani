@@ -19,6 +19,8 @@ from pathlib import Path                                            # dosya yoll
 
 import requests                                                     # HTTP
 from docx import Document                                           # .docx metni
+from docx.table import Table                                        # belgedeki sırayla tablo okumak için
+from docx.text.paragraph import Paragraph                           # belgedeki sırayla paragraf okumak için
 from pypdf import PdfReader                                         # .pdf metni
 import logging                                                      # PDF okuyucunun yazı tipi uyarılarını susturmak için
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -144,10 +146,17 @@ def _metin(veri, uzanti):
     """Word (.docx) ya da PDF baytlarından düz metin. Tablolar da alınır. Desteklenmeyen biçimde None."""
     if uzanti == ".docx":
         belge = Document(io.BytesIO(veri))
-        parcalar = [p.text for p in belge.paragraphs]
-        for tablo in belge.tables:                                  # tablodaki yazılar da kaybolmasın
-            for satir in tablo.rows:
-                parcalar.append(" | ".join(h.text.strip() for h in satir.cells))
+        parcalar = []
+        for oge in belge.element.body.iterchildren():               # BELGEDEKİ SIRAYLA: tablo ait olduğu maddenin içinde kalır
+            if oge.tag.endswith("}p"):                              # paragraf
+                parcalar.append(Paragraph(oge, belge).text)
+            elif oge.tag.endswith("}tbl"):                          # tablo: satır satır, hücreler " | " ile
+                for satir in Table(oge, belge).rows:
+                    hucreler = []
+                    for h in satir.cells:
+                        if not hucreler or h.text.strip() != hucreler[-1]:   # birleştirilmiş hücre tekrar yazılmasın
+                            hucreler.append(h.text.strip())
+                    parcalar.append(" | ".join(hucreler))
         return "\n".join(parcalar)
     if uzanti == ".pdf":
         return "\n".join(s.extract_text() or "" for s in PdfReader(io.BytesIO(veri)).pages)
@@ -195,11 +204,34 @@ def ac_ve_oku(belge, yol):
     return sayim
 
 
+def metinleri_yenile():
+    """metin/ altındaki .docx kaynaklı metinleri diskteki Word dosyalarından YENİDEN üretir (ağ yok, ücretsiz).
+    Metin çıkarıcı değişince kullanılır (ör. tabloların belgedeki yerinde kalması). Başlık bilgisi korunur.
+    Döner: (yenilenen, değişen)."""
+    yenilenen = degisen = 0
+    for yol in sorted(METIN.glob("*.txt")):
+        ust, ayirici, eski = yol.read_text(encoding="utf-8").partition("=" * 60 + "\n")
+        dosya = next((s[7:].strip() for s in ust.splitlines() if s.startswith("DOSYA: ")), "")
+        kaynak = ACIK / yol.stem.split("__")[0] / Path(dosya).with_suffix(".docx").name   # .doc ise Word ile çevrilmiş hâli
+        if not ayirici or Path(dosya).suffix.lower() not in (".docx", ".doc") or not kaynak.exists():
+            continue
+        yeni = _metin(kaynak.read_bytes(), ".docx")
+        yenilenen += 1
+        if yeni != eski:
+            yol.write_text(ust + ayirici + yeni, encoding="utf-8")
+            degisen += 1
+    return yenilenen, degisen
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sinir", type=int, help="deneme: sadece ilk N başlık")
+    ap.add_argument("--metin-yenile", action="store_true", help="diskteki Word dosyalarından metinleri yeniden üret")
     ap.add_argument("--bekle", type=float, default=1.5, help="istekler arası saniye")
     a = ap.parse_args()
+    if a.metin_yenile:                                              # sadece metinleri yeniden üret (ağ yok)
+        print("Yenilenen / değişen metin:", metinleri_yenile())
+        return
     for klasor in (CIKTI, DOSYA, ACIK, METIN):
         klasor.mkdir(parents=True, exist_ok=True)
     bas = time.time()

@@ -202,6 +202,7 @@ def _bol(govde, kalip):
 
 
 MULGA_FIKRA = re.compile(r"(\(\d+\)\s*)?\((Mülga|Mülga:)[^)]*\)\.?", re.IGNORECASE)   # içeriği kaldırılmış fıkra
+EK_BASLIGI = re.compile(r"(?m)^[ \t]*(EK|EKLER|EK[- ]?\d+|EK[- ]?[IVX]+)[ \t]*:?[ \t]*$")   # tek başına satırda "EK", "EK-1", "EKLER"
 CUMLE_SONU = re.compile(r"[.:;]\s*$")                               # gerçek madde metninde satır noktayla / iki noktayla biter
 
 
@@ -249,7 +250,11 @@ def _maddeler(metin):
         if not tur_:
             onceki = no
         bolum = (rag._bolum_adi(metin, baslar[i]) or f"Bölüm {dizi + 1}") if dizi else ""
-        sonuc.append({"no": no, "tur": tur_, "baslik": (basliklar[i] or "").strip(), "bolum": bolum, "govde": govde})
+        ek = EK_BASLIGI.search(govde, e.end() - baslar[i])          # maddeden sonra gelen "EK" bölümü maddeye ait değil
+        sonuc.append({"no": no, "tur": tur_, "baslik": (basliklar[i] or "").strip(), "bolum": bolum,
+                      "govde": govde[:ek.start()] if ek else govde})
+        if ek:                                                      # "EK" / "EK-1" / "EKLER" tek başına satır: ayrı, maddesiz parça
+            sonuc.append({"no": None, "tur": "", "baslik": "Ek", "bolum": "", "govde": govde[ek.start():]})
     return [m for m in sonuc if m["govde"].strip()]
 
 

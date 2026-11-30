@@ -106,3 +106,60 @@ if kos("hazirla"):
     assert not mh._icindekiler_mi("Yürürlük\n(1) Bu Yönetmelik yayımı tarihinde yürürlüğe girer.")
     assert not mh._icindekiler_mi("(1) Bu Yönetmeliğin amacı, 4734 sayılı Kanun kapsamındaki idarelerin usul ve esasları düzenlemektir.")
     print("hazirla: hepsi geçti")
+
+
+# ---------- Task 4: arama (sorgu embedding'i: soru başına binde bir sentin altında) ----------
+if kos("ara"):
+    from datetime import date                                               # tarih süzgeci
+    import mevzuat                                                          # test edilen modül
+    B = date(2026, 12, 1)
+    # iş türü
+    assert mevzuat.is_turu_bul("mal alımında iş deneyim belgesi oranı") == "mal"
+    assert mevzuat.is_turu_bul("yapım işlerinde benzer iş") == "yapim"
+    assert mevzuat.is_turu_bul("danışmanlık hizmet alımında teminat") == "danismanlik"
+    assert mevzuat.is_turu_bul("temizlik hizmet alımı ihalesinde") == "hizmet"
+    assert mevzuat.is_turu_bul("iş deneyim belgesi kaç yıl geçerli") is None           # belirsiz
+    assert mevzuat.is_turu_bul("mal ve hizmet alımlarında") is None                    # iki tür: belirsiz
+    assert mevzuat.is_turu_bul("malzeme listesi") is None                              # "mal" kelime içinde değil
+    # tarih
+    assert mevzuat.tarih_bul("2023'teki ihalemde fiyat farkı", B) == date(2023, 12, 31)
+    assert mevzuat.tarih_bul("15.03.2024 tarihli ihalede", B) == date(2024, 3, 15)
+    assert mevzuat.tarih_bul("geçici teminat oranı nedir", B) == B
+    assert mevzuat.tarih_bul("4734 sayılı kanun", B) == B                              # kanun no yıl sanılmasın
+    # türe özgü soru
+    assert mevzuat.TURE_OZGU.search("iş deneyim belgesi") and not mevzuat.TURE_OZGU.search("şikayet süresi kaç gün")
+    # arama kalitesi
+    sonuc = mevzuat.ara("mal alımında iş deneyim belgesinin tutarı yaklaşık maliyetin yüzde kaçı olabilir", "mal", B)
+    assert sonuc and len(sonuc) <= 8
+    assert all(s["is_turu"] in ("mal", "ortak") for s in sonuc), {s["is_turu"] for s in sonuc}   # yapım/hizmet gelmez
+    assert any(s["belge_id"] == "1550__7" for s in sonuc), [s["ad"][:40] for s in sonuc]       # Mal yönetmeliği ana metni
+    y = mevzuat.ara("aşırı düşük teklif sorgulaması nasıl yapılır", "yapim", B)
+    assert all(s["is_turu"] in ("yapim", "ortak") for s in y) and any(s["is_turu"] == "yapim" for s in y)
+    m10 = mevzuat.ara("4734 sayılı kanunun 10. maddesi ne diyor", None, B)
+    assert m10[0]["belge_id"] == "kanun_4734__0" and m10[0]["madde"] == "10", (m10[0]["ad"], m10[0]["madde"])
+    assert mevzuat.ara("geçici teminat", None, date(2001, 1, 1)) == []                 # o tarihte yürürlükte metin yok
+    lim = mevzuat.ara("doğrudan temin limiti ne kadar", None, B)        # güncel tutar Eşik Değerler Tebliği'nde
+    assert any("800.366" in s["metin"] for s in lim), [(s["ad"][:30], s["madde"]) for s in lim]
+    assert mevzuat.PARASAL.search("eşik değer kaç tl") and not mevzuat.PARASAL.search("şikayet süresi kaç gün")
+    print("ara: hepsi geçti")
+
+
+# ---------- Task 2b: Word metni belgedeki sırayla (tablo, ait olduğu maddenin içinde kalsın) ----------
+if kos("hazirla"):
+    import io                                                               # bellekte Word belgesi
+    from docx import Document                                               # deneme belgesi üretmek için
+    import mevzuat_indir                                                    # metin çıkarıcı
+    belge = Document()
+    belge.add_paragraph("MADDE 1- Limitler aşağıdadır.")
+    tablo = belge.add_table(rows=1, cols=2)
+    tablo.rows[0].cells[0].text, tablo.rows[0].cells[1].text = "Doğrudan temin", "1.000 TL"
+    belge.add_paragraph("MADDE 2- Yürütme.")
+    tampon = io.BytesIO(); belge.save(tampon)
+    metin = mevzuat_indir._metin(tampon.getvalue(), ".docx")
+    assert metin.index("Limitler") < metin.index("1.000 TL") < metin.index("MADDE 2"), metin
+    d1541 = mh.dokumanlar(kat["1541"])[0]
+    p1541 = mh.parcala(d1541["metin"], d1541)
+    assert any("800.366" in x["metin"] and x["madde"] == "3" for x in p1541)   # doğrudan temin limiti Madde 3'te
+    assert not any("4734 SAYILI" in x["metin"] and x["madde"] == "6" for x in p1541)   # EK tablosu "Yürütme" maddesinde değil
+    assert any(x["madde"] == "" and x["bolum"] == "Ek" and "4734 SAYILI" in x["metin"] for x in p1541)
+    print("hazirla (sıra): hepsi geçti")

@@ -36,23 +36,26 @@ def belgeleri_yaz(db, sinir=None):
     dokler = [d for b in mh.guncel_belgeler(katalog) for d in mh.dokumanlar(b)]
     yeni_b = yeni_p = 0
     for d in dokler[:sinir] if sinir else dokler:
-        var = db.execute("SELECT 1 FROM mevzuat_belge WHERE id = %s", (d["id"],)).fetchone()
-        if var:
-            continue
+        parcalar = mh.parcala(d["metin"], d)
+        eski = db.execute("SELECT madde, fikra, bolum, metin, embedding FROM mevzuat_parca WHERE belge_id = %s ORDER BY sira",
+                          (d["id"],)).fetchall()
+        if eski and [tuple(r[:4]) for r in eski] == [(x["madde"], x["fikra"], x["bolum"], x["metin"]) for x in parcalar]:
+            continue                                                # belge değişmemiş: dokunma
+        vektor = {r[3]: r[4] for r in eski if r[4] is not None}     # metni aynı kalan parçanın vektörü korunur (iki kez ödeme yok)
         with db.transaction():                                      # belge ve parçaları ya hep birlikte ya hiç
+            db.execute("DELETE FROM mevzuat_belge WHERE id = %s", (d["id"],))   # parçalar da silinir (ON DELETE CASCADE)
             db.execute("""INSERT INTO mevzuat_belge (id, baslik, ad, tur, is_turu, yururluk_bas, yururluk_son,
                           rg_tarih, rg_sayi, guncel, kaynak_url, dosya)
                           VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, %s, TRUE, %s, %s)""",
                        (d["id"], d["ust_id"], d["ad"], d["tur"], d["is_turu"], d["yururluk"], _tarih(d["rg_tarih"]),
                         d["rg_sayi"], d["kaynak_url"], d["dosya"]))
-            parcalar = mh.parcala(d["metin"], d)
             with db.cursor() as c:
-                c.executemany("""INSERT INTO mevzuat_parca (belge_id, sira, madde, fikra, bolum, metin, atiflar)
-                                 VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                              [(d["id"], i, x["madde"], x["fikra"], x["bolum"], x["metin"], x["atiflar"])
-                               for i, x in enumerate(parcalar)])
+                c.executemany("""INSERT INTO mevzuat_parca (belge_id, sira, madde, fikra, bolum, metin, atiflar, embedding)
+                                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                              [(d["id"], i, x["madde"], x["fikra"], x["bolum"], x["metin"], x["atiflar"],
+                                vektor.get(x["metin"])) for i, x in enumerate(parcalar)])
         yeni_b += 1
-        yeni_p += len(parcalar)
+        yeni_p += sum(1 for x in parcalar if x["metin"] not in vektor)
     return yeni_b, yeni_p
 
 
@@ -97,7 +100,7 @@ def main():
     db = mevzuat_db.baglan()
     mevzuat_db.sema_kur(db)
     yb, yp = belgeleri_yaz(db, a.sinir)
-    print(f"Yazılan: {yb} yeni belge, {yp} yeni parça.")
+    print(f"Yazılan: {yb} yeni ya da değişen belge, {yp} vektörü yeniden hesaplanacak parça.")
     if not a.sadece_metin:
         p, t = dizinle(db, a.parca)
         print(f"Dizinlenen: {p} parça, {t} token, tahmini ${t / 1e6 * FIYAT:.4f}")
