@@ -10,3 +10,6 @@ veri_testi_sonuc.txt
 simulasyon_rapor.txt
 simulasyon_sonuc.jsonl
 .gstack/
+
+# indirilen mevzuat (büyük, yeniden indirilebilir)
+belgeler/mevzuat/
