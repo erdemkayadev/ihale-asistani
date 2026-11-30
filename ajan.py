@@ -427,8 +427,10 @@ def mevzuat_parametreleri(parametreler, kullanici_metni):
     p, metin = dict(parametreler), rag_kucuk(kullanici_metni)
     if p.get("is_turu") and not (p["is_turu"] in mevzuat.TUR_KALIP and mevzuat.TUR_KALIP[p["is_turu"]].search(metin)):
         del p["is_turu"]
-    if p.get("tarih") and str(p["tarih"])[:4] not in metin:          # yıl kullanıcının metninde yoksa uydurmadır
-        del p["tarih"]
+    if p.get("tarih"):                                              # model bir GÜN uydurabilir ("2026 yılında" -> 01.01.2026)
+        tam = [f"{y}-{int(a):02d}-{int(g):02d}" for g, a, y in mevzuat.TARIH_TAM.findall(metin)]
+        if str(p["tarih"]) not in tam:                              # kullanıcı o tam tarihi yazmadıysa at; yıl metinden hesaplanır
+            del p["tarih"]
     return p
 
 

@@ -89,6 +89,31 @@ def _satirlar(db, sql, param):
     return [dict(zip(ALANLAR, r)) for r in db.execute(sql, param).fetchall()]
 
 
+BASLIK_SIRASI = {"kanun": 0, "yonetmelik": 1, "teblig": 2, "esas": 3, "karar": 4}   # başlık eşleşmesinde öncelik
+
+
+def _kok(kelime):
+    """Kaba Türkçe kök: ilk 5 harf ('teminatı' ~ 'teminat', 'oranı' ~ 'oran')."""
+    return kelime[:5]
+
+
+def _baslik_eslesen(db, soru, param, en_cok=2):
+    """Soru, en az iki kelimelik bir MADDE BAŞLIĞINI tamamen kapsıyorsa o maddenin ilk parçası (ekler hariç; önce kanun,
+    sonra yönetmelik, tebliğ). Mevzuatta başlık en güçlü işarettir; kelime/anlam aramasında asıl kural boğulmasın."""
+    sorudaki = {_kok(k) for k in KELIME.findall(rag._kucuk(soru))}
+    adaylar = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.tur <> 'ek' AND p.bolum <> '' AND length(p.bolum) <= 60
+                                ORDER BY p.sira""", param)
+    uyan, gorulen = [], set()
+    for s in adaylar:
+        kelimeler = KELIME.findall(rag._kucuk(s["bolum"]))
+        anahtar = (s["belge_id"], s["madde"])
+        if len(kelimeler) >= 2 and anahtar not in gorulen and all(_kok(k) in sorudaki for k in kelimeler):
+            gorulen.add(anahtar)
+            uyan.append(s)                                          # SIRA'ya göre geldiği için maddenin ilk parçası
+    uyan.sort(key=lambda s: (BASLIK_SIRASI.get(s["tur"], 9), s["is_turu"] == "ortak"))
+    return uyan[:en_cok]
+
+
 def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
     """Soruya en uygun en çok k parça. Süzgeç: iş türü (verildiyse o + ortak) ve tarih (o gün yürürlükteki metin).
     Sıra: sorudaki madde numarası (doğrudan) > vektör + kelime aramasının birleşimi > ilk sonuçların atıfları."""
@@ -101,6 +126,7 @@ def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
         ek = " AND b.id = %(kanun)s" if kanun else ""
         dogrudan += _satirlar(db, f"{SECIM} WHERE {SUZGEC} AND p.madde = %(no)s{ek} ORDER BY b.tur = 'ek', p.sira LIMIT 2",
                               {**param, "no": no, "kanun": f"kanun_{kanun.group(1)}__0" if kanun else None})
+    dogrudan += _baslik_eslesen(db, soru, param)                    # "kesin teminat oranı" -> "Madde 43 - Kesin teminat"
     if PARASAL.search(rag._kucuk(soru)):                            # tutar sorusu: güncel Eşik Değerler Tebliği'nin
         dogrudan += _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.ad LIKE %(esik)s AND p.madde = '3'
                                      ORDER BY p.sira""", {**param, "esik": ESIK_BASLIGI + "%"})   # tutar maddesi her zaman
@@ -146,15 +172,19 @@ KURALLAR:
 1. Sadece verilen parçalardaki bilgiyi kullan. Parçalarda yoksa bulundu=false, dayanaklar boş.
 2. dayanaklar: cevabı destekleyen her parça için parca_no ve o parçadan HARFİ HARFİNE kopyalanmış bir alıntı
    (en az bir tam cümle; kelime değiştirme, özetleme, birleştirme yok).
-3. cevap: 2-4 cümle açıklama. Sayıları sadece alıntıladığın metindeki gibi yaz; madde numarası ya da belge adı yazma
+3. cevap: 2-4 cümle açıklama. Oran, süre ve tutarları alıntıdaki gibi RAKAMLA yaz ("% 3", "10 gün", "800.366 TL";
+   "yüzde üç" diye yazıya çevirme). Sadece alıntıladığın metindeki sayıları kullan; madde numarası ya da belge adı yazma
    (etiketleri program koyar). "Yönetmeliğe göre" gibi genel ifadeler kullanabilirsin.
 4. sonuc: kullanıcı kendi durumunu sorduysa ("uygun mu", "geçerli mi", "yeterli mi") ve sonuç SADECE alıntılardan
    doğrudan çıkıyorsa tek cümlelik sonuç; çıkmıyorsa ya da kullanıcı durum sormadıysa null.
 5. eksik_bilgi: kullanıcının durumuna cevap vermek için gereken bilgi soruda yoksa (iş türü, belge türü, tarih, tutar)
    onu soran tek bir soru; aksi hâlde null. eksik_bilgi varsa sonuc null olmalı.
 6. Tutarlar (limit, eşik, parasal sınır) her yıl Eşik Değerler ve Parasal Limitler Tebliği ile güncellenir: tutar
-   sorusunda o tebliğdeki rakamı esas al; kanundaki eski rakamı güncel diye verme.
-7. Hukuki tavsiye verme; kesin hüküm yerine "mevzuata göre ... görünüyor" de."""
+   sorusunda o tebliğdeki rakamı esas al; kanundaki eski rakamı güncel diye verme. Tebliğ tutarları "4734 sayılı
+   Kanunun 22 nci maddesinin birinci fıkrasının (d) bendinde belirtilen …" diye yazar: bu, o bendin GÜNCEL tutarıdır.
+   Kullanıcıların kısaltmaları: "22/d" = 22 nci maddenin (d) bendi, "21/b" = 21 inci maddenin (b) bendi.
+7. Hukuki tavsiye verme; kesin hüküm yerine "mevzuata göre ... görünüyor" de.
+8. Kullanıcıya "parça", "verilen metin", "numara" gibi iç ifadeler yazma; "mevzuata göre", "yönetmeliğe göre" de."""
 
 CEVAP_SEMASI = {"type": "object", "additionalProperties": False,
                 "required": ["bulundu", "cevap", "sonuc", "dayanaklar", "eksik_bilgi"],
@@ -208,11 +238,50 @@ def _dogrula(dayanaklar, parcalar):
     return gecerli, gecersiz
 
 
+BIRLER = {"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
+ONLAR = {"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
+SAYI_EKI = ("", "ü", "u", "ı", "i", "nü", "nu", "nı", "ni", "ünü", "unu", "ını", "ini", "ünden", "undan", "ından", "inden",
+            "üncü", "uncu", "ıncı", "inci", "de", "da", "te", "ta", "lik", "lık", "lük", "luk")   # "üçünü", "beşinci"
+
+
+def _sayi_kelimesi(k):
+    """Kelime bir sayı kelimesi mi (eki dahil)? 'üçünü' -> 3, 'altında' -> None (yaygın kelime, sayı değil)."""
+    k = k.split("'")[0].split("’")[0]
+    if k.startswith("yüzde"):                                       # "yüzde" yüzde işaretidir, 100 değil ("yüzde on beş" = 15)
+        return None
+    for tablo in (ONLAR, BIRLER, {"yüz": 100, "bin": 1000}):
+        for kok, deger in tablo.items():
+            if k.startswith(kok) and k[len(kok):] in SAYI_EKI:
+                return deger
+    return None
+
+
+def yaziyla_sayilar(metin):
+    """Yazıyla yazılmış sayılar: 'son beş yıl' -> {5}, 'yüzde on beş' -> {15}, 'yüz yirmi gün' -> {120}."""
+    sayilar, simdiki, son = set(), 0, None
+    for k in re.findall(r"[a-zçğıöşüâîû'’]+", rag._kucuk(metin or "")):
+        d = _sayi_kelimesi(k)
+        if d is None:
+            if son is not None:
+                sayilar.add(simdiki)
+            simdiki, son = 0, None
+            continue
+        if d in (100, 1000):
+            simdiki = (simdiki or 1) * d                            # "üç yüz" = 300, "yüz" = 100
+        else:
+            simdiki += d                                            # "on beş" = 15, "yüz yirmi" = 120
+        son = d
+    if son is not None:
+        sayilar.add(simdiki)
+    return sayilar
+
+
 def _dogrulanmayan_sayilar(metin, gecerli, soru):
-    """Metindeki sayılardan alıntılarda ve soruda geçmeyenler (yıl, oran, tutar uydurmasın)."""
+    """Metindeki sayılardan alıntılarda ve soruda geçmeyenler (yıl, oran, tutar uydurmasın). Alıntıda yazıyla geçen
+    sayı ('son beş yıl') rakamla yazılırsa ('5 yıl') doğrulanmış sayılır."""
     izinli = " ".join([soru] + [g["alinti"] for g in gecerli])
     sade = lambda s: s.replace(".", "").replace(",", "")
-    izin = {sade(x) for x in SAYI.findall(izinli)}
+    izin = {sade(x) for x in SAYI.findall(izinli)} | {str(x) for x in yaziyla_sayilar(izinli)}
     return [x for x in SAYI.findall(metin or "") if sade(x) not in izin]
 
 

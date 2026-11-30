@@ -78,6 +78,11 @@ if kos("hazirla"):
     pm = mh.parcala(mal["metin"], mal)
     assert max(len(x["metin"]) for x in pm + pg + p) <= mh.EN_UZUN + 300, max(len(x["metin"]) for x in pm + pg + p)
     assert len({x["madde"] for x in pm if x["madde"]}) >= 60                 # yönetmelikte en az 60 farklı madde
+    m37 = [x for x in pm if x["madde"] == "37"]                              # fıkralara bölünen madde: ilk parça sadece başlık olmasın
+    assert m37 and "(1)" in m37[0]["metin"], m37[0]["metin"][:200]
+    sadece_baslik = [x["metin"][:120] for x in pm + pg + p                     # "… MADDE 37 –" ile biten, içeriksiz parça
+                     if x["metin"].split("\n", 1)[1].rstrip().endswith(("–", "-")) and len(x["metin"]) < 300]
+    assert not sadece_baslik, sadece_baslik[:3]
     assert all(x["metin"].strip() for x in pm + pg + p)                      # boş parça yok
     # elle incelemede bulunan hatalar: metin kaybı (bölünmez boşluk \xa0) ve tümden reddedilen madde dizileri
     import re
@@ -141,6 +146,10 @@ if kos("ara"):
     lim = mevzuat.ara("doğrudan temin limiti ne kadar", None, B)        # güncel tutar Eşik Değerler Tebliği'nde
     assert any("800.366" in s["metin"] for s in lim), [(s["ad"][:30], s["madde"]) for s in lim]
     assert mevzuat.PARASAL.search("eşik değer kaç tl") and not mevzuat.PARASAL.search("şikayet süresi kaç gün")
+    kt = mevzuat.ara("Kesin teminat oranı yüzde kaçtır?", None, B)           # gerçek testte bulunamamıştı
+    assert any(s["belge_id"] == "kanun_4734__0" and s["madde"] == "43" for s in kt), [(s["ad"][:25], s["madde"]) for s in kt]
+    gt_ = mevzuat.ara("geçici teminat oranı nedir", None, B)
+    assert any(s["belge_id"] == "kanun_4734__0" and s["madde"] == "33" for s in gt_), [(s["ad"][:25], s["madde"]) for s in gt_]
     print("ara: hepsi geçti")
 
 
@@ -162,6 +171,13 @@ if kos("hazirla"):
     assert any("800.366" in x["metin"] and x["madde"] == "3" for x in p1541)   # doğrudan temin limiti Madde 3'te
     assert not any("4734 SAYILI" in x["metin"] and x["madde"] == "6" for x in p1541)   # EK tablosu "Yürütme" maddesinde değil
     assert any(x["madde"] == "" and x["bolum"] == "Ek" and "4734 SAYILI" in x["metin"] for x in p1541)
+    d1025 = mh.dokumanlar(kat["1025"])[0]
+    p1025 = mh.parcala(d1025["metin"], d1025)
+    assert not any("ÜSTYAPI" in x["metin"] and x["madde"] == "7" for x in p1025)   # liste "Yürütme" maddesinde değil
+    assert any("ÜSTYAPI" in x["metin"] and x["madde"] == "" and x["bolum"] == "Ek" for x in p1025)
+    for s, beklenen_ in [("Ek-1: YAPIM İŞLERİNDE BENZER İŞ GRUPLARI LİSTESİ", True), ("EK", True), ("EK-1", True),
+                         ("EKLER", True), ("Ek-1’de yer alan listedeki işlerle ilgili", False), ("Ekler kısmında", False)]:
+        assert bool(mh.EK_BASLIGI.search(s)) == beklenen_, s
     zincirler = [d_["zincir"] for b in mh.guncel_belgeler(katalog, bugun=date(2026, 12, 1)) for d_ in mh.dokumanlar(b)]
     assert len(zincirler) == len(set(zincirler)), [z for z in zincirler if zincirler.count(z) > 1]   # zincir çakışması yok
     print("hazirla (sıra): hepsi geçti")
@@ -231,6 +247,12 @@ if kos("cevap"):
                             "dayanaklar": [{"parca_no": 2, "alinti": ilk_cumle(g, 1)}]}])
     b1 = cagri[0].split("[1]", 1)[1].split("\n", 1)[0]                     # [1] parçasının başlık satırı
     assert r["kaynaklar"] and r["kaynaklar"][0]["etiket"].split(",")[0] in b1, (r["kaynaklar"], b1)
+    # yazıyla yazılmış sayılar (alıntı "son beş yıl", cevap "5 yıl") doğrulanmış sayılır; "altında" 6 sayılmaz
+    dg = lambda metin, alinti: mevzuat._dogrulanmayan_sayilar(metin, [{"alinti": alinti}], "")
+    assert dg("Son 5 yıl içinde olmalı.", "son beş yıl içinde kabul işlemleri tamamlanan") == []
+    assert dg("% 15 oranında", "yüzde on beş oranında") == [] and dg("% 3", "bedelin yüzde üçünü") == []
+    assert dg("6 ay", "ihale tarihinin altında kalan") == ["6"]
+    assert dg("120 gün", "yüz yirmi gün") == [] and dg("10 gün", "on gün içinde") == [] and dg("10", "onay verilir") == ["10"]
     print("cevap: hepsi geçti")
 
 
@@ -249,7 +271,9 @@ if kos("ajan"):
     p = ajan.mevzuat_parametreleri({"soru": "x", "is_turu": "yapim", "tarih": "2023-05-01"}, " geçici teminat oranı")
     assert "is_turu" not in p and "tarih" not in p, p
     p = ajan.mevzuat_parametreleri({"soru": "x", "is_turu": "yapim", "tarih": "2023-05-01"}, " yapım işinde 2023 yılında teminat")
-    assert p.get("is_turu") == "yapim" and p.get("tarih") == "2023-05-01", p
+    assert p.get("is_turu") == "yapim" and "tarih" not in p, p             # sadece yıl: modelin uydurduğu gün atılır
+    p = ajan.mevzuat_parametreleri({"soru": "x", "tarih": "2024-03-15"}, " 15.03.2024 tarihli ihalede teminat")
+    assert p.get("tarih") == "2024-03-15", p                                # kullanıcı tam tarih verdiyse kalır
     # araç çalışır (sahte model)
     mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "", "sonuc": None, "dayanaklar": [], "eksik_bilgi": None}
     r = ajan._araci_calistir("mevzuat_sor", {"soru": "4734 sayılı kanunun 10. maddesi"}, None, "4734 10. madde")

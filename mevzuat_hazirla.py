@@ -204,7 +204,9 @@ def _bol(govde, kalip):
 
 
 MULGA_FIKRA = re.compile(r"(\(\d+\)\s*)?\((Mülga|Mülga:)[^)]*\)\.?", re.IGNORECASE)   # içeriği kaldırılmış fıkra
-EK_BASLIGI = re.compile(r"(?m)^[ \t]*(EK|EKLER|EK[- ]?\d+|EK[- ]?[IVX]+)[ \t]*:?[ \t]*$")   # tek başına satırda "EK", "EK-1", "EKLER"
+EK_BASLIGI = re.compile(                                            # "EK", "EK-1", "EKLER" ya da "Ek-1: BÜYÜK HARFLİ BAŞLIK"
+    r"(?m)^[ \t]*(?:EK|Ek|EKLER|Ekler)(?:[- ]?(?:\d+|[IVX]+))?[ \t]*[:.\-–]?[ \t]*"
+    r"(?:[A-ZÇĞİÖŞÜ0-9][A-ZÇĞİÖŞÜ0-9 ,()'’/\-]{2,})?[ \t]*$")      # devamı küçük harfse cümledir ("Ek-1’de yer alan…")
 CUMLE_SONU = re.compile(r"[.:;]\s*$")                               # gerçek madde metninde satır noktayla / iki noktayla biter
 
 
@@ -301,7 +303,11 @@ def parcala(metin, dok):
             for e, g in alt:
                 ekle(e or no, "", baslik, g)
         elif len(govde) > EN_UZUN:                                  # uzun yönetmelik maddesi: fıkralara
-            for e, g in _bol(govde, FIKRA):
+            fikralar = [list(x) for x in _bol(govde, FIKRA)]
+            if len(fikralar) > 1 and fikralar[0][0] is None and len(fikralar[0][1].strip()) <= 150:
+                bas = fikralar.pop(0)[1]                            # sadece başlık ("… MADDE 37 –"): ilk fıkraya katılır
+                fikralar[0][1] = bas + fikralar[0][1]
+            for e, g in fikralar:
                 ekle(no, f"({e})" if e else "", baslik, g)
         else:
             ekle(no, "", baslik, govde)
