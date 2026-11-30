@@ -1,5 +1,5 @@
 """Kural motoru ücretsiz testleri (model çağırmaz; Docker ihale-pg açık olmalı).
-Kullanım: python kural_testi_yerel.py [tablo|hesap|cevap]  (bölüm verilmezse hepsi)"""
+Kullanım: python kural_testi_yerel.py [tablo|hesap|cevap|zor|genel|sohbet|teminat|sure|takvim|esik|ajan|esik_ajan|sinir]  (bölüm verilmezse hepsi)"""
 import sys                                                          # bölüm seçimi
 from datetime import date                                           # sabit tarihler
 
@@ -730,3 +730,21 @@ if kos("esik_ajan"):
         print("HATA:", s[:90], "->", h[:300])
     assert not hatalar, f"{len(hatalar)} hata"
     print("esik_ajan: hepsi geçti")
+
+
+# ---------- Sınır değer (kural motoru konu 5) ----------
+if kos("sinir"):
+    import pathlib                                                  # docx dosya yolları
+    import mevzuat_indir                                            # metin çıkarıcı
+    # formül metni: Genel Tebliğ'deki OMML formülleri ve formül resmi düz metne girmeli
+    gt = pathlib.Path("belgeler/mevzuat/acik/1571/kamu_ihale_genel_tebligiguncel_-_yururluk_tarihi_15-11-2026.docx").read_bytes()
+    eski = mevzuat_indir._metin(gt, ".docx")                        # varsayılan: değişmemeli
+    yeni = mevzuat_indir._metin(gt, ".docx", formul=True)           # formüller doğrusal metin
+    assert "SD (Sınır değer) = \n" in eski or "SD (Sınır değer) = " in eski   # bugünkü davranış (formül boş)
+    assert "(K×Tort2)/(C×N)" in yeni.replace(" ", ""), "SD formülü metinde yok"
+    assert "(3,2C-C^2-0,6)/(C+1)" in yeni.replace(" ", "").replace("−", "-")
+    assert "[formül görseli sha256:" in yeni                        # 79.1.2 resmi
+    for yol in pathlib.Path("belgeler/mevzuat/acik/1571").glob("Mülga*.docx"):   # varsayılan çıktı değişmedi
+        b = yol.read_bytes()
+        assert mevzuat_indir._metin(b, ".docx") == mevzuat_indir._metin(b, ".docx", formul=False)
+    print("sinir: hepsi geçti")

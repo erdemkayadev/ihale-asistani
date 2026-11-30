@@ -214,3 +214,24 @@ assert D(50000) in g["teklifler"] and g["benim"] == D(50000) and len(g["teklifle
 
 ---
 ## Task 1 çıktısı (Task 1 Step 4'te doldurulur)
+
+`mevzuat_indir._metin(gt, ".docx", formul=True)` çıktısındaki gerçek satırlar (Genel Tebliğ, 15.11.2026 sürümü; satır no ±):
+
+| Ne | Doğrusal dizgi (metinde birebir) | `rag._duz` sonrası |
+|---|---|---|
+| Tort1 | `(Tort1 = (Σ(Tn))/(n))` | ` tort 1 tn n ` (Σ silinir; 13 karakter < EN_KISA_ALINTI=15 -> tek başına kanıt OLAMAZ, çevre metinle uzat) |
+| σ | `(σ = √((Σ((Tn-Tort1)^2))/(n-1)))` (45.1 ve 45.2 örneğinde iki kez) | ` tn tort 1 2 n 1 ` (σ, √, Σ, ^, /, -, parantez silinir) |
+| Tort2 | `(Tort2= (Σ(Ti))/(n))` | ` tort 2 ti n ` (kısa: tek başına kanıt OLAMAZ, çevre metinle uzat) |
+| K (C < 0,60) | `C < 0,60 → \t\tK=C` | ` c 0 60 k c ` (kısa: tek başına kanıt OLAMAZ) |
+| K (0,60 ≤ C ≤ 1,00) | `K=(3,2 C-C^2-0,6)/(C+1)` (iki kez) | ` k 3 2 c c 2 0 6 c 1 ` |
+| K (C > 1,00) | `K=(C^2 -0,8 C+1,4)/(C+1)` | ` k c 2 0 8 c 1 4 c 1 ` |
+| SD | `SD (Sınır değer) = (K×Tort2)/(C×N)` (iki kez) | ` sd sınır değer k tort 2 c n ` |
+| 79.1.2 hizmet formül resmi | `[formül görseli sha256:bc06300b9e6d]` (rId16, media/image5.wmf; "R: Sınır Değer Tespit Katsayısını" satırından hemen sonra) | ` formül görseli sha 256 bc 06300 b 9 e 6 d ` |
+
+Diğer 4 resim (53.5 yeni birim fiyat, gif): `bc7c0b928a52`, `cc8b928344c1`, `ebdbdd7cef4d`, `29467e64019f`.
+
+UYARI (Task 4 için): `rag._duz` harf/rakam dışını sildiği için `×`, `/`, `-`, `+`, `^`, `√`, `Σ`, `σ`, parantez ve ondalık
+virgül kanıt eşleşmesinde YOK SAYILIR (ör. `(K×Tort2)/(C×N)` ile `(K+Tort2)/(C-N)` aynı `_duz` biçimini verir;
+`3,2` -> `3 2`). Formül yapısının değişmesini yakalamak için kanıt kontrolüne ek olarak ham metinde (operatörlerle)
+birebir alt dizgi kontrolü düşünülmeli. Resim izi hex'i `_duz`'da harf/rakam arasında bölünür ama sıra korunur
+(farklı resim farklı dizi verir).
