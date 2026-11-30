@@ -178,7 +178,17 @@ MEVZUAT İNDİRME (2026-11-30 gece, arka planda): mevzuat_indir.py -> belgeler/m
   çevrilmedi (çevirici bulunacak). KİK sunucusu eski şifreleme kullanıyor: sadece KİK adreslerinde SECLEVEL=1,
   sertifika doğrulaması açık. Ücretsiz; OpenAI'ye bir şey gönderilmedi.
 
-YARIN BAŞLA (2026-12-01): önce mevzuat raporu, sonra C seçeneği 1. adım. API notları:
+POSTGRESQL KURULDU (2026-12-01, C seçeneği 1. adım tamam): Docker konteyneri `ihale-pg`
+  (pgvector/pgvector:pg18, PostgreSQL 18.7), SADECE 127.0.0.1:5433 (5432'de başka proje var: washtrue-db),
+  veri `ihale_pgdata` biriminde (kalıcı), --restart unless-stopped. Bağlantı .env: PG_URL (şifre PG_SIFRE, rastgele).
+  Eklentiler: vector, pg_trgm; Türkçe metin araması ('turkish') çalışıyor (test edildi). Docker Desktop açık olmalı.
+  Python: psycopg[binary], pgvector. load_dotenv stdin'de çalışmaz: load_dotenv(".env").
+MEVZUAT .DOC: mevzuat_doc_cevir.py (Word ile, makrolar kapalı) eski .doc'ları .docx + metne çevirdi; Word'ün
+  "Dosya Engelleme" güvenlik ayarı birkaç çok eski formu açmadı (ayar DEĞİŞTİRİLMEDİ; 2009 öncesi, kapsam dışı).
+MEVZUAT KAPSAMI (Erdem kararı): önce A = her belgenin GÜNCEL sürümü (~0,6-1 M token, ~$0,01-0,02), test edilince
+  B = 2022 ve sonrası eski tam metin sürümleri (~6,6 M token, ~$0,13). 2022 öncesi ve değişiklik belgeleri dizinlenmez.
+SIRADAKİ: mevzuat soru-cevabı brainstorming (alıntı biçimi, tarih notu, bulunamazsa ne denir) -> plan -> kod.
+Eski API notları:
 - Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
   yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.
 - Yönetim paneli: FastAPI'de SQLAdmin (Django admin benzeri) + bize özel ekranlar (bülten durumu, OpenAI maliyeti,

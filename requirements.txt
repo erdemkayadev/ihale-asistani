@@ -7,3 +7,6 @@ langchain-text-splitters
 pypdf
 python-docx
 streamlit
+psycopg[binary]
+pgvector
+pywin32
