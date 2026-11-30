@@ -756,9 +756,13 @@ if kos("sinir"):
         kaynak = mevzuat_indir.ACIK / ad.split("__")[0] / pathlib.Path(dosya).with_suffix(".docx").name   # diskteki Word
         if not ayirici or not kaynak.exists():
             continue
-        assert mevzuat_indir._metin(kaynak.read_bytes(), ".docx") == govde, f"varsayılan çıktı değişti: {ad}"
+        baslik = next((x[8:].strip() for x in ust.splitlines() if x.startswith("BAŞLIK: ")), "")   # belge başlığı (formül kararı)
+        beklenen = mevzuat_indir._metin(kaynak.read_bytes(), ".docx", formul=baslik in mevzuat_indir.FORMUL_BASLIK)   # Genel Tebliğ formüllü, diğerleri varsayılan
+        assert beklenen == govde, f"metin dosyası güncel çıktıdan farklı: {ad}"   # .txt kaynak koddan üretilmiş olmalı
         karsilastirilan.append(ad)
     assert "1571__0.txt" in karsilastirilan and len(karsilastirilan) >= 3, karsilastirilan   # boş küme geçmesin
+    g0 = (mevzuat_indir.METIN / "1571__0.txt").read_text(encoding="utf-8").partition("=" * 60 + "\n")[2]   # yenilenmiş Genel Tebliğ gövdesi
+    assert g0.strip() and "(K×Tort2)/(C×N)" in g0.replace(" ", ""), "1571__0.txt formül metnini içermiyor"   # formüller dosyada
     # kapsayıcı içindeki resim / formül (bağlantı, AlternateContent, izlenen ekleme) bir kez görülmeli
     import base64, copy, hashlib, io                                # sentetik belge için
     from docx import Document                                       # sentetik belge
