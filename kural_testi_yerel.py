@@ -242,3 +242,82 @@ if kos("sohbet"):
     t = kurallar.tarihleri_ayikla(["ilan tarihi 10.11.2026", "Hizmet alımı için 2025 tarihli iş deneyim belgem geçerli mi?"], B)
     assert t["belge"] == (date(2025, 12, 31), True) and t["ilan"] == (date(2026, 11, 10), False), t
     print("sohbet: hepsi geçti")
+
+
+# ---------- Teminatlar (2026-12-01): tutar ayıklama + hesap + entegrasyon ----------
+if kos("teminat"):
+    import kurallar
+    import mevzuat
+    B = date(2026, 11, 30)
+    tb = kurallar.teminat_bilgileri
+    b = tb("Teklifim 2.450.000 TL, geçici teminat ne kadar?")
+    assert b["teklif"] == 2450000 and "ym" not in b, b
+    b = tb("teklif bedelimiz 2,45 milyon TL, yaklaşık maliyet 3 milyon 200 bin")
+    assert b["teklif"] == 2450000 and b["ym"] == 3200000, b
+    b = tb("yaklaşık maliyeti 1.250.000,50 TL olan işte % 3 geçici teminat, 2026 yılı")
+    assert b["ym"] == 1250000.5 and "teklif" not in b, b                  # yüzde ve yıl tutar değildir
+    b = tb("İhale tarihi 15.12.2026, teklif geçerlilik süresi 90 gün; geçici teminat mektubu ne zamana kadar olmalı?")
+    assert b["ihale"] == date(2026, 12, 15) and b["gecerlilik_gun"] == 90, b
+    assert tb("teklifimiz sınır değerin altında kaldı")["sinir_alti"] is True
+    assert tb("teklifimiz sınır değerin üzerinde")["sinir_alti"] is False
+    h = kurallar.teminat_hesapla
+    r = h("gecici", "hizmet", {"teklif": 2450000})
+    assert "73.500,00 TL" in r["metin"] and r["kurallar"] == ["tem_gecici"], r
+    r = h("kesin", "mal", {"teklif": 2450000})
+    assert "147.000,00 TL" in r["metin"] and not r["soru"], r
+    r = h("kesin", "hizmet", {"teklif": 2450000, "ym": 3200000, "sinir_alti": True})
+    assert "288.000,00 TL" in r["metin"] and "tem_kesin_hizmet_alt" in r["kurallar"], r
+    r = h("kesin", "yapim", {"teklif": 2450000, "ym": 3200000})            # sınır değer bilinmiyor: iki durum + soru
+    assert "147.000,00 TL" in r["metin"] and "288.000,00 TL" in r["metin"] and "sınır değer" in r["soru"], r
+    r = h("kesin", "hizmet", {"teklif": 2450000, "sinir_alti": True})      # yaklaşık maliyet yok: sorulur
+    assert "yaklaşık maliyet" in r["soru"].lower(), r
+    r = h("mektup", None, {"ihale": date(2026, 12, 15), "gecerlilik_gun": 90})
+    assert "15.03.2027" in r["metin"] and "14.04.2027" in r["metin"], r
+    r = h("gecici", "danismanlik", {"teklif": 1000000})
+    assert "30.000,00 TL" in r["metin"] and "zorunlu değil" in r["metin"], r
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+
+    def sor(s):
+        return mevzuat.mevzuat_cevapla(s, bugun=B, kullanici_metni=s, kullanici_metinleri=[s])
+    r = sor("Hizmet alımı ihalesine 2.450.000 TL teklif vereceğim, geçici teminat ne kadar olmalı?")
+    assert r.get("kural") and "73.500,00 TL" in r["cevap"] and not cagri, r["cevap"][:300]
+    assert any("4734" in k["etiket"] and "Madde 33" in k["etiket"] for k in r["kaynaklar"]), r["kaynaklar"]
+    r = sor("Kesin teminat oranı yüzde kaçtır?")
+    assert r.get("kural") and "%6" in r["cevap"] and "%9" in r["cevap"] and not cagri, r["cevap"][:300]
+    assert any("Madde 43" in k["etiket"] for k in r["kaynaklar"]), r["kaynaklar"]
+    r = sor("İhale tarihi 15.12.2026, teklif geçerlilik süresi 90 gün; geçici teminat mektubunun süresi ne olmalı?")
+    assert r.get("kural") and "14.04.2027" in r["cevap"] and not cagri, r["cevap"][:300]
+    for s in ["Teminat olarak hangi değerler kabul edilir?", "2023 yılındaki hizmet alımı ihalemde kesin teminat oranı neydi?",
+              "Kesin teminat ne zaman iade edilir?"]:
+        r = sor(s)
+        assert not r.get("kural"), s                                 # kapsam dışı / geçmiş tarih: kural yolu değil
+        cagri.clear()
+    # Türkçe karaktersiz yazım (simülasyon personaları böyle yazıyor)
+    s = "yapim isi teklifim 12 milyon 400 bin tl yaklasik maliyet 15 milyon sinir degerin altindayim kesin teminat ne kadar"
+    b = tb(s)
+    assert b == {"teklif": 12400000, "ym": 15000000, "sinir_alti": True}, b
+    r = sor(s)
+    assert r.get("kural") and "1.350.000,00 TL" in r["cevap"] and not cagri, r["cevap"][:300]
+    assert mevzuat.is_turu_bul("yapim isi") == "yapim" and mevzuat.is_turu_bul("danismanlik hizmet alimi") == "danismanlik"
+    r = sor("gecici teminat mektubu suresi ne olmali ihale tarihi 15.12.2026 teklif gecerlilik suresi 90 gun")
+    assert r.get("kural") and "14.04.2027" in r["cevap"], r["cevap"][:300]
+    # iki turlu: önceki soru tutarları verdi, şimdiki mesaj sadece eksik bilgiyi veriyor
+    ilk = "Hizmet alımı ihalesi, teklifimiz 2 milyon TL, yaklaşık maliyet 2,5 milyon. Kesin teminat ne kadar?"
+    r = mevzuat.mevzuat_cevapla("sınır değerin altındayız", bugun=B, kullanici_metni="sınır değerin altındayız",
+                                kullanici_metinleri=["sınır değerin altındayız", ilk])
+    assert r.get("kural") and "225.000,00 TL" in r["cevap"] and not cagri, r["cevap"][:300]
+    # yeni soru (kendi tutarı var) öncekinin bilgisiyle karışmaz
+    r = mevzuat.mevzuat_cevapla("Mal alımı, teklifim 1 milyon TL, kesin teminat?", bugun=B,
+                                kullanici_metni="x", kullanici_metinleri=["Mal alımı, teklifim 1 milyon TL, kesin teminat ne kadar?", ilk])
+    assert r.get("kural") and "60.000,00 TL" in r["cevap"] and "2.500.000" not in r["cevap"], r["cevap"][:300]
+    # canlı testte model yarım cevap verdi (sadece %9): "neyin üzerinden" sorusu da kural yolunda, iki durum birden
+    r = sor("Yapım işinde kesin teminat teklif üzerinden mi, yaklaşık maliyet üzerinden mi alınır?")
+    assert r.get("kural") and "%6" in r["cevap"] and "%9" in r["cevap"] and not cagri, r["cevap"][:300]
+    import ajan                                                     # tutar verilmişse "bu ihalede" şartname istemez
+    assert not ajan.belge_gerekli_mi("Bu ihaleye 2.450.000 TL teklif vereceğim, geçici teminat ne kadar?", None)
+    assert not ajan.belge_gerekli_mi("bu ihalede ihale tarihi 15.12.2026 teklif geçerlilik 90 gün, geçici teminat "
+                                     "mektubu ne zamana kadar olmalı", None)
+    assert ajan.belge_gerekli_mi("Bu ihalede kesin teminat ne kadar?", None)   # tutar yok: şartnameye bakmak gerekir
+    print("teminat: hepsi geçti")

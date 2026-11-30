@@ -218,7 +218,7 @@ if kos("cevap"):
         mevzuat._json_iste = sahte(cevaplar)
         return mevzuat.mevzuat_cevapla(soru, bugun=B, **kw)
 
-    S = "hizmet alımında geçici teminat oranı"
+    S = "hizmet alımında geçici teminat nasıl verilir"   # oran/tutar sorusu artık kural yolunda (model yok)
     # 1) doğru alıntı: etiketi ve tarih notunu kod koyar
     r = kos_(S, [lambda g: {"bulundu": True, "cevap": "Geçici teminat teklif bedeline göre hesaplanır.", "sonuc": None,
                             "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])

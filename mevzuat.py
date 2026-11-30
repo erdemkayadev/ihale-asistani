@@ -27,6 +27,9 @@ TURE_OZGU = re.compile(r"iş deneyim|benzer iş|yaklaşık maliyet|sınır değe
                        r"tip sözleşme|fiyat farkı|muayene|kabul|ihale dokümanı|yeterlik|teklif mektubu|standart form",
                        re.IGNORECASE)                               # kuralı iş türüne göre değişen konular
 TUR_IPUCU = re.compile(r"temizlik|özel güvenlik|güvenlik hizmet|yemek hizmet|yemek ihale|catering|personel çalıştır")   # hizmet
+TUR_KALIP_SADE = {t: re.compile(kurallar.sade(k.pattern)) for t, k in TUR_KALIP.items()}   # Türkçe harfsiz eşleşme
+TURE_OZGU_SADE = re.compile(kurallar.sade(TURE_OZGU.pattern))
+TUR_IPUCU_SADE = re.compile(kurallar.sade(TUR_IPUCU.pattern))
 TARIH_TAM = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b")    # 15.03.2024 / 15/03/2024
 TARIH_YIL = re.compile(r"\b((?:19|20)\d{2})(?:\s*yılı|\s*'?\s*(?:de|da|te|ta|deki|daki|teki|taki|nde|nda)\b)", re.IGNORECASE)
 MADDE_NO = re.compile(r"(?:madde\s*(\d+)|(\d+)\s*(?:\.|'?\s*(?:inci|ıncı|uncu|üncü|nci|ncı|ncu|ncü))?\s*madde)",
@@ -50,9 +53,9 @@ def _openai():
 
 def is_turu_bul(metin):
     """Metinde TEK bir iş türü geçiyorsa onu döndürür; hiç ya da birden çok geçiyorsa None (soru sorulur/ortak arama)."""
-    k = rag._kucuk(metin)
-    bulunan = [t for t, kalip in TUR_KALIP.items() if kalip.search(k)]
-    if "danismanlik" in bulunan and "hizmet" in bulunan and not re.search(r"(?<!danışmanlık )hizmet al", k):
+    k = kurallar.sade(metin)                                       # karaktersiz yazım da ("yapim isi") bulunur
+    bulunan = [t for t, kalip in TUR_KALIP_SADE.items() if kalip.search(k)]
+    if "danismanlik" in bulunan and "hizmet" in bulunan and not re.search(r"(?<!danismanlik )hizmet al", k):
         bulunan.remove("hizmet")                                    # "danışmanlık hizmet alımı" tek tür
     return bulunan[0] if len(bulunan) == 1 else None
 
@@ -339,7 +342,10 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     metinler = kullanici_metinleri or [tespit]                     # kullanıcının KENDİ mesajları (önce şimdiki)
     tur_notu = None
     simdiki_tur = is_turu_bul(metinler[0])                          # şimdiki mesajın kendi iş türü (geçmişten önce)
-    ipucu = TUR_IPUCU.search(rag._kucuk(metinler[0])) if not simdiki_tur else None
+    ipucu = TUR_IPUCU_SADE.search(kurallar.sade(metinler[0])) if not simdiki_tur else None
+    if not simdiki_tur and not ipucu and len(metinler) > 1 and teminat_takip_mi(metinler):
+        simdiki_tur = is_turu_bul(metinler[1])                      # teminat takip cevabı: tür önceki sorudan
+        ipucu = TUR_IPUCU_SADE.search(kurallar.sade(metinler[1])) if not simdiki_tur else None
     if simdiki_tur:
         is_turu = simdiki_tur                                       # model geçmişten başka tür verse bile mesaj esas
     elif ipucu:                                                     # temizlik ihalesi = hizmet alımı (yaygın, açık)
@@ -349,10 +355,12 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     yapimla = is_turu_bul(metinler[0]) is None and "danışmanlık" in simdi_k and "yapım" in simdi_k
     if yapimla:
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
-    if is_turu is None and TURE_OZGU.search(tespit):                # kural türe göre değişiyor: model çağrılmadan sor
+    if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler):                # kural türe göre değişiyor: model çağrılmadan sor
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
     kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
+    if kural is None and tarih >= bugun:                            # geçmiş tarihli soru: eski kural yüklü değil, uyarılı model yolu
+        kural = teminat_cevabi(is_turu, metinler, bugun, db, tur_notu)
     if kural and kural.get("cevap"):
         return kural
     sonuc = _model_cevabi(soru, is_turu, tarih, bugun, db)
@@ -467,6 +475,11 @@ def _sure_bilgisi(is_turu, db):
 def kural_konusu_mu(metin):
     """Metin, kural motorunun cevaplayacağı türden mi (iş deneyimi + durum + tarih)? Şartname mesajı bunu yutmasın."""
     k = rag._kucuk(metin or "")
+    tem = teminat_turu(metin)                                       # teminat: hesap girdisi kullanıcının mesajındaysa
+    if tem == "mektup" and kurallar.TARIH_TAM.search(k) and kurallar.GECERLILIK.search(kurallar.sade(metin)):
+        return True
+    if tem in ("gecici", "kesin") and kurallar.tutarlari_bul(metin)[0]:
+        return True
     return bool((ISD_KONU.search(k) or ISD_KONU_GUNLUK.search(k)) and ISD_DURUM.search(k) and not ISD_KAPSAM_DISI.search(k)
                 and (kurallar.YIL.search(k) or kurallar.TARIH_TAM.search(k)))
 
@@ -504,4 +517,83 @@ def kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla_ilgili=False, tur_n
                          "ayrıca sorabilirsiniz.")
     parcalar_ += [KURAL_KAPSAM, SON_NOT]
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": SONUC_YAZI[r["sonuc"]], "kaynaklar": kaynaklar,
+            "soru_sor": r["soru"], "kural": True}
+
+
+# ---------- teminat kuralları: oran / tutar / mektup süresi sorusunda sonucu kod yazar ----------
+
+TEM_KONU = re.compile(r"teminat")                                  # bu bölümdeki kalıplar sade (Türkçe harfsiz) yazımla
+TEM_MEKTUP = re.compile(r"mektub")
+TEM_MEKTUP_SURE = re.compile(r"sure|tarih|ne zaman|gecerlilik|kac gun|vade")
+TEM_MIKTAR = re.compile(r"ne kadar|kac|oran|yuzde|hesapla|tutar|miktar|%|\btl\b|lira|milyon|\bbin\b|uzerinden|"
+                        r"neye gore|neyin|hangi bedel")                # "teklif üzerinden mi alınır" de oran sorusudur
+TEM_KAPSAM_DISI = re.compile(r"kabul edil|hangi deger|iade|geri al|gelir kayd|irat|nakit|devlet ic borclanma|tahvil|"
+                             r"cozdur|kimden|muhatab|ek kesin|fiyat fark|alt yuklenici|is ortakligi|ortak girisim|"
+                             r"konsorsiyum|kismi teklif|cerceve anlasma|yerli istekli|teknolojik|sozlesme imzala")
+TEM_ISTISNA = re.compile(r"pazarlik|21\s*/?\s*\(?[bcf]\b|21 inci madde")
+TAKIP_EN_COK = 12                                                   # takip cevabı kısa olur ("sınır değerin altındayız")
+TEM_KAPSAM = ("Bu hesap yalnızca teminatın oranını/tutarını ya da süresini kodla hesaplar; teminat olarak kabul edilen "
+              "değerler, mektubun biçimi ve ihale dokümanındaki özel hükümler ayrıca kontrol edilmelidir.")
+
+
+def teminat_turu(metin):
+    """Şimdiki mesaj teminat hesabı sorusu mu? Döner gecici / kesin / mektup ya da None (model yolu)."""
+    k = kurallar.sade(metin)
+    if not TEM_KONU.search(k) or TEM_KAPSAM_DISI.search(k):
+        return None
+    if TEM_MEKTUP.search(k) and TEM_MEKTUP_SURE.search(k) and "gecici" in k:
+        return "mektup"
+    if not (TEM_MIKTAR.search(k) or kurallar.tutarlari_bul(metin)[0]):
+        return None                                                 # "geçici teminat nedir?" gibi: alıntılı model cevabı
+    if "gecici" in k and "kesin" not in k:
+        return "gecici"
+    if "kesin" in k and "gecici" not in k:
+        return "kesin"
+    return None                                                     # ikisi birden / belirsiz: model yolu
+
+
+def teminat_takip_mi(metinler):
+    """Şimdiki mesaj, bir önceki teminat sorusunun eksik bilgisini veren kısa bir cevap mı ("sınır değerin altındayız",
+    "hizmet alımı", "yaklaşık maliyet 4 milyon")? Kendi teminat sorusu olan mesaj YENİ sorudur (karışmasın)."""
+    if len(metinler) < 2 or teminat_turu(metinler[0]) or not teminat_turu(metinler[1]):
+        return False
+    if len(metinler[0].split()) > TAKIP_EN_COK:
+        return False
+    return bool(kurallar.teminat_bilgileri(metinler[0]) or is_turu_bul(metinler[0])
+                or TUR_IPUCU_SADE.search(kurallar.sade(metinler[0])))
+
+
+def teminat_cevabi(is_turu, metinler, bugun, db, tur_notu=None):
+    """Teminat sorusunda cevabı kod yazar. Konu dışı -> None; kural devre dışı -> {"kural_notu"}."""
+    tur = teminat_turu(metinler[0])                                 # konu şimdiki mesajdan
+    kaynak_metin = [metinler[0]]
+    if not tur and teminat_takip_mi(metinler):
+        tur = teminat_turu(metinler[1])                             # takip cevabı: soru bir önceki mesajda
+        kaynak_metin = [metinler[1], metinler[0]]                   # önce eski bilgiler, şimdiki mesaj üstüne yazar
+    if not tur:
+        return None
+    b = {}
+    for m in kaynak_metin:                                          # tutar/tarih sadece kullanıcının kendi mesajlarından
+        b.update(kurallar.teminat_bilgileri(m, bugun))
+    istisna = any(TEM_ISTISNA.search(kurallar.sade(m)) for m in kaynak_metin)
+    r = kurallar.teminat_hesapla(tur, is_turu, b, istisna=istisna)
+    if tur_notu:
+        r["varsayimlar"].insert(0, tur_notu)
+    etkin = kurallar.etkin_kurallar(db)
+    if not all(etkin.get(kid) for kid in r["kurallar"]):            # dayanak metni değişmiş: kural cevap vermez
+        return {"kural_notu": KURAL_NOTU}
+    kaynaklar = []
+    for kid in r["kurallar"]:
+        a = _kural_alintisi(kid, db)
+        if not a:
+            return {"kural_notu": KURAL_NOTU}                       # alıntı bulunamadı: güvenli tarafta kal
+        if a not in kaynaklar:                                      # aynı satır (55/2'nin iki oranı) bir kez
+            kaynaklar.append(a)
+    parcalar_ = [r["metin"]]
+    if r["varsayimlar"]:
+        parcalar_.append("Varsayımlar: " + " ".join(r["varsayimlar"]))
+    if r["soru"]:
+        parcalar_.append(r["soru"])
+    parcalar_ += [TEM_KAPSAM, SON_NOT]
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
             "soru_sor": r["soru"], "kural": True}

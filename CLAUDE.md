@@ -156,7 +156,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum (2026-11-29 sonu)
-- (2026-11-30 sonu) Her şey commit'li; son commit c26cf38 PUSH EDİLMEDİ (Erdem'e sor).
+- (2026-12-01) Teminat kuralları commit edildi; origin.e PUSH EDİLMEDİ (çok sayıda commit önde; push öncesi Terra testi, Erdem.e sor).
   Simülasyon (firma soruları dahil, 200 sohbet): 240/244 (%98), $0,18; kalan 4 hatanın 3'ü simülatör/tartışmalı,
   iç terim sızıntısı kodla düzeltildi. ic_terim_sil sonrası şartname testi koşulmadı (risk düşük). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
   veritabanı 11/11 (2026-11-30, firma ve ipucu soruları dahil), firma_testi ve baglanti_testi geçiyor.
@@ -284,8 +284,22 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     ve 2010 tarihi). Kural (bozma): şimdiki mesaj kendi belge/kabul/bitiş tarihini veriyorsa YENİ sorudur, geçmiş
     kullanılmaz; vermiyorsa ("mal", "ilan tarihi …") takip cevabıdır, en yakın önceki soruyla birleşir. İş türü de
     önce şimdiki mesajdan (temizlik -> hizmet dahil), model geçmişten başka tür verse bile (kural_testi_yerel sohbet).
-    Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
+    Konu sırası (Erdem onayladı): iş deneyim belgesi (YAPILDI), teminatlar (YAPILDI), süreler (tarih hesabı), eşik/
     limitler, sınır değer en son.
+  - TEMİNAT KURALLARI YAPILDI (2026-12-01): kurallar.py'de tem_* satırları (geçici %3 4734/33 + danışmanlıkta zorunlu
+    değil; kesin %6 4734/43; mal 54/2 ve danışmanlık 58/2 ihale bedelinin %6'sı (+21/b-c-f istisnası, hakediş kesintisi);
+    hizmet 55/2 ve yapım 56/2: teklif >= sınır değer -> teklifin %6'sı, altı -> YAKLAŞIK MALİYETİN %9'u; mektup süresi
+    4734/35 + yönetmelik (5): teklif geçerlilik bitişinden en az 30 gün). kurallar.teminat_bilgileri (tutar SADECE
+    kullanıcının mesajından: "2.450.000 TL", "2,45 milyon", "12 milyon 400 bin"; yüzde/yıl/gün/tarih tutar değil;
+    etiket en yakın kelime: teklif / yaklaşık maliyet / sınır değer; etiketsiz tutar = teklif + varsayım yazılır),
+    kurallar.teminat_hesapla (sınır değer bilinmiyorsa iki durum + soru), mevzuat.teminat_cevabi (model YOK).
+    Kural (bozma): eşleştirmeler sade (Türkçe harfsiz) yazımla (kurallar.sade; is_turu_bul da artık sade: "yapim isi");
+    oran/tutar/"neyin üzerinden" sorusu kural yolunda, iade/kabul edilen değerler/ek kesin/fiyat farkı/iş ortaklığı vb.
+    model yolunda; geçmiş tarihli soru model yolunda (eski sürüm uyarısı); takip cevabı ("sınır değerin altındayız",
+    en çok 12 kelime, kendi teminat sorusu yoksa) önceki teminat sorusunun tutarlarıyla birleşir; tutar verilmişse
+    "bu ihalede" sorusu şartname istemez. Canlı testte bulunan: model "teklif mi yaklaşık maliyet mi" sorusunda sadece
+    %9'u söyledi (%6'yı atladı) -> kural yoluna alındı. mevzuat_testi 40/40 (Luna, ~$0,06). Ek kesin teminat (4735/12)
+    henüz kural değil.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
   sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.
 Eski API notları:

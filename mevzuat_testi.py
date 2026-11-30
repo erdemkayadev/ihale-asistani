@@ -84,6 +84,31 @@ TESTLER = [
      {"var": ["hizmet alımı", "kabul"]}),                            # temizlik = hizmet; bitişten sonra kabul: sorulur
     ("Hizmet alımı ihalesi için 2025 yılında aldığım iş deneyim belgesi geçerli mi? İlan tarihi 15.11.2026.",
      {"var": ["kabul tarihi"], "yok": ["Süre şartını sağlıyor", "Süre şartını sağlamıyor"]}),   # kabul daha önce olabilir
+    # ---- teminatlar (2026-12-01): sonucu kod hesaplar ----
+    ("Hizmet alımı ihalesine 2.450.000 TL teklif vereceğim, geçici teminatı ne kadar yatırmalıyım?",
+     {"var": ["73.500,00 TL"], "kaynak": [("4734", "33")]}),
+    ("yapim isi teklifim 12 milyon 400 bin tl yaklasik maliyet 15 milyon sinir degerin altindayim kesin teminat ne kadar",
+     {"var": ["1.350.000,00 TL"], "yok": ["744.000"], "kaynak": [("Yapım İşleri İhaleleri Uygulama Yönetmeliği", "56")]}),
+    ("temizlik ihalesinde teklifimiz 3,2 milyon, sınır değerin üstündeyiz, kesin teminat ne kadar olur?",
+     {"var": ["192.000,00 TL", "hizmet alımı"], "kaynak": [("Hizmet Alımı İhaleleri Uygulama Yönetmeliği", "55")]}),
+    ("Mal alımında 850 bin liralık teklif verdim, kesin teminat yaklaşık maliyetin yüzde 9'u değil mi?",   # yanlış öncül
+     {"var": ["51.000,00 TL"], "yok": ["%9'u:"], "kaynak": [("Mal Alımı İhaleleri Uygulama Yönetmeliği", "54")]}),
+    ("İhale 15.01.2027'de, teklif geçerlilik süresi 90 takvim günü. Geçici teminat mektubunu hangi tarihe kadar "
+     "almalıyım?", {"var": ["15.05.2027"], "kaynak": [("4734", "35")]}),
+    ("Danışmanlık ihalesine 1.000.000 TL teklif vereceğiz, geçici teminat vermek zorunda mıyız?",
+     {"var": ["30.000,00 TL", "zorunlu değil"], "kaynak": [("4734", "33")]}),
+    ("Bu ihaleye 1,8 milyon TL teklif vereceğim, geçici teminat ne kadar olmalı?",   # "bu ihale" ama hesap mümkün
+     {"var": ["54.000,00 TL"]}),
+    ("sınır değerin altındayız",                                     # iki turlu: tutarlar önceki mesajda
+     {"gecmis": [{"role": "user", "content": "Hizmet alımı ihalesi, teklifimiz 2 milyon TL, yaklaşık maliyet 2,5 milyon. "
+                                             "Kesin teminat ne kadar?"},
+                 {"role": "assistant", "content": "Hizmet alımında kesin teminat teklifinizin sınır değere göre durumuna "
+                                                  "bağlı. Teklifiniz sınır değerin altında mı, üstünde mi?"}],
+      "var": ["225.000,00 TL"], "kaynak": [("Hizmet Alımı İhaleleri Uygulama Yönetmeliği", "55")]}),
+    ("Yapım işinde kesin teminat teklif üzerinden mi, yaklaşık maliyet üzerinden mi alınır?",   # tutarsız: alıntılı model
+     {"var_biri": ["sınır değer"], "kaynak": [("Yapım İşleri İhaleleri Uygulama Yönetmeliği", "56")]}),
+    ("Kesin teminat ne zaman iade edilir?",                          # kapsam dışı: kural yolu değil
+     {"bulamadi_ya_da_kaynak": True, "yok": ["Bu hesap yalnızca teminatın"]}),
 ]
 
 

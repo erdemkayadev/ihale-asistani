@@ -10,6 +10,10 @@ MAL = "Mal Alımı İhaleleri Uygulama Yönetmeliği"                    # sür�
 HIZMET = "Hizmet Alımı İhaleleri Uygulama Yönetmeliği"
 YAPIM = "Yapım İşleri İhaleleri Uygulama Yönetmeliği"
 DANISMANLIK = "Danışmanlık Hizmet Alımı İhaleleri Uygulama Yönetmeliği"
+KANUN = "4734 sayılı Kamu İhale Kanunu"
+ORAN_6 = "teklif fiyatının sınır değere eşit veya üzerinde olması halinde teklif fiyatının % 6’sı"      # hizmet 55/2, yapım 56/2
+ORAN_9 = "sınır değerin altında olması halinde ise yaklaşık maliyetin % 9’u oranında kesin teminat alınır"
+MEKTUP_5 = "teklif geçerlilik süresinin bitiminden itibaren otuz günden az olmamak üzere"            # yönetmeliklerin (5). fıkrası
 
 # konu, iş türü, değer, kabul türü, dayanak (zincir + madde + fıkra), kanıt ifadesi, kullanıcıya açıklama
 KURALLAR = [
@@ -55,6 +59,54 @@ KURALLAR = [
      "kanit": "ilk ilan veya davet tarihi ile ihale veya son başvuru tarihi arasında olan işler de birinci fıkra kapsamında",
      "aciklama": "Kabulü ilk ilan tarihi ile ihale tarihi arasında olan iş de sayılır."},
 ]
+
+# ---------- teminatlar (2026-12-01) ----------
+def _tem(id_, is_turu, deger, birim, zincir, madde, fikra, kanit, aciklama):
+    """Teminat kuralı satırı (iş deneyimi satırlarıyla aynı biçim; kabul türü yok)."""
+    return {"id": id_, "konu": "teminat", "is_turu": is_turu, "deger": deger, "birim": birim, "kabul_turu": "",
+            "zincir": zincir, "madde": madde, "fikra": fikra, "kanit": kanit, "aciklama": aciklama}
+
+
+KURALLAR += [
+    _tem("tem_gecici", None, 3, "%", KANUN, "33", "", "teklif edilen bedelin % 3'ünden az olmamak üzere",
+         "Geçici teminat, teklif edilen bedelin en az %3'üdür (tutarı istekli belirler, %3'ten az olamaz)."),
+    _tem("tem_gecici_danismanlik", "danismanlik", None, "", KANUN, "33", "",
+         "danışmanlık hizmeti ihalelerinde geçici teminat alınması zorunlu değildir",
+         "Danışmanlık ihalelerinde, ihale dokümanında belirtilmişse geçici teminat alınması zorunlu değildir."),
+    _tem("tem_kesin_kanun", None, 6, "%", KANUN, "43", "",
+         "ihale bedeli üzerinden hesaplanmak suretiyle % 6 oranında kesin teminat alınır",
+         "Kanuna göre kesin teminat, ihale bedelinin %6'sıdır."),
+    _tem("tem_kesin_mal", "mal", 6, "%", MAL, "54", "(2)", "ihale bedelinin yüzde altısı oranında kesin teminat alınır",
+         "Mal alımında kesin teminat, ihale bedelinin %6'sıdır."),
+    _tem("tem_kesin_mal_istisna", "mal", None, "", MAL, "54", "(2)",
+         "sözleşme yapılması ve kesin teminat alınması zorunlu değildir",
+         "21/b, c ve f bentlerine göre yapılan mal alımlarında mal, sözleşme yapma süresi içinde teslim edilir ve idarece "
+         "uygun bulunursa kesin teminat alınması zorunlu değildir."),
+    _tem("tem_kesin_hizmet_ust", "hizmet", 6, "%", HIZMET, "55", "(2)", ORAN_6,
+         "Hizmet alımında teklif sınır değere eşit veya üstündeyse kesin teminat teklif fiyatının %6'sıdır."),
+    _tem("tem_kesin_hizmet_alt", "hizmet", 9, "%", HIZMET, "55", "(2)", ORAN_9,
+         "Hizmet alımında teklif sınır değerin altındaysa kesin teminat yaklaşık maliyetin %9'udur."),
+    _tem("tem_kesin_yapim_ust", "yapim", 6, "%", YAPIM, "56", "(2)", ORAN_6,
+         "Yapım işinde teklif sınır değere eşit veya üstündeyse kesin teminat teklif fiyatının %6'sıdır."),
+    _tem("tem_kesin_yapim_alt", "yapim", 9, "%", YAPIM, "56", "(2)", ORAN_9,
+         "Yapım işinde teklif sınır değerin altındaysa kesin teminat yaklaşık maliyetin %9'udur."),
+    _tem("tem_kesin_danismanlik", "danismanlik", 6, "%", DANISMANLIK, "58", "(2)",
+         "ihale bedelinin yüzde altısı oranında kesin teminat alınır", "Danışmanlıkta kesin teminat, ihale bedelinin %6'sıdır."),
+    _tem("tem_kesin_danismanlik_hakedis", "danismanlik", 6, "%", DANISMANLIK, "58", "(2)",
+         "her hakedişten % 6 oranında kesinti yapılmak suretiyle",
+         "Danışmanlıkta, ihale dokümanında belirtilmişse kesin teminat her hakedişten %6 kesintiyle de karşılanabilir."),
+    _tem("tem_mektup_kanun", None, 30, "gün", KANUN, "35", "",
+         "tekliflerin geçerlilik süresinden en az otuz gün fazla süreli olmak kaydıyla",
+         "Geçici teminat mektubunun süresi, teklif geçerlilik süresinden en az 30 gün fazla olmalıdır."),
+    _tem("tem_mektup_mal", "mal", 30, "gün", MAL, "54", "(5)", MEKTUP_5,
+         "Mektubun geçerlilik tarihi, teklif geçerlilik süresinin bitiminden itibaren en az 30 gün sonrası olmalıdır."),
+    _tem("tem_mektup_hizmet", "hizmet", 30, "gün", HIZMET, "55", "(5)", MEKTUP_5,
+         "Mektubun geçerlilik tarihi, teklif geçerlilik süresinin bitiminden itibaren en az 30 gün sonrası olmalıdır."),
+    _tem("tem_mektup_yapim", "yapim", 30, "gün", YAPIM, "56", "(5)", MEKTUP_5,
+         "Mektubun geçerlilik tarihi, teklif geçerlilik süresinin bitiminden itibaren en az 30 gün sonrası olmalıdır."),
+    _tem("tem_mektup_danismanlik", "danismanlik", 30, "gün", DANISMANLIK, "58", "(5)", MEKTUP_5,
+         "Mektubun geçerlilik tarihi, teklif geçerlilik süresinin bitiminden itibaren en az 30 gün sonrası olmalıdır."),
+]
 KURAL = {k["id"]: k for k in KURALLAR}                              # id -> kural
 
 _etkin = None                                                       # süreç başına önbellek: id -> bool
@@ -91,7 +143,7 @@ def uzman_sayfasi():
              "| Kural | İş türü | Değer | Dayanak | Kanıt ifadesi (metinde birebir) | Açıklama |", "|---|---|---|---|---|---|"]
     for k in KURALLAR:
         deger = f"{k['deger']} {k['birim']}".strip() if k["deger"] is not None else "-"
-        satir.append(f"| {k['id']} | {k['is_turu']} | {deger} | {k['zincir']}, Madde {k['madde']} {k['fikra']} | "
+        satir.append(f"| {k['id']} | {k['is_turu'] or 'hepsi'} | {deger} | {k['zincir']}, Madde {k['madde']} {k['fikra']} | "
                      f"{k['kanit']} | {k['aciklama']} |")
     return "\n".join(satir) + "\n"
 
@@ -280,3 +332,177 @@ def is_deneyimi_zaman(is_turu, belge=None, kabul=None, ilan=None, ihale=None, bu
                         "şartını da kaldırmaz.")
     return {"sonuc": "gecersiz", "gerekce": gerekce, "soru": None, "varsayimlar": varsayimlar, "kurallar": kurallar_,
             "pencere": pencere}
+
+
+# ---------- teminat: tutarlar SADECE kullanıcının metninden, hesabı kod yapar ----------
+
+SADE = str.maketrans("çğıöşüâîû", "cgiosuaiu")                   # harf sayısı aynı kalır (konumlar korunur)
+
+
+def sade(metin):
+    """Türkçe harfsiz küçük yazım: 'Yaklaşık Maliyet' -> 'yaklasik maliyet' (karaktersiz yazan kullanıcı da eşleşsin)."""
+    return rag._kucuk(metin or "").translate(SADE)
+
+
+SAYI_T = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?"              # 2.450.000 / 1.250.000,50 / 2,45 / 500
+TUTAR = re.compile(rf"(?<![\d.,])({SAYI_T})(?:\s*(milyar|milyon|bin)\b)?(?:\s+({SAYI_T})\s*(bin)\b)?"
+                   r"(?:\s*(tl|lira|₺|try)\b)?")
+TUR_ICINDE = {"hizmet": "Hizmet alımında", "yapim": "Yapım işinde"}
+CARPAN = {"milyar": 10 ** 9, "milyon": 10 ** 6, "bin": 10 ** 3, None: 1}
+TUTAR_ETIKET = {"teklif": re.compile(r"teklif|ihale bedel|sozlesme bedel"),     # hepsi sade (Türkçe harfsiz) yazımla
+                "ym": re.compile(r"yaklasik maliyet|\bym\b"),
+                "sinir": re.compile(r"sinir deger")}               # tutarın ne olduğunu en yakın kelime belirler
+SINIR_ALTI = re.compile(r"sinir deger\w*\s+alt")                    # altı / altında / altındayız / altına
+SINIR_USTU = re.compile(r"sinir deger\w*\s+(?:ust|uzer|esit)")       # üstü / üzerinde / eşit
+GECERLILIK = re.compile(r"gecerlilik[^\d]{0,30}?(\d{1,4})\s*(?:takvim\s*)?gun|(\d{1,4})\s*(?:takvim\s*)?gun[^\d]{0,30}?gecerli")
+
+
+def _sayi(metin):
+    """'2.450.000' / '1.250.000,50' / '2,45' -> float (Türkçe yazım: nokta binlik, virgül ondalık)."""
+    return float(metin.replace(".", "").replace(",", "."))
+
+
+def tutarlari_bul(metin):
+    """Metindeki para tutarları: [(başlangıç, bitiş, tutar)]. Yüzde, yıl, gün ve tarihler tutar sayılmaz."""
+    k = TARIH_TAM.sub(lambda m: " " * len(m.group(0)), sade(metin))   # tarihler silinir (yerleri korunur)
+    bulunan = []
+    for m in TUTAR.finditer(k):
+        once = k[max(0, m.start() - 7):m.start()]
+        if re.search(r"(%|yuzde)\s*$", once):
+            continue                                                # "% 3", "yüzde 6" oran
+        sayi, carpan, ek_sayi, ek_bin, para = m.groups()
+        binlik = "." in sayi and re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", sayi)
+        if not (carpan or para or binlik):
+            continue                                                # birimsiz düz sayı (yıl, gün, madde no) tutar değil
+        tutar = _sayi(sayi) * CARPAN[carpan] + (_sayi(ek_sayi) * 1000 if ek_sayi else 0)
+        bulunan.append((m.start(), m.end(), round(tutar, 2)))
+    return bulunan, k
+
+
+def teminat_bilgileri(metin, bugun=None):
+    """Kullanıcı metninden teminat hesabı girdileri: teklif, ym (yaklaşık maliyet), sinir (sınır değer), tutar (etiketsiz),
+    sinir_alti (True/False), ihale (tarih), gecerlilik_gun. Sadece bulunanlar döner."""
+    bulunan, k = tutarlari_bul(metin)
+    sonuc = {}
+    for i, (bas, son, tutar) in enumerate(bulunan):
+        sol = k[(bulunan[i - 1][1] if i else 0):bas][-40:]           # önceki tutara kadar, en çok 40 harf
+        sag = k[son:(bulunan[i + 1][0] if i + 1 < len(bulunan) else len(k))][:25]
+        etiket, mesafe = None, 10 ** 6
+        for ad, kalip in TUTAR_ETIKET.items():
+            for m in kalip.finditer(sol):
+                if len(sol) - m.end() < mesafe:
+                    etiket, mesafe = ad, len(sol) - m.end()
+        if etiket is None:
+            for ad, kalip in TUTAR_ETIKET.items():
+                m = kalip.search(sag)
+                if m and m.start() < mesafe:
+                    etiket, mesafe = ad, m.start()
+        sonuc.setdefault(etiket or "tutar", tutar)
+    if SINIR_ALTI.search(k):
+        sonuc["sinir_alti"] = True
+    elif SINIR_USTU.search(k):
+        sonuc["sinir_alti"] = False
+    t = _ayikla(metin, bugun or date.today())
+    if "ihale" in t and not t["ihale"][1]:
+        sonuc["ihale"] = t["ihale"][0]                              # sadece tam tarih (yıl tek başına hesaba yetmez)
+    m = GECERLILIK.search(k)
+    if m:
+        sonuc["gecerlilik_gun"] = int(m.group(1) or m.group(2))
+    return sonuc
+
+
+def tl(x):
+    """73500 -> '73.500,00 TL'."""
+    return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " TL"
+
+
+def teminat_hesapla(tur, is_turu, b, istisna=False):
+    """tur: gecici / kesin / mektup. b: teminat_bilgileri çıktısı. Döner {metin, soru, kurallar, varsayimlar}.
+    Hesabı KOD yapar; eksik bilgi varsa hesaplanabilen kısmı yazar ve eksik olanı sorar."""
+    metin, soru, idler, varsayim = [], None, [], []
+    teklif = b.get("teklif")
+    if teklif is None and b.get("tutar") is not None and tur != "mektup":
+        teklif = b["tutar"]
+        varsayim.append(f"Yazdığınız {tl(teklif)} tutarı teklif bedeliniz olarak alındı.")
+    if tur == "gecici":
+        idler.append("tem_gecici")
+        if teklif:
+            metin.append(f"Geçici teminat, teklif edilen bedelin en az %3'ü olmalı: {tl(teklif)} × %3 = "
+                         f"**{tl(teklif * 0.03)}** (en az bu tutar; daha fazlası verilebilir, azı verilemez).")
+        else:
+            metin.append(KURAL["tem_gecici"]["aciklama"])
+            soru = "Teklif bedelinizi yazarsanız tutarı hesaplarım."
+        if is_turu == "danismanlik":
+            idler.append("tem_gecici_danismanlik")
+            metin.append(KURAL["tem_gecici_danismanlik"]["aciklama"] + " İhale dokümanına bakın.")
+    elif tur == "kesin":
+        if is_turu in ("mal", "danismanlik"):
+            idler.append(f"tem_kesin_{is_turu}")
+            if teklif:
+                metin.append(f"Kesin teminat, ihale bedelinin %6'sı: {tl(teklif)} × %6 = **{tl(teklif * 0.06)}**.")
+                varsayim.append("İhaleyi bu teklifle kazanırsanız ihale bedeli teklif bedelinizdir.")
+            else:
+                metin.append(KURAL[f"tem_kesin_{is_turu}"]["aciklama"])
+                soru = "Teklif bedelinizi yazarsanız tutarı hesaplarım."
+            if is_turu == "danismanlik":
+                idler.append("tem_kesin_danismanlik_hakedis")
+                metin.append(KURAL["tem_kesin_danismanlik_hakedis"]["aciklama"])
+            if is_turu == "mal" and istisna:
+                idler.append("tem_kesin_mal_istisna")
+                metin.append(KURAL["tem_kesin_mal_istisna"]["aciklama"])
+        elif is_turu in ("hizmet", "yapim"):
+            ad = TUR_ADI[is_turu]
+            alt = b.get("sinir_alti")
+            if alt is None and teklif and b.get("sinir"):
+                alt = teklif < b["sinir"]                           # sınır değer yazılmışsa karşılaştırma kodla
+            ym = b.get("ym")
+            ust_yazi = f"teklif fiyatının %6'sı" + (f": {tl(teklif)} × %6 = **{tl(teklif * 0.06)}**" if teklif else "")
+            alt_yazi = f"yaklaşık maliyetin %9'u" + (f": {tl(ym)} × %9 = **{tl(ym * 0.09)}**" if ym else "")
+            if alt is False:
+                idler.append(f"tem_kesin_{is_turu}_ust")
+                metin.append(f"{ad}: teklifiniz sınır değere eşit veya üstünde olduğu için kesin teminat {ust_yazi}.")
+                if not teklif:
+                    soru = "Teklif bedelinizi yazarsanız tutarı hesaplarım."
+            elif alt is True:
+                idler.append(f"tem_kesin_{is_turu}_alt")
+                metin.append(f"{ad}: teklifiniz sınır değerin altında olduğu için kesin teminat {alt_yazi} "
+                             "(teklifinizin değil, yaklaşık maliyetin).")
+                if not ym:
+                    soru = "Yaklaşık maliyeti yazarsanız tutarı hesaplarım (ihale dokümanında ya da EKAP'ta yazar)."
+            else:
+                idler += [f"tem_kesin_{is_turu}_ust", f"tem_kesin_{is_turu}_alt"]
+                metin.append(f"{TUR_ICINDE[is_turu]} kesin teminat teklifinizin sınır değere göre durumuna bağlı:\n"
+                             f"- Teklif sınır değere eşit veya üstündeyse: {ust_yazi}.\n"
+                             f"- Teklif sınır değerin altındaysa: {alt_yazi}.")
+                if teklif or ym:
+                    soru = "Teklifiniz sınır değerin altında mı, üstünde mi?" + \
+                           ("" if ym else " Altındaysa yaklaşık maliyeti de yazın.")
+                else:                                               # genel soru: hesap için gerekenler
+                    soru = ("Teklif bedelinizi, yaklaşık maliyeti ve teklifinizin sınır değerin altında mı üstünde mi "
+                            "olduğunu yazarsanız tutarı hesaplarım.")
+        else:                                                       # iş türü belli değil: genel kural
+            idler += ["tem_kesin_kanun", "tem_kesin_mal", "tem_kesin_danismanlik", "tem_kesin_hizmet_ust",
+                      "tem_kesin_hizmet_alt", "tem_kesin_yapim_ust", "tem_kesin_yapim_alt"]   # her cümlenin alıntısı
+            metin.append("Kanuna göre kesin teminat ihale bedelinin %6'sıdır. Uygulama yönetmeliklerine göre:\n"
+                         "- Mal alımı ve danışmanlıkta: ihale bedelinin %6'sı.\n"
+                         "- Hizmet alımı ve yapım işinde: teklif sınır değere eşit veya üstündeyse teklif fiyatının %6'sı; "
+                         "sınır değerin altındaysa yaklaşık maliyetin %9'u.")
+            if teklif or b.get("ym"):
+                soru = "İşin türünü (mal, hizmet, yapım, danışmanlık) yazarsanız tutarı hesaplarım."
+    elif tur == "mektup":
+        idler.append("tem_mektup_kanun")
+        if is_turu:
+            idler.append(f"tem_mektup_{is_turu}")
+        ihale, gun = b.get("ihale"), b.get("gecerlilik_gun")
+        if ihale and gun:
+            bitis = ihale + timedelta(days=gun)
+            mektup = bitis + timedelta(days=30)
+            metin.append(f"Teklif geçerlilik süresi ihale tarihinden itibaren {gun} takvim günü: {_yaz(ihale)} + {gun} gün = "
+                         f"{_yaz(bitis)}. Geçici teminat mektubunun süresi bundan en az 30 gün fazla olmalı: "
+                         f"mektup en az **{_yaz(mektup)}** tarihine kadar geçerli olmalı.")
+            varsayim.append("Gün sayımında ihale günü sayılmadı; gün sayımı tartışmasına düşmemek için bu tarihten "
+                            "birkaç gün sonrası güvenli taraftır.")
+        else:
+            metin.append(KURAL["tem_mektup_kanun"]["aciklama"])
+            soru = "İhale tarihini ve idari şartnamedeki teklif geçerlilik süresini (gün) yazarsanız tarihi hesaplarım."
+    return {"metin": "\n\n".join(metin), "soru": soru, "kurallar": idler, "varsayimlar": varsayim}
