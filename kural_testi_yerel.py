@@ -315,6 +315,15 @@ if kos("teminat"):
     # canlı testte model yarım cevap verdi (sadece %9): "neyin üzerinden" sorusu da kural yolunda, iki durum birden
     r = sor("Yapım işinde kesin teminat teklif üzerinden mi, yaklaşık maliyet üzerinden mi alınır?")
     assert r.get("kural") and "%6" in r["cevap"] and "%9" in r["cevap"] and not cagri, r["cevap"][:300]
+    # Erdem denemesi: tek kelimelik takip cevabı ("üstündeyiz") ve yanlış öncülün açıkça düzeltilmesi
+    ilk3 = "Hizmet alımı, teklifimiz 1.600.000 TL, yaklaşık maliyet 1,9 milyon. Kesin teminat ne kadar?"
+    for cvp, tutar in [("üstündeyiz", "96.000,00 TL"), ("altındayız", "171.000,00 TL"), ("ustundeyiz", "96.000,00 TL")]:
+        r = mevzuat.mevzuat_cevapla(cvp, bugun=B, kullanici_metni=cvp, kullanici_metinleri=[cvp, ilk3])
+        assert r.get("kural") and tutar in r["cevap"] and "Teklif sınır değerin altındaysa" not in r["cevap"], (cvp, r["cevap"][:300])
+    r = sor("mal alımında kesin teminat sınır değerin altındaysa yaklaşık maliyetin %9'u oluyor, teklifim 2 milyon ym 2,4 milyon, ne kadar")
+    assert "120.000,00 TL" in r["cevap"] and "%9 kuralı yok" in r["cevap"] and "216.000" not in r["cevap"], r["cevap"][:400]
+    r = sor("Mal alımında teklifim 2 milyon TL, kesin teminat ne kadar?")
+    assert "%9 kuralı yok" not in r["cevap"]                        # öncül yoksa not da yok
     import ajan                                                     # tutar verilmişse "bu ihalede" şartname istemez
     assert not ajan.belge_gerekli_mi("Bu ihaleye 2.450.000 TL teklif vereceğim, geçici teminat ne kadar?", None)
     assert not ajan.belge_gerekli_mi("bu ihalede ihale tarihi 15.12.2026 teklif geçerlilik 90 gün, geçici teminat "

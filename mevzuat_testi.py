@@ -109,6 +109,12 @@ TESTLER = [
      {"var_biri": ["sınır değer"], "kaynak": [("Yapım İşleri İhaleleri Uygulama Yönetmeliği", "56")]}),
     ("Kesin teminat ne zaman iade edilir?",                          # kapsam dışı: kural yolu değil
      {"bulamadi_ya_da_kaynak": True, "yok": ["Bu hesap yalnızca teminatın"]}),
+    ("üstündeyiz",                                                   # Erdem denemesi: tek kelimelik takip cevabı
+     {"gecmis": [{"role": "user", "content": "Hizmet alımı, teklifimiz 1.600.000 TL, yaklaşık maliyet 1,9 milyon. "
+                                             "Kesin teminat ne kadar?"},
+                 {"role": "assistant", "content": "Hizmet alımında kesin teminat teklifinizin sınır değere göre durumuna "
+                                                  "bağlı. Teklifiniz sınır değerin altında mı, üstünde mi?"}],
+      "var": ["96.000,00 TL"], "yok": ["171.000"]}),
 ]
 
 

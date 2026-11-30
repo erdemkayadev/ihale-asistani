@@ -531,6 +531,8 @@ TEM_KAPSAM_DISI = re.compile(r"kabul edil|hangi deger|iade|geri al|gelir kayd|ir
                              r"cozdur|kimden|muhatab|ek kesin|fiyat fark|alt yuklenici|is ortakligi|ortak girisim|"
                              r"konsorsiyum|kismi teklif|cerceve anlasma|yerli istekli|teknolojik|sozlesme imzala")
 TEM_ISTISNA = re.compile(r"pazarlik|21\s*/?\s*\(?[bcf]\b|21 inci madde")
+KISA_SINIR = re.compile(r"^\W*(?:evet\W+|hayir\W+)?(?:teklif\w*\s+)?(alt|ust|uzer)\w*\W*$")   # "üstündeyiz" tek başına
+YANLIS_9 = re.compile(r"%\s*9|yuzde\s*9|yuzde dokuz|sinir deger")   # mal/danışmanlıkta olmayan kuralı varsayan soru
 TAKIP_EN_COK = 12                                                   # takip cevabı kısa olur ("sınır değerin altındayız")
 TEM_KAPSAM = ("Bu hesap yalnızca teminatın oranını/tutarını ya da süresini kodla hesaplar; teminat olarak kabul edilen "
               "değerler, mektubun biçimi ve ihale dokümanındaki özel hükümler ayrıca kontrol edilmelidir.")
@@ -552,6 +554,12 @@ def teminat_turu(metin):
     return None                                                     # ikisi birden / belirsiz: model yolu
 
 
+def _kisa_sinir(metin):
+    """Takip cevabı sadece "altındayız" / "üstündeyiz" ise True / False; değilse None (soru sınır değeri sormuştu)."""
+    m = KISA_SINIR.match(kurallar.sade(metin))
+    return None if not m else m.group(1) == "alt"
+
+
 def teminat_takip_mi(metinler):
     """Şimdiki mesaj, bir önceki teminat sorusunun eksik bilgisini veren kısa bir cevap mı ("sınır değerin altındayız",
     "hizmet alımı", "yaklaşık maliyet 4 milyon")? Kendi teminat sorusu olan mesaj YENİ sorudur (karışmasın)."""
@@ -559,7 +567,7 @@ def teminat_takip_mi(metinler):
         return False
     if len(metinler[0].split()) > TAKIP_EN_COK:
         return False
-    return bool(kurallar.teminat_bilgileri(metinler[0]) or is_turu_bul(metinler[0])
+    return bool(kurallar.teminat_bilgileri(metinler[0]) or is_turu_bul(metinler[0]) or _kisa_sinir(metinler[0]) is not None
                 or TUR_IPUCU_SADE.search(kurallar.sade(metinler[0])))
 
 
@@ -575,8 +583,13 @@ def teminat_cevabi(is_turu, metinler, bugun, db, tur_notu=None):
     b = {}
     for m in kaynak_metin:                                          # tutar/tarih sadece kullanıcının kendi mesajlarından
         b.update(kurallar.teminat_bilgileri(m, bugun))
+    if len(kaynak_metin) == 2 and "sinir_alti" not in b and _kisa_sinir(metinler[0]) is not None:
+        b["sinir_alti"] = _kisa_sinir(metinler[0])                  # "üstündeyiz": önceki sorunun sınır değer sorusuna cevap
     istisna = any(TEM_ISTISNA.search(kurallar.sade(m)) for m in kaynak_metin)
     r = kurallar.teminat_hesapla(tur, is_turu, b, istisna=istisna)
+    if tur == "kesin" and is_turu in ("mal", "danismanlik") and any(YANLIS_9.search(kurallar.sade(m)) for m in kaynak_metin):
+        r["metin"] += (f"\n\nDikkat: {kurallar.TUR_ADI[is_turu].lower()}nda sınır değere göre yaklaşık maliyetin %9 kuralı "
+                       "yok; o kural hizmet alımı ve yapım işlerinde geçerli.")   # yanlış öncül açıkça düzeltilir
     if tur_notu:
         r["varsayimlar"].insert(0, tur_notu)
     etkin = kurallar.etkin_kurallar(db)
