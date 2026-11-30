@@ -208,6 +208,10 @@ MEVZUAT SORU-CEVABI YAPILDI (2026-12-01, A aşaması; tasarım docs/superpowers/
   cümlesi silinir, model kullanıcıdan mevzuat metni isteyemez, iş türü belirsiz + türe özgü konu -> modelsiz soru,
   geçmiş tarih + güncel metin -> her zaman uyarı, tür/tarih KULLANICININ metninden (model gün uyduramaz).
   Belge yokken "yükleyin" sadece belirli belgeye atıfta (ajan.belge_gerekli_mi; SARTNAME_SORUSU kaldırıldı).
+  Erdem denemesi sonrası (2026-12-01): etiket "(güncel metin)" / "(güncel metin, yürürlük gg.aa.yyyy)" (kanunda 2002
+  ilk yayın tarihi yanıltıyordu); ek adı okunur ("… eki: Tip İdari Şartname (Pazarlık, 21/b-c-f)"; ekran adı ayrı,
+  dizinlenmiş metin aynı -> yeniden dizinleme yok); eksik bilgide önce kural sonra soru; geçmiş tarihte modele
+  "o tarihte de böyleydi deme" notu; başlık eşleşmesinde dolgu kelimeler (gösteren, ilişkin…) sayılmaz; Dayanak satırı yok.
   Ertelenen küçükler: aynı maddeden iki alıntıda etiket iki kez; iş türüne özgü yönetmelik hükmü (hizmet %9) varken
   model bazen sadece kanunun genel aralığını veriyor (talimatla iyileştirilebilir).
 SIRADAKİ: B aşaması (2022+ eski sürümler, ~$0,18, onayla) ya da hesaplamalar (sınır değer vb., formül tebliğden) ya da

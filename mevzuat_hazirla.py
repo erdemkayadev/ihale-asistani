@@ -138,6 +138,30 @@ def _sade_ad(belge):
     return ad or belge["baslik"]
 
 
+EK_TURLERI = [("standart form", "Standart Formlar"), ("genel şartname", "Genel Şartname"),
+              ("münferit", "Münferit Sözleşme"), ("çerçeve anlaşma", "Çerçeve Anlaşma"), ("sözle", "Tip Sözleşme"),
+              ("ön yeterlik", "Tip Ön Yeterlik Şartnamesi"), ("yeterlik", "Tip Ön Yeterlik Şartnamesi"),
+              ("idari", "Tip İdari Şartname"), ("açık", "Tip İdari Şartname"), ("pazarlık", "Tip İdari Şartname"),
+              ("belli", "Tip İdari Şartname"), ("şartname", "Tip Şartname")]   # ilk eşleşen (sıra önemli)
+EK_USULU = [("elektronik", "Elektronik İhale"), ("açık", "Açık İhale"), ("belli", "Belli İstekliler"),
+            ("pazarlık", "Pazarlık")]
+
+
+def ek_adi(stem):
+    """Ek dosya adından okunur ad: '2- Yapım Açık' -> 'Tip İdari Şartname (Açık İhale)'; '7- Yapım Sözleşme' ->
+    'Tip Sözleşme'. Tanınmazsa baştaki numara atılmış dosya adı."""
+    k = rag._kucuk(stem).replace("sartname", "şartname").replace("sozles", "sözleş").replace("acik", "açık")
+    k = k.replace("pazarlìk", "pazarlık").replace("anlasma", "anlaşma").replace("_", " ")
+    tur_ = next((ad for kelime, ad in EK_TURLERI if kelime in k), None)
+    if not tur_:
+        return re.sub(r"^\s*(ek[\s-]*)?\d+\s*[-–.]\s*", "", stem, flags=re.IGNORECASE).strip()
+    usul = next((ad for kelime, ad in EK_USULU if kelime in k), None) if tur_ == "Tip İdari Şartname" else None
+    if usul == "Pazarlık":                                          # iki ayrı pazarlık şartnamesi: 21/b-c-f ve 21/a-d-e
+        bent = re.search(r"\(?([a-f])\)?\s*\(?([a-f])\)?\s*\(?([a-f])?\)?(?=\W*(?:tip|idari|şartname|$))", k.split("pazarlık", 1)[1])
+        usul += f", 21/{'-'.join(x for x in bent.groups() if x)}" if bent else ""
+    return f"{tur_} ({usul})" if usul else tur_
+
+
 def dokumanlar(belge):
     """Belgenin dizinlenecek metinleri: ana metin ve ekler (boş form ve mülga ekler atlanır).
     Döner: [{id, ust_id, dosya, ek, ad, tur, is_turu, yururluk, rg_tarih, rg_sayi, kaynak_url, metin}]."""
@@ -146,14 +170,16 @@ def dokumanlar(belge):
         if len(govde.strip()) < EN_KISA_DOSYA or "mülga" in rag._kucuk(dosya):
             continue
         ek = bool(EK_DOSYA.search(Path(dosya).stem))
-        ad = _sade_ad(belge)
-        if ek:                                                      # "Mal Alımı … Yönetmeliği - EK-2 Mal Açık İhale Tip İdari Şartname"
-            ad = f"{ad} - {re.sub(r'[_]+', ' ', Path(dosya).stem).strip()}"
+        ad = metin_adi = _sade_ad(belge)
+        if ek:
+            metin_adi = f"{ad} - {re.sub(r'[_]+', ' ', Path(dosya).stem).strip()}"   # parça başlığı (dizinlenmiş metin: DEĞİŞMEZ)
+            ad = f"{ad} eki: {ek_adi(Path(dosya).stem)}"            # ekranda: "… Yönetmeliği eki: Tip İdari Şartname (Açık İhale)"
         govde = OZEL_BOSLUK.sub(" ", govde)                         # "Madde\xa01\xa0-": bölünmez boşluk madde bulucuyu şaşırtıyor
         kes = govde.find("İŞLENEMEYEN HÜKÜMLER")                    # kanun metinlerinin sonundaki başka kanun maddeleri
         kok = belge["baslik"].strip() if belge["baslik"].strip() in ZINCIR else _sade_ad(belge)   # "Kanunlar"/"Esaslar" ortak başlık
         zincir = kok + (f" | {Path(dosya).stem}" if ek else "")    # aynı belgenin sürümlerini bağlar
         sonuc.append({"id": yol.stem, "ust_id": belge["id"], "zincir": zincir, "dosya": dosya, "ek": ek, "ad": ad,
+                      "metin_adi": metin_adi,
                       "tur": tur(belge, dosya), "is_turu": is_turu(belge), "yururluk": yururluk(belge, dosya),
                       "rg_tarih": belge.get("rg_tarih"), "rg_sayi": belge.get("rg_sayi"),
                       "kaynak_url": belge.get("url") or KAYNAK + belge["id"],
@@ -272,7 +298,8 @@ def parcala(metin, dok):
         if MULGA_FIKRA.fullmatch(govde.strip()):                    # "(4) (Mülga: RG-…)": içi boş, alıntılanırsa yanıltır
             return
         for p in _paketle(govde.strip()):                           # yine uzunsa satır/cümle sınırından
-            ust = f"{dok['ad']} - Madde {madde}" + (f" - {bolum}" if bolum else "") if madde else dok["ad"]
+            adi = dok.get("metin_adi", dok["ad"])                     # dizinlenmiş başlık biçimi (ekran adı ayrı)
+            ust = f"{adi} - Madde {madde}" + (f" - {bolum}" if bolum else "") if madde else adi
             parcalar.append({"madde": madde, "fikra": fikra, "bolum": bolum or "", "metin": f"{ust}\n{p}",
                              "atiflar": atiflar(p)})
 

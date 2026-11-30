@@ -150,6 +150,8 @@ if kos("ara"):
     assert any(s["belge_id"] == "kanun_4734__0" and s["madde"] == "43" for s in kt), [(s["ad"][:25], s["madde"]) for s in kt]
     gt_ = mevzuat.ara("geçici teminat oranı nedir", None, B)
     assert any(s["belge_id"] == "kanun_4734__0" and s["madde"] == "33" for s in gt_), [(s["ad"][:25], s["madde"]) for s in gt_]
+    ide = mevzuat.ara("İş deneyim belgem 2010 tarihli, mal alımı ihalesinde geçerli mi?", "mal", B)   # Erdem'in denemesi
+    assert any(s["belge_id"] == "1550__7" and s["madde"] == "37" for s in ide), [(s["ad"][:25], s["madde"]) for s in ide]
     print("ara: hepsi geçti")
 
 
@@ -178,6 +180,12 @@ if kos("hazirla"):
     for s, beklenen_ in [("Ek-1: YAPIM İŞLERİNDE BENZER İŞ GRUPLARI LİSTESİ", True), ("EK", True), ("EK-1", True),
                          ("EKLER", True), ("Ek-1’de yer alan listedeki işlerle ilgili", False), ("Ekler kısmında", False)]:
         assert bool(mh.EK_BASLIGI.search(s)) == beklenen_, s
+    ekler = {d_["dosya"]: d_["ad"] for b in (kat["1565"], kat["1550"], kat["1544"]) for d_ in mh.dokumanlar(b) if d_["ek"]}
+    assert ekler["2- Yapım Açık.docx"] == "Yapım İşleri İhaleleri Uygulama Yönetmeliği eki: Tip İdari Şartname (Açık İhale)", ekler
+    assert ekler["EK-7- Mal Tip Sözlesme.doc"] == "Mal Alımı İhaleleri Uygulama Yönetmeliği eki: Tip Sözleşme"
+    assert ekler["Ek 8 Hizmet Genel Şartname.doc"] == "Hizmet Alımı İhaleleri Uygulama Yönetmeliği eki: Genel Şartname"
+    d_ek = next(d_ for d_ in mh.dokumanlar(kat["1565"]) if d_["dosya"] == "2- Yapım Açık.docx")
+    assert mh.parcala(d_ek["metin"], d_ek)[3]["metin"].startswith("Yapım İşleri İhaleleri Uygulama Yönetmeliği - 2- Yapım Açık")   # arama metni AYNI (yeniden dizinleme yok)
     zincirler = [d_["zincir"] for b in mh.guncel_belgeler(katalog, bugun=date(2026, 12, 1)) for d_ in mh.dokumanlar(b)]
     assert len(zincirler) == len(set(zincirler)), [z for z in zincirler if zincirler.count(z) > 1]   # zincir çakışması yok
     print("hazirla (sıra): hepsi geçti")
@@ -214,7 +222,21 @@ if kos("cevap"):
     # 1) doğru alıntı: etiketi ve tarih notunu kod koyar
     r = kos_(S, [lambda g: {"bulundu": True, "cevap": "Geçici teminat teklif bedeline göre hesaplanır.", "sonuc": None,
                             "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])
-    assert r["bulundu"] and r["kaynaklar"] and "tarihli metin" in r["kaynaklar"][0]["etiket"], r
+    assert r["bulundu"] and r["kaynaklar"] and "metin" in r["kaynaklar"][0]["etiket"], r
+    # Erdem'in denemesi: kanun etiketi "22.01.2002 tarihli metin" yanıltıcı (güncel metin); ek etiketi açık olmalı
+    k_ = {"ad": "4734 sayılı Kamu İhale Kanunu", "madde": "55", "fikra": "", "bolum": "", "guncel": True, "tur": "kanun",
+          "yururluk_bas": date(2002, 1, 22)}
+    assert mevzuat.etiket(k_) == "4734 sayılı Kamu İhale Kanunu, Madde 55 (güncel metin)", mevzuat.etiket(k_)
+    y_ = {**k_, "ad": "Mal Alımı İhaleleri Uygulama Yönetmeliği", "tur": "yonetmelik", "yururluk_bas": date(2026, 5, 9)}
+    assert mevzuat.etiket(y_) == "Mal Alımı İhaleleri Uygulama Yönetmeliği, Madde 55 (güncel metin, yürürlük 09.05.2026)"
+    # eksik bilgi: model kural + açıklama verdiyse önce o yazılır, soru sonra (kullanıcı kuralı görsün)
+    r_eb = kos_(S + " benim teklifime uygun mu", [lambda g: {"bulundu": True, "cevap": "Kurala göre teminat teklif bedeline göre belirlenir.",
+                 "sonuc": None, "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}],
+                 "eksik_bilgi": "Teklif bedeliniz ne kadar?"}])
+    assert r_eb["soru_sor"] == "Teklif bedeliniz ne kadar?" and r_eb["cevap"].startswith("Kurala göre") \
+        and "Teklif bedeliniz ne kadar?" in r_eb["cevap"] and r_eb["kaynaklar"], r_eb
+    r = kos_(S, [lambda g: {"bulundu": True, "cevap": "Geçici teminat teklif bedeline göre hesaplanır.", "sonuc": None,
+                            "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])   # sonraki kontroller için
     assert "Kurul kararlarına bakılmadı" in r["cevap"] and "karar desteğidir" in r["cevap"].lower()
     assert "henüz yüklü değil" not in r["cevap"]                             # bugünün sorusunda eski sürüm notu yok
     # 2) uydurma alıntı: bir kez düzelttirilir, yine uydurmaysa "bulamadım"
@@ -237,6 +259,8 @@ if kos("cevap"):
     r = kos_("2023'teki hizmet alımı ihalemde geçici teminat oranı", [lambda g: {"bulundu": True, "cevap": "Açıklama.",
               "sonuc": None, "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])
     assert "henüz yüklü değil" in r["cevap"], r["cevap"]
+    assert "o tarihte de" in cagri[0] and "güncel" in cagri[0].split("SORU:")[0][-600:], cagri[0][-400:]   # modele not gitti
+    assert "Dayanak:" not in r["cevap"]                                       # etiketlerde zaten var; tekrar satırı yok
     # 7) cevap metninde dayanakta olmayan sayı: bir kez düzelttirilir; yine varsa cevap metni gösterilmez
     say = lambda g: {"bulundu": True, "cevap": "Bu oran %77 olarak uygulanır.", "sonuc": None,
                      "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}

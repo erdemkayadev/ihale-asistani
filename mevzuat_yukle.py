@@ -40,8 +40,8 @@ def belgeleri_yaz(db, sinir=None):
         eski = db.execute("SELECT madde, fikra, bolum, metin, embedding FROM mevzuat_parca WHERE belge_id = %s ORDER BY sira",
                           (d["id"],)).fetchall()
         if eski and [tuple(r[:4]) for r in eski] == [(x["madde"], x["fikra"], x["bolum"], x["metin"]) for x in parcalar]:
-            db.execute("UPDATE mevzuat_belge SET baslik = %s, kik_id = %s WHERE id = %s",   # zincir bilgisi güncel kalsın
-                       (d["zincir"], d["ust_id"], d["id"]))
+            db.execute("UPDATE mevzuat_belge SET baslik = %s, kik_id = %s, ad = %s WHERE id = %s",   # zincir ve ekran adı güncel
+                       (d["zincir"], d["ust_id"], d["ad"], d["id"]))
             continue                                                # parçalar değişmemiş: dokunma
         vektor = {r[3]: r[4] for r in eski if r[4] is not None}     # metni aynı kalan parçanın vektörü korunur (iki kez ödeme yok)
         with db.transaction():                                      # belge ve parçaları ya hep birlikte ya hiç

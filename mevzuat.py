@@ -92,6 +92,10 @@ def _satirlar(db, sql, param):
 BASLIK_SIRASI = {"kanun": 0, "yonetmelik": 1, "teblig": 2, "esas": 3, "karar": 4}   # başlık eşleşmesinde öncelik
 
 
+BASLIK_DOLGU = {"gösteren", "ilişkin", "dair", "hakkında", "olan", "ile", "veya", "için", "gibi", "yapılacak",
+                "yapılması", "edilecek", "belirlenmesi"}             # başlıkta anlam taşımayan kelimeler ("İş deneyimini GÖSTEREN belgeler")
+
+
 def _kok(kelime):
     """Kaba Türkçe kök: ilk 5 harf ('teminatı' ~ 'teminat', 'oranı' ~ 'oran')."""
     return kelime[:5]
@@ -105,7 +109,7 @@ def _baslik_eslesen(db, soru, param, en_cok=2):
                                 ORDER BY p.sira""", param)
     uyan, gorulen = [], set()
     for s in adaylar:
-        kelimeler = KELIME.findall(rag._kucuk(s["bolum"]))
+        kelimeler = [k for k in KELIME.findall(rag._kucuk(s["bolum"])) if k not in BASLIK_DOLGU]   # anlam taşıyan kelimeler
         anahtar = (s["belge_id"], s["madde"])
         if len(kelimeler) >= 2 and anahtar not in gorulen and all(_kok(k) in sorudaki for k in kelimeler):
             gorulen.add(anahtar)
@@ -174,12 +178,15 @@ KURALLAR:
    (en az bir tam cümle; kelime değiştirme, özetleme, birleştirme yok).
 3. cevap: 2-4 cümle açıklama. Oran, süre ve tutarları alıntıdaki gibi RAKAMLA yaz ("% 3", "10 gün", "800.366 TL";
    "yüzde üç" diye yazıya çevirme). Sadece alıntıladığın metindeki sayıları kullan; madde numarası ya da belge adı yazma
-   (etiketleri program koyar). "Yönetmeliğe göre" gibi genel ifadeler kullanabilirsin.
+   (etiketleri program koyar). "Yönetmeliğe göre" gibi genel ifadeler kullanabilirsin. Kullanıcının durumunu
+   belirleyen sınırı (süre, oran, tutar: "son 5 yıl", "% 3") cevap cümlesinde açıkça yaz; sadece alıntıya bırakma.
 4. sonuc: kullanıcı kendi durumunu sorduysa ("uygun mu", "geçerli mi", "yeterli mi") ve sonuç SADECE alıntılardan
    doğrudan çıkıyorsa tek cümlelik sonuç; çıkmıyorsa ya da kullanıcı durum sormadıysa null.
-5. eksik_bilgi: kullanıcının KENDİ DURUMUNA cevap vermek için gereken bilgi soruda yoksa (iş türü, belge türü, tutar)
-   onu soran tek bir soru; aksi hâlde null. eksik_bilgi varsa sonuc null olmalı. Kullanıcıdan mevzuat metni ya da
-   belge İSTEME; metnin hangi tarihe ait olduğu ve eski sürüm uyarısı programın işidir, sen elindeki metinle cevapla.
+5. ÖNCE kuralı ve kullanıcının verdiği bilgilerle çıkan sonucu yaz (gerekirse koşullu: "belgenizdeki işin kesin kabulü
+   son 5 yıl içinde değilse kullanılamaz"). eksik_bilgi: sadece cevap için ZORUNLU olan ve kullanıcının bilebileceği
+   bir bilgi soruda yoksa (iş türü, belge türü, tutar, kabul tarihi) onu soran tek bir soru; aksi hâlde null.
+   eksik_bilgi varsa sonuc null olmalı ama cevap alanına kuralı yine yaz. Kullanıcıdan mevzuat metni ya da belge
+   İSTEME; metnin hangi tarihe ait olduğu ve eski sürüm uyarısı programın işidir, sen elindeki metinle cevapla.
 6. Tutarlar (limit, eşik, parasal sınır) her yıl Eşik Değerler ve Parasal Limitler Tebliği ile güncellenir: tutar
    sorusunda o tebliğdeki rakamı esas al; kanundaki eski rakamı güncel diye verme. Tebliğ tutarları "4734 sayılı
    Kanunun 22 nci maddesinin birinci fıkrasının (d) bendinde belirtilen …" diye yazar: bu, o bendin GÜNCEL tutarıdır.
@@ -231,11 +238,22 @@ def _tarih_yazi(t):
     return t.strftime("%d.%m.%Y") if t else "?"
 
 
+def _metin_turu(p):
+    """Etiketteki metin bilgisi: güncel kanun -> 'güncel metin' (değişiklikler işlenmiş; 2002 ilk yayın tarihi yanıltır);
+    güncel yönetmelik/tebliğ -> 'güncel metin, yürürlük 09.05.2026'; eski sürüm (B) -> '15.03.2023 tarihli metin'."""
+    if p.get("guncel") and p.get("tur") == "kanun":
+        return "güncel metin"
+    if p.get("guncel"):
+        return f"güncel metin, yürürlük {_tarih_yazi(p['yururluk_bas'])}"
+    return f"{_tarih_yazi(p['yururluk_bas'])} tarihli metin"
+
+
 def etiket(p):
-    """Kaynak etiketi (kod koyar): 'Mal Alımı İhaleleri Uygulama Yönetmeliği, Madde 38 (2) (09.05.2026 tarihli metin)'."""
+    """Kaynak etiketi (kod koyar): 'Mal Alımı İhaleleri Uygulama Yönetmeliği, Madde 38 (2) (güncel metin, yürürlük
+    09.05.2026)'."""
     yer = f", Madde {p['madde']}" + (f" {p['fikra']}" if p["fikra"] else "") if p["madde"] else \
           (f", {p['bolum']}" if p["bolum"] else "")
-    return f"{p['ad']}{yer} ({_tarih_yazi(p['yururluk_bas'])} tarihli metin)"
+    return f"{p['ad']}{yer} ({_metin_turu(p)})"
 
 
 def _girdi(parcalar):
@@ -329,7 +347,10 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
                       "aşağıdaki bilgi GÜNCEL metne göredir ve o tarihte kural farklı olabilir.")
     if not parcalar:
         return {**bos, "cevap": BULUNAMADI + " " + SON_NOT}
-    girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}\n\nSORU: {soru}"
+    gecmis_notu_ = ("\n\nNOT: Kullanıcı geçmiş bir tarihi soruyor ama elimizde sadece GÜNCEL metin var. Kuralı güncel "
+                    "metne göre (şimdiki zamanla) anlat; 'o tarihte de böyleydi' ya da 'o tarihte geçerli oran …ydı' gibi "
+                    "geçmişe dair hüküm verme (program kullanıcıya ayrıca uyarı gösteriyor).") if notlar else ""
+    girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}{gecmis_notu_}\n\nSORU: {soru}"
     model = os.getenv("MODEL")
     sonuc = _eksik_bilgi_suz(_json_iste(TALIMAT, girdi, CEVAP_SEMASI, "mevzuat_cevabi", model=model))
     gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
@@ -344,8 +365,12 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         sonuc = _eksik_bilgi_suz(_json_iste(TALIMAT, duzelt, CEVAP_SEMASI, "mevzuat_cevabi", model=model))
         gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
         supheli = _dogrulanmayan_sayilar(f"{sonuc['cevap']} {sonuc['sonuc'] or ''}", gecerli, soru)
-    if sonuc.get("eksik_bilgi"):                                    # önce kullanıcıya sor; sonuç verilmez
-        return {**bos, "cevap": sonuc["eksik_bilgi"], "soru_sor": sonuc["eksik_bilgi"],
+    if sonuc.get("eksik_bilgi"):                                    # sonuç verilmez; ama kural (doğrulanmışsa) ÖNCE yazılır
+        aciklama = ic_terim_temizle(sonuc["cevap"]) if gecerli else ""
+        if aciklama and _dogrulanmayan_sayilar(aciklama, gecerli, soru):
+            aciklama = ""                                           # sayısı doğrulanamayan açıklama gösterilmez
+        return {**bos, "cevap": "\n\n".join(x for x in (aciklama, sonuc["eksik_bilgi"]) if x),
+                "soru_sor": sonuc["eksik_bilgi"],
                 "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
     if not gecerli:                                                 # doğrulanmış dayanak yok: uydurma yerine "bulamadım"
         return {**bos, "cevap": " ".join([BULUNAMADI] + notlar + [SON_NOT])}
@@ -355,7 +380,6 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         "İlgili mevzuat hükümleri aşağıda alıntılandı."              # sayısı doğrulanamayan açıklama gösterilmez
     sonuc_cumlesi = sonuc["sonuc"] if sonuc["sonuc"] and not _dogrulanmayan_sayilar(sonuc["sonuc"], gecerli, soru) else None
     parcalar_ = [cevap_metni] + ([f"**Sonuç:** {sonuc_cumlesi}"] if sonuc_cumlesi else [])
-    tarihler = sorted({_tarih_yazi(g["parca"]["yururluk_bas"]) for g in gecerli})
-    parcalar_ += notlar + [f"Dayanak: {', '.join(tarihler)} tarihli metin(ler).", SON_NOT]
+    parcalar_ += notlar + [SON_NOT]                                 # metnin türü/tarihi her alıntının etiketinde (tekrar yok)
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": sonuc_cumlesi, "soru_sor": None,
             "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
