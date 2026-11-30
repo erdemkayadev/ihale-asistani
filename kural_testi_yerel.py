@@ -837,4 +837,90 @@ if kos("sinir"):
     finally:
         db.rollback(); db.close()                                   # test satırları DB'de kalmaz
     assert not mevzuat_db.baglan().execute("SELECT 1 FROM mevzuat_belge WHERE baslik = 'zz_test_zincir'").fetchall()
+    # ---- Task 4: saf hesap (sinir.py) ----
+    import random                                                   # özellik testi
+    import sinir                                                    # test edilen modül
+    from decimal import Decimal as D                                # kesin ondalık
+    T = [D(x) for x in "38700 44000 48000 49500 55000 62000 68200 69000 72200 82000 112800 123300".split()]
+    s = sinir.yapim_sd(D(100000), T, D("1.20"))                     # Tebliğ 45.2 örneği
+    assert (s["tort1"], s["sigma"], s["tort2"], s["c"], s["k"], s["sd"]) == \
+           (D("66270.00"), D("20317.05"), D("63237.50"), D("0.632"), D("0.627"), D("52281.00")), s
+    assert s["durum"] == "normal", s                                # olağan hesap
+    assert s["aralik_disi"] == [D(38700), D(123300)] and s["sapma_disi"] == [D(44000), D(112800)], s
+    assert [t for t in T if sinir.konum(t, s) == "alti"] == [D(38700), D(44000), D(48000), D(49500)]
+    assert [t for t in T if sinir.konum(t, s) == "ustu"] == T[4:]   # geri kalanların hepsi üstünde
+    assert abs(s["sd_tam"] - s["sd"]) < D(100), s                   # ara yuvarlamasız hesap yakın
+    assert sinir.yapim_sd(D(100000), [D(70000)], D(1))["durum"] == "tek"
+    tek = sinir.yapim_sd(D(100000), [D(70000)], D(1))               # tek teklif: Tort2 = o teklif
+    assert tek["tort2"] == D("70000.00") and tek["c"] == D("0.700"), tek
+    bos = sinir.yapim_sd(D(100000), [D(30000), D(130000)], D(1))    # aralıkta teklif yok
+    assert bos["sd"] == D("40000.00") and bos["sd_tam"] == D("40000.00") and bos["durum"] == "aralik_bos", bos
+    assert sinir.yapim_sd(D(100000), [], D(1))["durum"] == "aralik_bos"   # boş liste
+    sinirda = sinir.yapim_sd(D(100000), [D(40000), D(120000)], D(1))   # %40 ve %120 tam sınır: dahil
+    assert sinirda["aralik_disi"] == [] and sinirda["durum"] == "normal", sinirda
+    taban = sinir.yapim_sd(D(100000), [D(40000), D(41000), D(42000)], D("1.20"))   # hesap %40 altına düşer
+    assert taban["durum"] == "taban" and taban["sd"] == D("40000.00"), taban
+    assert sinir.konum(D(40000), taban) == "esit"                   # sınır değere eşit: altında sayılmaz
+    ayni = sinir.yapim_sd(D(100000), [D(80000)] * 3, D(1))          # aynı tutarlı teklifler: σ = 0
+    assert ayni["sigma"] == D("0.00") and ayni["tort2"] == D("80000.00"), ayni
+    for kotu in ((D(0), [D(1)], D(1)), (D(100), [D(50)], D(0)), (D(-5), [], D(1))):
+        try:
+            sinir.yapim_sd(*kotu); assert False, kotu               # geçersiz girdi hata vermeli
+        except ValueError:
+            pass
+    h = sinir.hizmet_sd(D(1000000), [D(x) for x in (700000, 800000, 900000, 550000, 1050000)], D("0.78"))
+    assert h["sd"] == D("663000.00") and h["disarida"] == [D(550000), D(1050000)], h
+    assert h["sayilan"] == [D(700000), D(800000), D(900000)] and h["ortalama"] == D(850000), h
+    assert sinir.hizmet_sd(D(1000000), [D(600000), D(1000000)], D("0.78"))["sayilan"] == [D(600000), D(1000000)]   # sınırlar dahil
+    hb = sinir.hizmet_sd(D(1000000), [D(500000)], D("0.78"))         # sayılan yok: SD = YM × R
+    assert hb["sd"] == D("780000.00") and hb["durum"] == "sayilan_yok", hb
+    hy = sinir.hizmet_sd(D("1000000.01"), [D("700000.03")], D("0.77"))   # kuruşa yarım yukarı
+    assert hy["sd"] == D("654500.02"), hy                           # (1000000,01+700000,03)/2×0,77 = 654500,0154
+    try:
+        sinir.hizmet_sd(D(1000000), [], D(0)); assert False         # R sıfır olamaz
+    except ValueError:
+        pass
+    # konum: 1 kuruştan yakın ya da iki hesap farklı taraftaysa "sinirda"
+    assert sinir.konum(D("52281.00"), s) in ("esit", "sinirda") and sinir.konum(D("52280.995"), s) == "sinirda"
+    assert sinir.konum(D("52280.99"), {"sd": D("52281.00"), "sd_tam": D("52281.00")}) == "alti"
+    assert sinir.konum(D("52281.01"), {"sd": D("52281.00"), "sd_tam": D("52281.00")}) == "ustu"
+    assert sinir.konum(D("52281.00"), {"sd": D("52281.00"), "sd_tam": D("52281.00")}) == "esit"
+    assert sinir.konum(D("52281.00"), {"sd": D("52281.50"), "sd_tam": D("52280.50")}) == "sinirda"   # iki hesap ayrı taraf
+    # teklifsiz sınırlar
+    th = sinir.sinirlar_teklifsiz("hizmet", D(1000000), r=D("0.78"))
+    assert th == {"alt": D("468000.00"), "ust": D("780000.00")} or (th["alt"] == 468000 and th["ust"] == 780000), th
+    ty = sinir.sinirlar_teklifsiz("yapim", D(100000), n=D(1))
+    assert ty["alt"] == 40000 and (ty["ust"] is None or ty["ust"] == D("85500")), ty
+    # özellik testi: 2000 rastgele küme (kenarlar ağır). Yapımda alt<=sd<=ust+0,01; hizmette alt<sd<=ust.
+    random.seed(1)
+    en_buyuk = D(0)                                                 # gözlenen en büyük SD / (YM/N)
+    for i in range(2000):
+        ym = D(random.randint(10000, 900000000)) + D(random.randint(0, 99)) / 100   # kuruşlu YM
+        n = random.choice([D("0.90"), D("1.00"), D("1.10"), D("1.20")])
+        r = random.choice([D("0.72"), D("0.74"), D("0.77"), D("0.78"), D("0.87")])
+        adet = random.randint(0, 15)
+        tur = i % 4                                                 # 0 düzgün, 1 %40/%120 kenarı, 2 C≈1,2, 3 karışık
+        oranlar = []
+        for _ in range(adet):
+            if tur == 0:
+                o = random.uniform(0.30, 1.30)
+            elif tur == 1:
+                o = random.choice([0.40, 1.20, 0.60, 1.00]) + random.choice([-1, 0, 1]) * random.choice([0, 1e-7, 1e-5, 1e-3])
+            elif tur == 2:
+                o = random.uniform(1.19, 1.20)
+            else:
+                o = random.choice([random.uniform(0.39, 0.41), random.uniform(1.195, 1.2001), random.uniform(0.5, 1.1)])
+            oranlar.append(o)
+        tk = [(ym * D(repr(o))).quantize(D("0.01")) for o in oranlar]   # kuruşlu teklifler
+        y = sinir.yapim_sd(ym, tk, n)
+        sy = sinir.sinirlar_teklifsiz("yapim", ym, n=n)
+        for deger in (y["sd"], y["sd_tam"]):
+            assert deger >= sy["alt"], (ym, tk, n, y)               # alt sınır kesin
+            if sy["ust"] is not None:
+                assert deger <= sy["ust"] + D("0.01"), (ym, tk, n, y, sy)   # üst sınır kesin
+        en_buyuk = max(en_buyuk, y["sd"] / (ym / n))
+        hz = sinir.hizmet_sd(ym, tk, r)
+        sh = sinir.sinirlar_teklifsiz("hizmet", ym, r=r)
+        assert sh["alt"] < hz["sd"] <= sh["ust"], (ym, tk, r, hz, sh)
+    print("sinir: rastgele en büyük SD/(YM/N) =", en_buyuk.quantize(D("0.000001")))
     print("sinir: hepsi geçti")
