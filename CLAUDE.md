@@ -216,6 +216,35 @@ MEVZUAT SORU-CEVABI YAPILDI (2026-12-01, A aşaması; tasarım docs/superpowers/
   model bazen sadece kanunun genel aralığını veriyor (talimatla iyileştirilebilir).
 SIRADAKİ: B aşaması (2022+ eski sürümler, ~$0,18, onayla) ya da hesaplamalar (sınır değer vb., formül tebliğden) ya da
   API brainstorming (FastAPI kararı).
+MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod yazılmadı):
+  Erdem'in denemesi: "İş deneyim belgem 2010 tarihli, geçerli mi?" -> "mal". Alıntılar doğruydu ama model Geçici Madde
+  2/14'ü (eski düzenlenmiş belgeler kullanılabilir) 5 yıl şartının istisnası sandı. Doğrusu: belge tarihi >= kesin
+  kabul tarihi, yani kabul en geç 2010 -> Madde 37/1 "son beş yıl" şartını sağlamaz; geçici madde biçimle ilgili, süreyi
+  kaldırmaz. Bu hata türü (çok adımlı hukuki çıkarım) koddaki alıntı doğrulamasıyla yakalanmıyor.
+  Erdem: "insanlar bu cevaplarla ihaleye girecek, mantık hatası ~0 olmalı". Söylenen: %0,01'i bir dil modeliyle garanti
+  etmek de ölçmek de mümkün değil (ölçmek için ~30.000 doğrulanmış soru gerekir). Kabul edilen yön, 3 katman:
+  1) KURAL MOTORU: en sık/riskli soru türlerinin kuralı mevzuattan bir kez çıkarılır, KOD hesaplar, testle sabitlenir
+     (ör. iş türüne göre iş deneyimi süresi + belge tarihinden kabul tarihi çıkarımı). Model sadece anlatır + alıntılar.
+  2) Kalan sorular: bugünkü alıntılı model cevabı, ama "yorum" olarak işaretli, emin değilse emin gibi konuşmaz.
+  3) ZORLAYICI TEST: DeepEval (GitHub 19.7k yıldız, Apache-2.0, Python) çerçeve + geliştirmede Claude alt ajanları hakem
+     ve tuzaklı soru üretici (OpenAI maliyeti yok); bulunan her hata kalıcı teste ya da kural motoruna. promptfoo
+     (27.8k, MIT, Node) alternatif. Satış öncesi bir ihale uzmanı kural motorunu ve örnek seti onaylamalı.
+  Brainstorming'de açık soru: kural motoruna İLK girecek 5-10 konu. Erdem'in verdiği kaynaklar:
+  - Uzmanlık tezi (Ülkü Boyraz, İLBANK 2018, "Mal ve Hizmet Alımlarında Şartnamelerin Önemi"): Kurul iptal nedenleri
+    hep belge ÇELİŞKİSİ: idari-teknik şartname, idari şartname-ilan (teklif geçerlilik 60/45 gün, iş deneyimi, birim
+    fiyat/götürü bedel), idari şartname-standart form (teklif mektubu türü, geçici teminat mektubu muhatabı, teklif
+    cetvelinde ücret grupları), götürü bedelde iş artışı hükmü (KİSK'e aykırı), teknik şartname-İş Kanunu (işe alma/
+    çıkarma idarede), firmayı işaret eden şart (imalathane 50 km), belirsiz iş süresi, eksik asgari işçilik verisi
+    (yol ücreti), alt yüklenici yasağı-KİGT çelişkisi, EKAP ile satılan doküman farkı. İsteklinin kendi hataları:
+    geçici teminat mektubu muhatabı (2008 düzeltici işlem, 2018 iptal), teklif zarfında ihale saati yok (zorunlu değil).
+    Tezdeki süre/oran rakamları 2018 tarihli: kullanmadan önce güncel mevzuattan (bizim DB) doğrulanmalı.
+  - Mahmut Honca (Uzman İhale) yazısı, sık uyuşmazlıklar: eksik/yanlış teklif, yeterlik kriterine uymama, yanlış
+    değerlendirme, şeffaflık ihlali, sonuç bildirimi hataları, rakip itirazı, sözleşme yorumu, teslim süresi, şartnameye
+    aykırılık; personel hataları: yanlış usul, EKAP kullanıcı hataları, yaklaşık maliyet, gerekçesiz komisyon kararı,
+    doğrudan teminde limit/parçalama.
+  - ihaledergisi.com: bot erişimi 403, okunamadı (engel aşılmaya çalışılmadı). Erdem metin olarak paylaşabilir.
+  Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
+  sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.
 Eski API notları:
 - Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
   yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.
