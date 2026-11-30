@@ -162,7 +162,23 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Değerlendirme: 3-5 kişilik pilot için kullanılabilir; satış için eksikler aşağıda.
 
 ## Sıradaki işler (öncelik sırasıyla)
-YARIN BAŞLA (2026-12-01): API katmanı brainstorming'i (superpowers:brainstorming). Konuşulanlar / kararlar:
+KARAR (Erdem, 2026-11-30 gece): VERİTABANI GEÇİŞİ "C SEÇENEĞİ" - bir seferde tek şey, her adım kendi testiyle:
+  1. PostgreSQL + pgvector Docker'da (Docker Desktop kurulu; yerelde PG 18 de kurulu, çakışmasın diye farklı port).
+     MySQL/Oracle değil: Oracle ücretli; MySQL'de vektör ve benzer yazım (pg_trgm) zayıf. Tek veritabanında her şey.
+  2. MEVZUAT doğrudan pgvector'e (Chroma'ya DEĞİL; çift iş olmasın): madde madde parça, etiketler (belge, madde no,
+     yürürlük başı/sonu, RG tarih/sayı, güncel mi), karma arama (vektör + Türkçe metin), mevzuat_sor aracı, alıntı
+     doğrulama (şartnamedeki gibi), "şu tarihli metne göre" notunu kod koyar. Amaç: teklif verirken "güncel mevzuata
+     uygun mu / eski tarihte hangi kural geçerliydi" sorusu uydurmasız. Hesaplar (sınır değer vb.) kod + tebliğ alıntısı.
+  3. API brainstorming + FastAPI.  4. ihaleler.db -> PostgreSQL (iki DB yan yana, bütün araçlar aynı sorularla
+     karşılaştırılır, rakamlar birebir aynı olunca SQLite bırakılır; tr_kucuk/arama_metni SQL fonksiyonları
+     önceden hesaplanmış sütun olur).  5. Şartname vektörleri pgvector'e (kayıtlı sohbetlerle).
+  Erdem: "uygulama sona gelmeye başlayınca komple PostgreSQL'e geçeriz."
+MEVZUAT İNDİRME (2026-11-30 gece, arka planda): mevzuat_indir.py -> belgeler/mevzuat/ (git dışı). Katalog: 987 belge
+  (sürümleriyle; .docx 552, .zip 320, .pdf 48, .doc 44, .rar 23). Sonuç: belgeler/mevzuat/rapor.txt. .doc ve .rar metne
+  çevrilmedi (çevirici bulunacak). KİK sunucusu eski şifreleme kullanıyor: sadece KİK adreslerinde SECLEVEL=1,
+  sertifika doğrulaması açık. Ücretsiz; OpenAI'ye bir şey gönderilmedi.
+
+YARIN BAŞLA (2026-12-01): önce mevzuat raporu, sonra C seçeneği 1. adım. API notları:
 - Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
   yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.
 - Yönetim paneli: FastAPI'de SQLAdmin (Django admin benzeri) + bize özel ekranlar (bülten durumu, OpenAI maliyeti,
