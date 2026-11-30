@@ -177,8 +177,9 @@ KURALLAR:
    (etiketleri program koyar). "Yönetmeliğe göre" gibi genel ifadeler kullanabilirsin.
 4. sonuc: kullanıcı kendi durumunu sorduysa ("uygun mu", "geçerli mi", "yeterli mi") ve sonuç SADECE alıntılardan
    doğrudan çıkıyorsa tek cümlelik sonuç; çıkmıyorsa ya da kullanıcı durum sormadıysa null.
-5. eksik_bilgi: kullanıcının durumuna cevap vermek için gereken bilgi soruda yoksa (iş türü, belge türü, tarih, tutar)
-   onu soran tek bir soru; aksi hâlde null. eksik_bilgi varsa sonuc null olmalı.
+5. eksik_bilgi: kullanıcının KENDİ DURUMUNA cevap vermek için gereken bilgi soruda yoksa (iş türü, belge türü, tutar)
+   onu soran tek bir soru; aksi hâlde null. eksik_bilgi varsa sonuc null olmalı. Kullanıcıdan mevzuat metni ya da
+   belge İSTEME; metnin hangi tarihe ait olduğu ve eski sürüm uyarısı programın işidir, sen elindeki metinle cevapla.
 6. Tutarlar (limit, eşik, parasal sınır) her yıl Eşik Değerler ve Parasal Limitler Tebliği ile güncellenir: tutar
    sorusunda o tebliğdeki rakamı esas al; kanundaki eski rakamı güncel diye verme. Tebliğ tutarları "4734 sayılı
    Kanunun 22 nci maddesinin birinci fıkrasının (d) bendinde belirtilen …" diye yazar: bu, o bendin GÜNCEL tutarıdır.
@@ -203,6 +204,26 @@ TUR_SORUSU = ("Bu konudaki kurallar iş türüne göre değişiyor. Mal alımı,
 SON_NOT = ("Kurul kararlarına bakılmadı. Bu bilgi karar desteğidir; önemli kararlarda EKAP'tan ve bir uzmandan "
            "doğrulayın.")
 SAYI = re.compile(r"\d+(?:[.,]\d+)*")
+
+IC_TERIM_M = re.compile(r"(?<!yedek )\bparça(?:lar|ları|larda|lara|larında|da|ya|nın)?\b|verilen (?:mevzuat )?metin",
+                        re.IGNORECASE)                              # kullanıcıya görünmemesi gereken iç ifadeler ("yedek parça" hariç)
+CUMLE = re.compile(r"(?<=[.!?])\s+")                                # cümle sınırı
+
+
+BELGE_ISTEGI = re.compile(r"metn|mevzuat|belge(yi|leri)? (paylaş|gönder|yükle)|paylaş|yürürlükte olan", re.IGNORECASE)
+
+
+def _eksik_bilgi_suz(sonuc):
+    """Model kullanıcıdan MEVZUAT METNİ / belge isterse ("o tarihteki metni paylaşır mısınız") bu soru yok sayılır:
+    tarih/sürüm konusu programın işi (eski sürüm uyarısını kod ekler). Kullanıcının durumuna dair sorular kalır."""
+    if sonuc.get("eksik_bilgi") and BELGE_ISTEGI.search(sonuc["eksik_bilgi"]):
+        sonuc["eksik_bilgi"] = None
+    return sonuc
+
+
+def ic_terim_temizle(metin):
+    """İç terim ('verilen parçalar') geçen CÜMLEYİ siler (talimata rağmen model yazarsa). Kalan cümleler korunur."""
+    return " ".join(c for c in CUMLE.split((metin or "").strip()) if c and not IC_TERIM_M.search(c)).strip()
 
 
 def _tarih_yazi(t):
@@ -310,7 +331,7 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         return {**bos, "cevap": BULUNAMADI + " " + SON_NOT}
     girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}\n\nSORU: {soru}"
     model = os.getenv("MODEL")
-    sonuc = _json_iste(TALIMAT, girdi, CEVAP_SEMASI, "mevzuat_cevabi", model=model)
+    sonuc = _eksik_bilgi_suz(_json_iste(TALIMAT, girdi, CEVAP_SEMASI, "mevzuat_cevabi", model=model))
     gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
     supheli = _dogrulanmayan_sayilar(f"{sonuc['cevap']} {sonuc['sonuc'] or ''}", gecerli, soru)
     if (gecersiz or supheli) and not sonuc.get("eksik_bilgi"):      # bir kez düzelttir
@@ -320,7 +341,7 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         if supheli:
             duzelt += "\n- Şu sayılar alıntıladığın metinde yok: " + ", ".join(supheli)
         duzelt += "\nAynı soruyu tekrar cevapla; alıntıları harfi harfine kopyala, sadece alıntılardaki sayıları kullan."
-        sonuc = _json_iste(TALIMAT, duzelt, CEVAP_SEMASI, "mevzuat_cevabi", model=model)
+        sonuc = _eksik_bilgi_suz(_json_iste(TALIMAT, duzelt, CEVAP_SEMASI, "mevzuat_cevabi", model=model))
         gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
         supheli = _dogrulanmayan_sayilar(f"{sonuc['cevap']} {sonuc['sonuc'] or ''}", gecerli, soru)
     if sonuc.get("eksik_bilgi"):                                    # önce kullanıcıya sor; sonuç verilmez
@@ -328,6 +349,8 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
                 "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
     if not gecerli:                                                 # doğrulanmış dayanak yok: uydurma yerine "bulamadım"
         return {**bos, "cevap": " ".join([BULUNAMADI] + notlar + [SON_NOT])}
+    sonuc["cevap"] = ic_terim_temizle(sonuc["cevap"]) or "İlgili mevzuat hükümleri aşağıda alıntılandı."
+    sonuc["sonuc"] = (ic_terim_temizle(sonuc["sonuc"]) or None) if sonuc["sonuc"] else None   # iç terimli sonuç cümlesi atılır
     cevap_metni = sonuc["cevap"] if not _dogrulanmayan_sayilar(sonuc["cevap"], gecerli, soru) else \
         "İlgili mevzuat hükümleri aşağıda alıntılandı."              # sayısı doğrulanamayan açıklama gösterilmez
     sonuc_cumlesi = sonuc["sonuc"] if sonuc["sonuc"] and not _dogrulanmayan_sayilar(sonuc["sonuc"], gecerli, soru) else None

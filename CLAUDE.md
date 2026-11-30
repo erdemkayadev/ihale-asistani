@@ -67,7 +67,8 @@ Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
 - Madde numarası: `ajan.madde_tamamla` model "Madde 20" yazıp alt maddeyi atlarsa doğrulanmış alıntıdaki tek alt
   madde numarasını ekler ("Madde 20.1"; ekliyse "Madde 20’ye (20.1)" — ek uyumu bozulmasın). Birden çok aday varsa dokunmaz.
 - Belge yüklüyken ilk turda araç çağrısı zorunlu (`tool_choice="required"`); "teşekkürler/tamam" gibi kısa mesajlar hariç.
-- Belge yokken şartname konusu sorulursa (`ajan.SARTNAME_SORUSU`) model çağrılmadan yükleme mesajı döner.
+- Belge yokken soru BELİRLİ bir ihaleye/belgeye atıf yapıyorsa ("bu ihalede", "şartnamede"; `ajan.belge_gerekli_mi`)
+  model çağrılmadan yükleme mesajı döner. Genel kural soruları ("teminat oranı") mevzuat_sor'a gider (2026-12-01).
 - Alıntılar belgede birebir doğrulanır (`alinti_belgede_mi`). Madde etiketini kod koyar (`gercek_etiket`).
   "Bu madde boş bırakılmıştır" alıntısı ve başka alıntının içinde geçen alıntı gösterilmez.
 - Sayı kontrolü: cevaptaki sayılar araç çıktılarında yoksa bir kez düzelttirilir, hâlâ varsa uyarı eklenir.
@@ -131,6 +132,8 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe toplu_kontrol.py | grep "İş deneyim belgesi:"                          # ücretsiz kod kontrolü
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
+.venv/Scripts/python.exe mevzuat_testi_yerel.py                                                 # mevzuat, ücretsiz (Docker ihale-pg açık olmalı)
+.venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat, 15 soru (Luna, ~$0,025)
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
 Kurallar:
@@ -185,9 +188,30 @@ POSTGRESQL KURULDU (2026-12-01, C seçeneği 1. adım tamam): Docker konteyneri 
   Python: psycopg[binary], pgvector. load_dotenv stdin'de çalışmaz: load_dotenv(".env").
 MEVZUAT .DOC: mevzuat_doc_cevir.py (Word ile, makrolar kapalı) eski .doc'ları .docx + metne çevirdi; Word'ün
   "Dosya Engelleme" güvenlik ayarı birkaç çok eski formu açmadı (ayar DEĞİŞTİRİLMEDİ; 2009 öncesi, kapsam dışı).
-MEVZUAT KAPSAMI (Erdem kararı): önce A = her belgenin GÜNCEL sürümü (~0,6-1 M token, ~$0,01-0,02), test edilince
-  B = 2022 ve sonrası eski tam metin sürümleri (~6,6 M token, ~$0,13). 2022 öncesi ve değişiklik belgeleri dizinlenmez.
-SIRADAKİ: mevzuat soru-cevabı brainstorming (alıntı biçimi, tarih notu, bulunamazsa ne denir) -> plan -> kod.
+MEVZUAT KAPSAMI (Erdem kararı): önce A = her belgenin GÜNCEL sürümü, test edilince B = 2022 ve sonrası eski tam
+  metin sürümleri. 2022 öncesi ve "değişiklik yapılmasına dair" belgeler dizinlenmez. Türkçe 2,56 karakter/token:
+  B tahmini ~$0,18 (eski tahmin $0,13 yanlıştı).
+MEVZUAT SORU-CEVABI YAPILDI (2026-12-01, A aşaması; tasarım docs/superpowers/specs/2026-12-01-mevzuat-sor-design.md):
+  50 belge (21 KİK belgesi + ekleri), 5761 parça, PostgreSQL'de. Dizinleme toplam ~$0,036. Testler: mevzuat_testi
+  15/15 (son düzeltmeden sonra takılan soru 2/2), veri_testi 11/11, ui_testi 10/10 (Luna).
+  Dosyalar: mevzuat_db.py (şema), mevzuat_hazirla.py (seçim/parçalama, saf), mevzuat_yukle.py (yükle + dizinle,
+  ücretli, tekrar çalıştırılabilir, metni değişmeyen parçanın vektörü korunur), mevzuat.py (arama + cevap),
+  mevzuat_testi_yerel.py (ücretsiz; bölüm: db/hazirla/ara/cevap/ajan), mevzuat_testi.py (ücretli, ~$0,025).
+  Metin değişince: `python mevzuat_indir.py --metin-yenile` sonra `python mevzuat_yukle.py --sadece-metin`, maliyeti
+  ölç, sonra `python mevzuat_yukle.py`.
+  Kurallar (bozma): kapsam açık başlık listesiyle (mevzuat_hazirla.ZINCIR/TUM_GUNCEL/KANUNLAR); kayıpsız parçalama
+  (kapsama >= %97 testli; \xa0, içindekiler, tablo yeri, "EK" başlığı, sadece-başlık parça sorunları çözüldü);
+  baslik = sürüm zinciri anahtarı; arama: iş türü + tarih süzgeci, vektör + Türkçe kelime (RRF), madde no, madde
+  BAŞLIĞI eşleşmesi, atıf, tutar sorusunda Eşik Değerler Tebliği Madde 3 (kanundaki tutarlar eski); cevap: model
+  JSON (cevap/sonuc/dayanaklar/eksik_bilgi), alıntı birebir doğrulanır (yanlış numarada gerçek parça bulunur), bir
+  kez düzelttirme, etiket + tarih kodla, sayılar alıntıda olmalı (yazıyla "beş" = 5; "yüzde" 100 değil), iç terim
+  cümlesi silinir, model kullanıcıdan mevzuat metni isteyemez, iş türü belirsiz + türe özgü konu -> modelsiz soru,
+  geçmiş tarih + güncel metin -> her zaman uyarı, tür/tarih KULLANICININ metninden (model gün uyduramaz).
+  Belge yokken "yükleyin" sadece belirli belgeye atıfta (ajan.belge_gerekli_mi; SARTNAME_SORUSU kaldırıldı).
+  Ertelenen küçükler: aynı maddeden iki alıntıda etiket iki kez; iş türüne özgü yönetmelik hükmü (hizmet %9) varken
+  model bazen sadece kanunun genel aralığını veriyor (talimatla iyileştirilebilir).
+SIRADAKİ: B aşaması (2022+ eski sürümler, ~$0,18, onayla) ya da hesaplamalar (sınır değer vb., formül tebliğden) ya da
+  API brainstorming (FastAPI kararı).
 Eski API notları:
 - Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
   yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.

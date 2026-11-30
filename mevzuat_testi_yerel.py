@@ -253,6 +253,15 @@ if kos("cevap"):
     assert dg("% 15 oranında", "yüzde on beş oranında") == [] and dg("% 3", "bedelin yüzde üçünü") == []
     assert dg("6 ay", "ihale tarihinin altında kalan") == ["6"]
     assert dg("120 gün", "yüz yirmi gün") == [] and dg("10 gün", "on gün içinde") == [] and dg("10", "onay verilir") == ["10"]
+    # model kullanıcıdan MEVZUAT METNİ isterse (gerçek testte görüldü) yok sayılır: cevap + eski sürüm uyarısı verilir
+    r = kos_("2023'teki hizmet alımı ihalemde kesin teminat oranı neydi", [lambda g: {"bulundu": True, "cevap": "Açıklama.",
+              "sonuc": None, "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}],
+              "eksik_bilgi": "2023 yılına ait oranı doğrulamak için, o tarihte yürürlükte olan mevzuat metni paylaşılabilir mi?"}])
+    assert r["soru_sor"] is None and r["kaynaklar"] and "henüz yüklü değil" in r["cevap"], r
+    c = ("Kesin teminat % 6 oranında alınır. Verilen mevzuat parçaları 2023 yılına özgü bir düzenleme içermiyor. "
+         "Yedek parça alımlarında da aynı kural uygulanır.")
+    assert mevzuat.ic_terim_temizle(c) == "Kesin teminat % 6 oranında alınır. Yedek parça alımlarında da aynı kural uygulanır."
+    assert mevzuat.ic_terim_temizle("Parçalarda bu bilgi yok.") == ""
     print("cevap: hepsi geçti")
 
 
