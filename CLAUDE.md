@@ -133,6 +133,7 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
 .venv/Scripts/python.exe mevzuat_testi_yerel.py                                                 # mevzuat, ücretsiz (Docker ihale-pg açık olmalı)
+.venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru, ücretsiz
 .venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat, 15 soru (Luna, ~$0,025)
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
@@ -258,6 +259,18 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     hattı yeni sürüm yükleyince kural testleri yeniden koşar; tutmayan kural OTOMATİK devre dışı (o konuda alıntılı
     "yorum" cevabına düşer + uyarı) ve Erdem'e haber gider. Eski kural asla sessizce cevap vermez.
   - Erdem kararı (2026-12-01): önce 1. yön (isteklinin kendi teklif hataları, kural motoru), 2. yön sonra.
+  - KURAL MOTORU İLK KONU YAPILDI (2026-12-01; tasarım docs/superpowers/specs/2026-12-01-kural-motoru-design.md,
+    plan docs/superpowers/plans/2026-12-01-kural-motoru.md): iş deneyim belgesinin ZAMAN şartı, 4 iş türü
+    (mal 5 yıl kesin kabul 37/1, hizmet 5 yıl kabul 39/1, yapım 15 yıl geçici kabul 39/2, danışmanlık 5 / yapımla
+    ilgili 15 yıl 38/1; ilan ile ihale arası kabul de sayılır). Dosyalar: kurallar.py (tablo + kanıt kontrolü +
+    tarih ayıklama + hesap), mevzuat.kural_cevabi (cevabı kod yazar, model YOK), kural_testi_yerel.py (ücretsiz:
+    tablo/hesap/cevap), docs/kurallar.md (uzman sayfası, kurallar.uzman_sayfasi() ile üretilir).
+    Kurallar (bozma): sonuç üç değerli (geçerli/geçersiz/belirsiz); belge tarihi -> kabul en geç belge tarihi;
+    sadece yıl -> en lehte 31.12; ilan tarihi yoksa bugün ve 1 yıl önce, sonuç farklıysa sor; sınıra 7 günden
+    yakınsa belirsiz; tarihler SADECE kullanıcının kendi mesajlarından (ajan ham mesajları geçirir); tarihsiz genel
+    soru, teknolojik ürün/iş ortaklığı/alt yüklenici/tutar/benzer iş kural yoluna girmez; kanıt ifadesi güncel
+    metinde yoksa kural devre dışı + "yeniden kontrol ediliyor" notu. Mevzuat yeniden yüklenince
+    kurallar.etkin_kurallar(db, yenile=True). Sıradaki kural konuları: teminatlar, süreler, eşik/limitler, sınır değer.
     Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
     limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
