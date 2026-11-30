@@ -888,9 +888,27 @@ if kos("sinir"):
     assert sinir.konum(D("52281.00"), {"sd": D("52281.50"), "sd_tam": D("52280.50")}) == "sinirda"   # iki hesap ayrı taraf
     # teklifsiz sınırlar
     th = sinir.sinirlar_teklifsiz("hizmet", D(1000000), r=D("0.78"))
-    assert th == {"alt": D("468000.00"), "ust": D("780000.00")} or (th["alt"] == 468000 and th["ust"] == 780000), th
+    assert th == {"alt": D("468000.00"), "ust": D("780000.00")}, th
     ty = sinir.sinirlar_teklifsiz("yapim", D(100000), n=D(1))
-    assert ty["alt"] == 40000 and (ty["ust"] is None or ty["ust"] == D("85500")), ty
+    assert ty == {"alt": D("40000.00"), "ust": D("85500.00")}, ty
+    # düzeltme turu 1: sd_tam kesin (yuvarlanmamış); "esit" sadece gerçekten eşitse
+    ft = sinir.yapim_sd(D("100.01"), [D("30")], D(1))                # taban: YM×0,40 = 40,004
+    assert ft["sd"] == D("40.00") and ft["sd_tam"] == D("40.004"), ft
+    assert sinir.konum(D("40.00"), ft) not in ("esit", "ustu"), sinir.konum(D("40.00"), ft)   # gerçekte tabanın altında
+    ft2 = sinir.yapim_sd(D("100.01"), [D("40.01"), D("40.02"), D("40.03")], D("1.20"))   # hesap tabana düşer
+    assert ft2["durum"] == "taban" and sinir.konum(D("40.00"), ft2) not in ("esit", "ustu"), ft2
+    assert sinir.konum(D("654500.02"), hy) == "sinirda", hy          # kesin SD 654500,0154: eşit değil
+    assert hy["sd_tam"] == D("654500.0154"), hy
+    assert taban["tek"] is False and tek["tek"] is True and bos["tek"] is False
+    tt = sinir.yapim_sd(D(100000), [D(40000), D(10000)], D("1.20"))  # tek teklif + taban: tek bilgisi korunur
+    assert tt["durum"] == "taban" and tt["tek"] is True, tt
+    for kotu in (D("Infinity"), D("NaN"), "abc", None):
+        for f in (lambda x: sinir.yapim_sd(x, [D(1)], D(1)), lambda x: sinir.hizmet_sd(D(10), [x], D(1)),
+                  lambda x: sinir.konum(x, s)):
+            try:
+                f(kotu); assert False, kotu                         # tek hata türü: ValueError
+            except ValueError:
+                pass
     # özellik testi: 2000 rastgele küme (kenarlar ağır). Yapımda alt<=sd<=ust+0,01; hizmette alt<sd<=ust.
     random.seed(1)
     en_buyuk = D(0)                                                 # gözlenen en büyük SD / (YM/N)
@@ -914,13 +932,14 @@ if kos("sinir"):
         tk = [(ym * D(repr(o))).quantize(D("0.01")) for o in oranlar]   # kuruşlu teklifler
         y = sinir.yapim_sd(ym, tk, n)
         sy = sinir.sinirlar_teklifsiz("yapim", ym, n=n)
-        for deger in (y["sd"], y["sd_tam"]):
-            assert deger >= sy["alt"], (ym, tk, n, y)               # alt sınır kesin
-            if sy["ust"] is not None:
-                assert deger <= sy["ust"] + D("0.01"), (ym, tk, n, y, sy)   # üst sınır kesin
+        kesin = (ym * D("0.40"), ym * D("0.855") / n)                # yuvarlanmamış sınırlar (sd_tam için)
+        for deger, (alt_s, ust_s) in ((y["sd"], (sy["alt"], sy["ust"])), (y["sd_tam"], kesin)):
+            assert deger >= alt_s, (ym, tk, n, y)                   # alt sınır kesin
+            assert deger <= ust_s + D("0.01"), (ym, tk, n, y, sy)   # üst sınır kesin
         en_buyuk = max(en_buyuk, y["sd"] / (ym / n))
         hz = sinir.hizmet_sd(ym, tk, r)
         sh = sinir.sinirlar_teklifsiz("hizmet", ym, r=r)
         assert sh["alt"] < hz["sd"] <= sh["ust"], (ym, tk, r, hz, sh)
+        assert ym * D("0.60") * r < hz["sd_tam"] <= ym * r, (ym, tk, r, hz)   # kesin değer kesin sınırlarda
     print("sinir: rastgele en büyük SD/(YM/N) =", en_buyuk.quantize(D("0.000001")))
     print("sinir: hepsi geçti")

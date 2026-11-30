@@ -1,9 +1,11 @@
 """Sınır değer (aşırı düşük teklif) saf hesabı: veritabanı ve metin okuma YOK, sadece formül.
 Yapım: Kamu İhale Genel Tebliği 45.1.1 (Tort1, σ, Tort2, C, K, SD = K×Tort2/(C×N); 45.1.1.4 özel durumları).
   İki hesap yapılır: `sd` tebliğin 45.2 örneğindeki ara yuvarlamalarla (Tort1/σ/Tort2 2, C/K 3, SD 2 ondalık, yarım
-  yukarı), `sd_tam` ara yuvarlamasız (sadece sonuç kuruşa). Cevaptaki SD `sd`dir; ikisi ayrışırsa `konum` "sinirda" der.
+  yukarı) = cevapta gösterilen değer; `sd_tam` ara ve son yuvarlaması OLMAYAN kesin değer (taban da yuvarlanmamış
+  YM×0,40). `konum` ikisine de bakar: ayrışırsa ya da 1 kuruştan yakınsa "sinirda" der.
 Hizmet: Genel Tebliğ 79.1.2, SD = ((YM + T1 + … + Tn) / (n + 1)) × R; YM×0,60 ≤ T ≤ YM sayılır (sınırlar dahil).
-  Tebliğde ara yuvarlama yazmıyor: tam hesap, SD kuruşa yarım yukarı (cevap bunu varsayım olarak yazar)."""
+  Tebliğde ara yuvarlama yazmıyor: `sd` kuruşa yarım yukarı (gösterim; cevap varsayım olarak yazar), `sd_tam` kesin."""
+from decimal import InvalidOperation                                 # bozuk sayı metni
 from decimal import Decimal, ROUND_HALF_UP, localcontext            # kesin ondalık hesap
 
 KURUS = Decimal("0.01")                                             # 2 ondalık (TL kuruş)
@@ -19,7 +21,13 @@ def _d(x, ad):
     """Girdiyi Decimal yapar; float kabul edilmez (ikili kesir hatası taşır)."""
     if isinstance(x, float):                                        # 0.1 gibi float kesin değil
         raise ValueError(f"{ad} float olamaz, Decimal verin")
-    return Decimal(x)                                               # int / str / Decimal
+    try:
+        d = Decimal(x)                                              # int / str / Decimal
+    except (InvalidOperation, TypeError) as e:                      # "abc", None: tek hata türü
+        raise ValueError(f"{ad} sayı değil: {x!r}") from e
+    if not d.is_finite():                                           # Infinity / NaN hesaba girmez
+        raise ValueError(f"{ad} sonlu bir sayı olmalı: {x!r}")
+    return d
 
 
 def _yuvarla(x, adim):
@@ -60,13 +68,16 @@ def _yapim_hesap(ym, aralik, n, yuvarla):
     tort2 = r2(tort2)                                               # tek teklifte de 2 ondalık biçim
     c = r3(tort2 / ym)                                              # C = Tort2 / YM
     k = r3(_k(c))                                                   # K katsayısı
-    sd = _yuvarla(k * tort2 / (c * n), KURUS)                       # SD = K×Tort2/(C×N), kuruşa
+    sd = k * tort2 / (c * n)                                        # SD = K×Tort2/(C×N)
+    if yuvarla:                                                     # gösterim yolu: kuruşa
+        sd = _yuvarla(sd, KURUS)
     return {"tort1": r2(tort1), "sigma": sigma, "tort2": tort2, "c": c, "k": k, "sd": sd, "sapma_disi": sapma_disi}
 
 
 def yapim_sd(ym, teklifler, n):
     """Yapım sınır değeri (Genel Tebliğ 45.1.1). teklifler: geçerli tekliflerin listesi (tekrarlar ayrı teklif sayılır).
-    Döner: sd, sd_tam, tort1, sigma, tort2, c, k, aralik_disi, sapma_disi, durum ∈ {normal, tek, aralik_bos, taban}."""
+    Döner: sd (gösterim, kuruşlu), sd_tam (kesin, yuvarlanmamış), tort1, sigma, tort2, c, k, aralik_disi, sapma_disi,
+    tek (aralıkta tam bir teklif vardı), durum ∈ {normal, tek, aralik_bos, taban}."""
     ym, n = _d(ym, "YM"), _d(n, "N")                                # Decimal'e çevir
     teklifler = [_d(t, "teklif") for t in teklifler]                # her teklif Decimal
     _pozitif(ym, "Yaklaşık maliyet"); _pozitif(n, "N katsayısı")    # sıfır/eksi reddedilir
@@ -77,7 +88,7 @@ def yapim_sd(ym, teklifler, n):
     aralik = [t for t in teklifler if alt <= t <= ust]              # "üzerindeki/altındaki dikkate alınmaz": uçlar dahil
     aralik_disi = [t for t in teklifler if not (alt <= t <= ust)]   # hesaba alınmayanlar (girdi sırası)
     if not aralik:                                                  # 45.1.1.4: aralıkta hiç teklif yok
-        return {"sd": taban, "sd_tam": taban, "tort1": None, "sigma": None, "tort2": None, "c": None, "k": None,
+        return {"sd": taban, "sd_tam": alt, "tek": False, "tort1": None, "sigma": None, "tort2": None, "c": None, "k": None,
                 "aralik_disi": aralik_disi, "sapma_disi": [], "durum": "aralik_bos"}
     with localcontext() as ctx:                                     # ara hesaplarda yüksek hassasiyet
         ctx.prec = HASSASIYET
@@ -86,8 +97,8 @@ def yapim_sd(ym, teklifler, n):
     durum = "tek" if len(aralik) == 1 else "normal"                 # tek teklif özel durumu
     if y["sd"] < taban:                                             # hesap %40 altına düştü
         y["sd"], durum = taban, "taban"                             # 45.1.1.4: SD = YM × %40
-    sd_tam = max(tam["sd"], taban)                                  # tam hesaba da aynı taban
-    return {**y, "sd_tam": sd_tam, "aralik_disi": aralik_disi, "durum": durum}
+    sd_tam = max(tam["sd"], alt)                                    # kesin hesaba yuvarlanmamış taban (YM×0,40)
+    return {**y, "sd_tam": sd_tam, "tek": len(aralik) == 1, "aralik_disi": aralik_disi, "durum": durum}
 
 
 def hizmet_sd(ym, teklifler, r):
@@ -104,8 +115,9 @@ def hizmet_sd(ym, teklifler, r):
     with localcontext() as ctx:                                     # tam hassasiyet
         ctx.prec = HASSASIYET
         ortalama = (ym + sum(sayilan)) / (len(sayilan) + 1)         # YM dahil ortalama
-        sd = _yuvarla(ortalama * r, KURUS)                          # ara yuvarlama yok, sonuç kuruşa
-    return {"sd": sd, "sd_tam": sd, "sayilan": sayilan, "disarida": disarida, "ortalama": ortalama,
+        sd_tam = ortalama * r                                       # kesin değer (yuvarlamasız)
+    sd = _yuvarla(sd_tam, KURUS)                                    # gösterim: kuruşa yarım yukarı
+    return {"sd": sd, "sd_tam": sd_tam, "sayilan": sayilan, "disarida": disarida, "ortalama": ortalama,
             "durum": "normal" if sayilan else "sayilan_yok"}        # sayılan yoksa SD = YM × R (varsayım yazılır)
 
 
