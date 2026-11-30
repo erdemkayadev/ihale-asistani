@@ -145,6 +145,22 @@ TESTLER = [
      {"var": ["29.02.2028", "bayram"]}),
     ("kesinlesen karar 05.12.2034 te teblig edildi sikayet son gun",  # 2034: bayram tarihleri tahmini -> uyarı
      {"var": ["15.12.2034", "doğrulanmadı"]}),
+    # ---- eşik değerler ve parasal limitler (2026-12-01): tutarlar tebliğden okunur ----
+    ("Yaklaşık maliyeti 25 milyon TL olan ihale için itirazen şikayet başvuru bedeli ne kadar?",
+     {"var": ["129.385"], "kaynak": [("Eşik Değerler", "3")]}),
+    ("itiraz basvurusu icin kika ne kadar yatiriyoruz ym 20 milyon", {"var": ["129.385"], "yok": ["10.000,00"]}),
+    ("Sözleşme bedelimiz 10 milyon TL, KİK payı ne kadar yatıracağız?", {"var": ["5.000,00 TL"]}),
+    ("buyuksehir sinirlari disinda bir ilce belediyesiyiz 500 bin dogrudan temin yapabilir miyiz",
+     {"var": ["340.391", "aşıyor"], "yok": ["içinde kalıyor"]}),
+    ("yaklaşık maliyeti 3,5 milyon olan hizmet alımı 21/f pazarlıkla yapılabilir mi", {"var": ["3.406.508", "aşıyor"]}),
+    ("Belediyenin 35 milyon TL yaklaşık maliyetli hizmet alımı eşik değerin üstünde mi?", {"var": ["31.223.628", "üstünde"]}),
+    ("İnşaat mühendisiyim, mezun olalı 7 yıl oldu, iş deneyimim yok; ne kadarlık işe girebilirim?",
+     {"var": ["26.468.967"], "kaynak": [("4734", "62")]}),
+    ("15.01.2026 tarihli ihalede yaklaşık maliyet 16 milyon, mal alımı, bakanlık, eşik değer üstü mü?",
+     {"var": ["önceki dönem"], "yok": ["eşik değerin altında"]}),
+    ("doğrudan temin ile alım kaç günde yapılır, ne kadar sürer", {"bulamadi_ya_da_kaynak": True,
+                                                                   "yok": ["22/d doğrudan temin tutar sınırları"]}),
+    ("dt limiti kac tl", {"var": ["1.021.827", "340.391"]}),
 ]
 
 

@@ -1,5 +1,5 @@
 # ihale-asistani — proje notları (Claude Code için)
-Son güncelleme: 2026-11-29. Yeni oturum: önce "Durum" ve "Sıradaki işler" bölümlerini oku.
+Son güncelleme: 2026-12-01. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
 
 ## Kullanıcı ve çalışma kuralları
 - Kullanıcı: Erdem. Türkçe, kısa ve doğrudan yaz. Kodu sen yaz; kodda her satıra kısa Türkçe açıklama yorumu koy.
@@ -14,6 +14,11 @@ Son güncelleme: 2026-11-29. Yeni oturum: önce "Durum" ve "Sıradaki işler" b�
   Commit öncesi `git status` kontrol et. `ihaleler.db` üzerinde DELETE gibi işlemden önce yedek al
   (`cp ihaleler.db ihaleler_yedek_<tarih>.db`).
 - Commit: testler tam geçince commit et; push öncesi Terra ile şartname testi (aşağıda). Commit mesajı Türkçe.
+- ALT AJANLA TEST ZORUNLU (Erdem, 2026-12-01): küçük iş değilse bağımsız zorlayıcı test ajanı + kod inceleme ajanı
+  koşturmadan "bitti" deme (ayrıntı: "Alt ajanla test" bölümü). Ajanlar OpenAI'ye para harcamaz.
+- Erdem token/bağlam tasarrufu istiyor: uzun oturumda gereksiz dosya okuma yapma; bu dosya her şeyi özetler.
+- Python düzenleme betiklerinde (scratchpad) değiştirilecek kod parçalarını r'''…''' ile yaz; `\b`, `\n` kaçışları
+  aksi hâlde bozuluyor (bu oturumda iki kez oldu). Kısa değişikliklerde Edit aracı daha güvenli.
 - Ortam: Windows, dal `main`, uzak depo `origin` (GitHub), sanal ortam `.venv`.
   Kabukta `python` sistem Python'una (C:\Python315, paketsiz) gider: her zaman `.venv/Scripts/python.exe` kullan.
   Konsol Türkçe karakter için `PYTHONIOENCODING=utf-8` gerekir (yoksa çıktı bozulur, grep boş döner).
@@ -45,6 +50,13 @@ alıntılı okuma.
 - `simulasyon.py`: 20 personalı gerçek kullanıcı simülasyonu (aşağıda). Çıktı: `simulasyon_rapor.txt`, `simulasyon_sonuc.jsonl`.
 - `model_kontrol.py`: Hangi OpenAI modellerine erişim var, kısa istekle dener.
 - `kalite.py`, `denetim.py`: Bülten verisi kalite/denetim betikleri (raporları kalite.txt, denetim.txt).
+- Mevzuat ve kural motoru: `mevzuat.py` (mevzuat_sor arama + cevap + kural yönlendirmesi), `kurallar.py` (kural
+  tablosu, kanıt kontrolü, iş deneyimi ve teminat hesabı, tutar okuma), `sureler.py` (süreler, tatil takvimi),
+  `esik.py` (eşik/limit tutarları tebliğden), `mevzuat_db.py`, `mevzuat_hazirla.py`, `mevzuat_yukle.py`,
+  `mevzuat_indir.py`, `mevzuat_doc_cevir.py`; `docs/kurallar.md` (uzman onay sayfası, koddan üretilir).
+- Testler: `kural_testi_yerel.py` (ücretsiz, 12 bölüm), `mevzuat_testi_yerel.py` (ücretsiz), `mevzuat_testi.py`
+  (ücretli, 64 soru; çıktı `mevzuat_testi_sonuc.txt`).
+- Tasarım/plan belgeleri: `docs/superpowers/specs/` ve `docs/superpowers/plans/` (ekap, firma, mevzuat-sor, kural-motoru).
 - Şartname örnekleri: `belgeler/sartnameler/s01_*` … `s10_*`.
 - Test/simülasyon çıktı dosyaları .gitignore'da.
 
@@ -133,8 +145,10 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
 .venv/Scripts/python.exe mevzuat_testi_yerel.py                                                 # mevzuat, ücretsiz (Docker ihale-pg açık olmalı)
-.venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru (iş deneyimi, teminat, süre), ücretsiz
-.venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat, 15 soru (Luna, ~$0,025)
+.venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru, 12 bölüm, ücretsiz (~1 dk; Docker açık)
+.venv/Scripts/python.exe kural_testi_yerel.py esik                                              # tek bölüm (tablo hesap cevap zor genel sohbet teminat sure takvim esik ajan esik_ajan)
+.venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat + kural, 64 soru (Luna, ~$0,08)
+.venv/Scripts/python.exe -u mevzuat_testi.py --son 10 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # sadece son 10 soru (eşik), ~$0,01
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
 Kurallar:
@@ -155,220 +169,287 @@ Beklenen iş deneyimi tespitleri (s04 ve s07 İSTENMİYOR, diğerleri İSTENİYO
 s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") | s03 k) %70 | s04 istenmiyor (7.3 boş)
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
-## Durum (2026-11-29 sonu)
-- (2026-12-01) Teminat ve süre kuralları commit edildi; origin.e PUSH EDİLMEDİ (çok sayıda commit önde; push öncesi Terra testi, Erdem.e sor).
-  Simülasyon (firma soruları dahil, 200 sohbet): 240/244 (%98), $0,18; kalan 4 hatanın 3'ü simülatör/tartışmalı,
-  iç terim sızıntısı kodla düzeltildi. ic_terim_sil sonrası şartname testi koşulmadı (risk düşük). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
-  veritabanı 11/11 (2026-11-30, firma ve ipucu soruları dahil), firma_testi ve baglanti_testi geçiyor.
-- Simülasyon geçmişi: 1. tur (şartname dahil, 200 sohbet) %95 → bulunan hatalar kodla düzeltildi → 2. tur
-  (şartnamesiz, 200 sohbet) 242/245 (%99), $0,16. Kalan 2 hata simülatörün yanlış etiketi (sistem doğru),
-  1'i "ankrada" (düzeltildi). Düzeltmeden sonra simülasyon tekrar koşulmadı.
-- Değerlendirme: 3-5 kişilik pilot için kullanılabilir; satış için eksikler aşağıda.
+## Durum (2026-12-01 sonu) — YENİ OTURUM BURADAN BAŞLASIN
+- Her şey commit'li (son commit 580ea2c + bu CLAUDE.md commit'i). origin/main'den 25+ commit ÖNDE, PUSH EDİLMEDİ.
+  Push öncesi: Terra ile tam şartname testi (~$0,3) + Erdem'e sor. `.env` ve `*.db` asla commit edilmez.
+- Son test durumu (2026-12-01): kural_testi_yerel 12 bölüm hepsi geçti; mevzuat_testi_yerel hepsi geçti;
+  mevzuat_testi (gerçek model, Luna) 64/64 (~$0,08). Şartname testi (ui_testi) en son 2026-12-01 başında 10/10 Luna;
+  veri_testi 11/11 (2026-12-01). Kural motoru şartname yoluna dokunmadı.
+- Bu oturumun toplam OpenAI harcaması ~$0,25 (mevzuat dizinleme ~$0,04 + testler). Alt ajanlar OpenAI'ye para harcamaz.
+- Streamlit arayüzü yerelde çalışıyordu (`.venv/Scripts/python.exe -m streamlit run app.py --server.headless true
+  --server.address localhost`, http://localhost:8501). Kod değişince yeniden başlatılmalı (modüller önbellekte kalıyor).
+- Değerlendirme: bülten + şartname + mevzuat + kural motoru ile 3-5 kişilik pilot için kullanılabilir; satış için
+  eksikler "Sıradaki işler"de.
 
-## Sıradaki işler (öncelik sırasıyla)
-KARAR (Erdem, 2026-11-30 gece): VERİTABANI GEÇİŞİ "C SEÇENEĞİ" - bir seferde tek şey, her adım kendi testiyle:
-  1. PostgreSQL + pgvector Docker'da (Docker Desktop kurulu; yerelde PG 18 de kurulu, çakışmasın diye farklı port).
-     MySQL/Oracle değil: Oracle ücretli; MySQL'de vektör ve benzer yazım (pg_trgm) zayıf. Tek veritabanında her şey.
-  2. MEVZUAT doğrudan pgvector'e (Chroma'ya DEĞİL; çift iş olmasın): madde madde parça, etiketler (belge, madde no,
-     yürürlük başı/sonu, RG tarih/sayı, güncel mi), karma arama (vektör + Türkçe metin), mevzuat_sor aracı, alıntı
-     doğrulama (şartnamedeki gibi), "şu tarihli metne göre" notunu kod koyar. Amaç: teklif verirken "güncel mevzuata
-     uygun mu / eski tarihte hangi kural geçerliydi" sorusu uydurmasız. Hesaplar (sınır değer vb.) kod + tebliğ alıntısı.
-  3. API brainstorming + FastAPI.  4. ihaleler.db -> PostgreSQL (iki DB yan yana, bütün araçlar aynı sorularla
-     karşılaştırılır, rakamlar birebir aynı olunca SQLite bırakılır; tr_kucuk/arama_metni SQL fonksiyonları
-     önceden hesaplanmış sütun olur).  5. Şartname vektörleri pgvector'e (kayıtlı sohbetlerle).
-  Erdem: "uygulama sona gelmeye başlayınca komple PostgreSQL'e geçeriz."
-MEVZUAT İNDİRME (2026-11-30 gece, arka planda): mevzuat_indir.py -> belgeler/mevzuat/ (git dışı). Katalog: 987 belge
-  (sürümleriyle; .docx 552, .zip 320, .pdf 48, .doc 44, .rar 23). Sonuç: belgeler/mevzuat/rapor.txt. .doc ve .rar metne
-  çevrilmedi (çevirici bulunacak). KİK sunucusu eski şifreleme kullanıyor: sadece KİK adreslerinde SECLEVEL=1,
-  sertifika doğrulaması açık. Ücretsiz; OpenAI'ye bir şey gönderilmedi.
+## Alt ajanla test (Erdem kuralı, 2026-12-01 — BOZMA)
+Erdem: "ufak işler olmadığında test edilmesi gereken şeyleri alt ajanlarla test etmeden geçmiyorsun". Hafızada da var.
+- Küçük iş değilse (yeni kural, hesap, yönlendirme değişikliği) "bitti" demeden önce İKİ bağımsız alt ajan
+  (Agent aracı, general-purpose, model opus, arka planda):
+  1. ZORLAYICI TEST AJANI: 45+ gerçek hayat sorusu üretir (karaktersiz, yazım hatalı, kısaltmalı, farklı tutar/tarih
+     yazımı, yanlış öncül, sınıra tam eşit, iki-üç turlu sohbet, kapsam dışı benzer soru, geçmiş/gelecek dönem),
+     beklenen sonucu kodu çalıştırmadan ÖNCE mevzuat metninden ve takvimden kendisi hesaplar, kodu modelsiz koşar,
+     KRİTİK (emin dille yanlış sonuç) / ÖNEMLİ / KÜÇÜK diye raporlar, betiklerini scratchpad'de bırakır.
+  2. KOD İNCELEME AJANI: `git diff <önceki>..HEAD` inceler; yanlış sonuç, regex yanlış pozitifi, takip/konu karışması,
+     çökme, testlerin kanıtlamadığı şeyler; her hipotezi küçük betikle tetikler.
+- Ajan istemlerinde MUTLAKA: proje yolu, `.venv/Scripts/python.exe`, `PYTHONIOENCODING=utf-8 PYTHONPATH=.`, scratchpad
+  klasörü, "OpenAI'ye istek giden betik YASAK (mevzuat_testi.py, ui_testi.py, veri_testi.py, simulasyon.py, ajan.sor)",
+  sahte model: `mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None,
+  "dayanaklar": [], "eksik_bilgi": None}`, çağrı biçimi `mevzuat.mevzuat_cevapla(soru, bugun=date(...),
+  kullanici_metni=soru, kullanici_metinleri=[soru, *önceki_kullanıcı_mesajları_yeniden_eskiye])`, "proje dosyalarını
+  değiştirme, sadece raporla".
+- Ajan bulgusunu körü körüne kabul etme: önce kendin doğrula; gerçek olanı ÖNCE başarısız teste dök
+  (kural_testi_yerel.py `ajan` / `esik_ajan` bölümleri bu iş için), sonra düzelt, tüm ücretsiz testleri koş, ajanın
+  kendi betiğini de yeniden koş (gerileme kontrolü). "Hesap yapmadan sor" güvenli taraftır, yanlış sayı vermek değil.
+- Bu oturumdaki sonuç: 1. tur teminat+süre 113 sorudan 40 hata -> 105/113 (kalan 8'de yanlış sonuç yok: soruyor ya da
+  betiğin yanlış alarmı); kod incelemesi 6 kritik + 7 önemli -> düzeltildi. 2. tur eşik 98 kontrolde 34 hata (6 kritik)
+  + inceleme 7 kritik + 7 önemli -> düzeltildi, gerileme kontrolüyle. Ajan betikleri (scratchpad, kalıcı değil):
+  ajan_test/zor_test.py + ek_test.py (teminat/süre), ajan_esik/esik_zorla.py + oku_bozma.py (eşik).
+  Scratchpad silinmiş olabilir; gerekirse ajan yeniden koşturulur. Kalıcı olan: kural_testi_yerel.py'deki testler.
 
-POSTGRESQL KURULDU (2026-12-01, C seçeneği 1. adım tamam): Docker konteyneri `ihale-pg`
-  (pgvector/pgvector:pg18, PostgreSQL 18.7), SADECE 127.0.0.1:5433 (5432'de başka proje var: washtrue-db),
-  veri `ihale_pgdata` biriminde (kalıcı), --restart unless-stopped. Bağlantı .env: PG_URL (şifre PG_SIFRE, rastgele).
-  Eklentiler: vector, pg_trgm; Türkçe metin araması ('turkish') çalışıyor (test edildi). Docker Desktop açık olmalı.
-  Python: psycopg[binary], pgvector. load_dotenv stdin'de çalışmaz: load_dotenv(".env").
-MEVZUAT .DOC: mevzuat_doc_cevir.py (Word ile, makrolar kapalı) eski .doc'ları .docx + metne çevirdi; Word'ün
-  "Dosya Engelleme" güvenlik ayarı birkaç çok eski formu açmadı (ayar DEĞİŞTİRİLMEDİ; 2009 öncesi, kapsam dışı).
-MEVZUAT KAPSAMI (Erdem kararı): önce A = her belgenin GÜNCEL sürümü, test edilince B = 2022 ve sonrası eski tam
-  metin sürümleri. 2022 öncesi ve "değişiklik yapılmasına dair" belgeler dizinlenmez. Türkçe 2,56 karakter/token:
-  B tahmini ~$0,18 (eski tahmin $0,13 yanlıştı).
-MEVZUAT SORU-CEVABI YAPILDI (2026-12-01, A aşaması; tasarım docs/superpowers/specs/2026-12-01-mevzuat-sor-design.md):
-  50 belge (21 KİK belgesi + ekleri), 5761 parça, PostgreSQL'de. Dizinleme toplam ~$0,036. Testler: mevzuat_testi
-  15/15 (son düzeltmeden sonra takılan soru 2/2), veri_testi 11/11, ui_testi 10/10 (Luna).
-  Dosyalar: mevzuat_db.py (şema), mevzuat_hazirla.py (seçim/parçalama, saf), mevzuat_yukle.py (yükle + dizinle,
-  ücretli, tekrar çalıştırılabilir, metni değişmeyen parçanın vektörü korunur), mevzuat.py (arama + cevap),
-  mevzuat_testi_yerel.py (ücretsiz; bölüm: db/hazirla/ara/cevap/ajan), mevzuat_testi.py (ücretli, ~$0,025).
-  Metin değişince: `python mevzuat_indir.py --metin-yenile` sonra `python mevzuat_yukle.py --sadece-metin`, maliyeti
-  ölç, sonra `python mevzuat_yukle.py`.
-  Kurallar (bozma): kapsam açık başlık listesiyle (mevzuat_hazirla.ZINCIR/TUM_GUNCEL/KANUNLAR); kayıpsız parçalama
-  (kapsama >= %97 testli; \xa0, içindekiler, tablo yeri, "EK" başlığı, sadece-başlık parça sorunları çözüldü);
-  baslik = sürüm zinciri anahtarı; arama: iş türü + tarih süzgeci, vektör + Türkçe kelime (RRF), madde no, madde
-  BAŞLIĞI eşleşmesi, atıf, tutar sorusunda Eşik Değerler Tebliği Madde 3 (kanundaki tutarlar eski); cevap: model
-  JSON (cevap/sonuc/dayanaklar/eksik_bilgi), alıntı birebir doğrulanır (yanlış numarada gerçek parça bulunur), bir
-  kez düzelttirme, etiket + tarih kodla, sayılar alıntıda olmalı (yazıyla "beş" = 5; "yüzde" 100 değil), iç terim
-  cümlesi silinir, model kullanıcıdan mevzuat metni isteyemez, iş türü belirsiz + türe özgü konu -> modelsiz soru,
-  geçmiş tarih + güncel metin -> her zaman uyarı, tür/tarih KULLANICININ metninden (model gün uyduramaz).
-  Belge yokken "yükleyin" sadece belirli belgeye atıfta (ajan.belge_gerekli_mi; SARTNAME_SORUSU kaldırıldı).
-  Erdem denemesi sonrası (2026-12-01): etiket "(güncel metin)" / "(güncel metin, yürürlük gg.aa.yyyy)" (kanunda 2002
-  ilk yayın tarihi yanıltıyordu); ek adı okunur ("… eki: Tip İdari Şartname (Pazarlık, 21/b-c-f)"; ekran adı ayrı,
-  dizinlenmiş metin aynı -> yeniden dizinleme yok); eksik bilgide önce kural sonra soru; geçmiş tarihte modele
-  "o tarihte de böyleydi deme" notu; başlık eşleşmesinde dolgu kelimeler (gösteren, ilişkin…) sayılmaz; Dayanak satırı yok.
-  Ertelenen küçükler: aynı maddeden iki alıntıda etiket iki kez; iş türüne özgü yönetmelik hükmü (hizmet %9) varken
-  model bazen sadece kanunun genel aralığını veriyor (talimatla iyileştirilebilir).
-SIRADAKİ: B aşaması (2022+ eski sürümler, ~$0,18, onayla) ya da hesaplamalar (sınır değer vb., formül tebliğden) ya da
-  API brainstorming (FastAPI kararı).
-MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod yazılmadı):
-  Erdem'in denemesi: "İş deneyim belgem 2010 tarihli, geçerli mi?" -> "mal". Alıntılar doğruydu ama model Geçici Madde
-  2/14'ü (eski düzenlenmiş belgeler kullanılabilir) 5 yıl şartının istisnası sandı. Doğrusu: belge tarihi >= kesin
-  kabul tarihi, yani kabul en geç 2010 -> Madde 37/1 "son beş yıl" şartını sağlamaz; geçici madde biçimle ilgili, süreyi
-  kaldırmaz. Bu hata türü (çok adımlı hukuki çıkarım) koddaki alıntı doğrulamasıyla yakalanmıyor.
-  Erdem: "insanlar bu cevaplarla ihaleye girecek, mantık hatası ~0 olmalı". Söylenen: %0,01'i bir dil modeliyle garanti
-  etmek de ölçmek de mümkün değil (ölçmek için ~30.000 doğrulanmış soru gerekir). Kabul edilen yön, 3 katman:
-  1) KURAL MOTORU: en sık/riskli soru türlerinin kuralı mevzuattan bir kez çıkarılır, KOD hesaplar, testle sabitlenir
-     (ör. iş türüne göre iş deneyimi süresi + belge tarihinden kabul tarihi çıkarımı). Model sadece anlatır + alıntılar.
-  2) Kalan sorular: bugünkü alıntılı model cevabı, ama "yorum" olarak işaretli, emin değilse emin gibi konuşmaz.
-  3) ZORLAYICI TEST: DeepEval (GitHub 19.7k yıldız, Apache-2.0, Python) çerçeve + geliştirmede Claude alt ajanları hakem
-     ve tuzaklı soru üretici (OpenAI maliyeti yok); bulunan her hata kalıcı teste ya da kural motoruna. promptfoo
-     (27.8k, MIT, Node) alternatif. Satış öncesi bir ihale uzmanı kural motorunu ve örnek seti onaylamalı.
-  Brainstorming'de açık soru: kural motoruna İLK girecek 5-10 konu. Erdem'in verdiği kaynaklar:
-  - Uzmanlık tezi (Ülkü Boyraz, İLBANK 2018, "Mal ve Hizmet Alımlarında Şartnamelerin Önemi"): Kurul iptal nedenleri
-    hep belge ÇELİŞKİSİ: idari-teknik şartname, idari şartname-ilan (teklif geçerlilik 60/45 gün, iş deneyimi, birim
-    fiyat/götürü bedel), idari şartname-standart form (teklif mektubu türü, geçici teminat mektubu muhatabı, teklif
-    cetvelinde ücret grupları), götürü bedelde iş artışı hükmü (KİSK'e aykırı), teknik şartname-İş Kanunu (işe alma/
-    çıkarma idarede), firmayı işaret eden şart (imalathane 50 km), belirsiz iş süresi, eksik asgari işçilik verisi
-    (yol ücreti), alt yüklenici yasağı-KİGT çelişkisi, EKAP ile satılan doküman farkı. İsteklinin kendi hataları:
-    geçici teminat mektubu muhatabı (2008 düzeltici işlem, 2018 iptal), teklif zarfında ihale saati yok (zorunlu değil).
-    Tezdeki süre/oran rakamları 2018 tarihli: kullanmadan önce güncel mevzuattan (bizim DB) doğrulanmalı.
-  - Mahmut Honca (Uzman İhale) yazısı, sık uyuşmazlıklar: eksik/yanlış teklif, yeterlik kriterine uymama, yanlış
-    değerlendirme, şeffaflık ihlali, sonuç bildirimi hataları, rakip itirazı, sözleşme yorumu, teslim süresi, şartnameye
-    aykırılık; personel hataları: yanlış usul, EKAP kullanıcı hataları, yaklaşık maliyet, gerekçesiz komisyon kararı,
-    doğrudan teminde limit/parçalama.
-  - ihaledergisi.com: bot erişimi 403, okunamadı (engel aşılmaya çalışılmadı). Erdem metin olarak paylaşabilir.
-  - Prof. Dr. Ayşe Erbay sunumu (hastane alımları, idare bakışı): teknik şartname kontrol listesi (marka/model yok,
-    "en az üç marka/firma girebilmeli", "tercih nedeni" ifadesi olmamalı, maddeler çelişmemeli, idari şartname
-    hususu teknik şartnamede olmamalı, muğlak/kanıtlanamaz özellik olmamalı) -> 2. yön (şartname denetimi) için.
-    İçindeki 22/d tutarları (67.613 / 22.524 TL) ÇOK ESKİ: yıllık tutarlar asla sunum/makaleden alınmaz, tebliğden.
-  - Bilgi Edinme Hakkı Kanunu Yönetmeliği (4982): başvuru 15 iş günü (başka birim/kurum gerekirse 30), ret ->
-    15 gün içinde Bilgi Edinme Değerlendirme Kurulu. ÖNEMLİ: Madde 42 "erişilen bilgi ve belgeler ticari amaçla
-    çoğaltılamaz, kullanılamaz, izinsiz yayınlanamaz" -> EKAP verisini bilgi edinme yoluyla alıp üründe kullanmak
-    (yol haritası 5-7) bu yolla YAPILAMAZ; avukata sorulacaklar listesine eklendi.
-  - Erdem kararı (2026-12-01): kural motoru YAKLAŞIM B = değerler tabloda (her satır: değer + iş türü + belge/madde
-    + yürürlük), mantık küçük Python fonksiyonlarında; her satırın değeri gösterdiği madde metninde geçmeli (test).
-    Model sadece bilgi ayıklar, sonucu kod yazar. Erdem şartı: "EN ÖNEMLİSİ sistem her gün güncel kalmalı":
-    mevzuat, bülten, KİK kararları vb. yenilenince/eklenince bulunup sisteme girmeli. Önerilen bağ: güncelleme
-    hattı yeni sürüm yükleyince kural testleri yeniden koşar; tutmayan kural OTOMATİK devre dışı (o konuda alıntılı
-    "yorum" cevabına düşer + uyarı) ve Erdem'e haber gider. Eski kural asla sessizce cevap vermez.
-  - Erdem kararı (2026-12-01): önce 1. yön (isteklinin kendi teklif hataları, kural motoru), 2. yön sonra.
-  - KURAL MOTORU İLK KONU YAPILDI (2026-12-01; tasarım docs/superpowers/specs/2026-12-01-kural-motoru-design.md,
-    plan docs/superpowers/plans/2026-12-01-kural-motoru.md): iş deneyim belgesinin ZAMAN şartı, 4 iş türü
-    (mal 5 yıl kesin kabul 37/1, hizmet 5 yıl kabul 39/1, yapım 15 yıl geçici kabul 39/2, danışmanlık 5 / yapımla
-    ilgili 15 yıl 38/1; ilan ile ihale arası kabul de sayılır). Dosyalar: kurallar.py (tablo + kanıt kontrolü +
-    tarih ayıklama + hesap), mevzuat.kural_cevabi (cevabı kod yazar, model YOK), kural_testi_yerel.py (ücretsiz:
-    tablo/hesap/cevap), docs/kurallar.md (uzman sayfası, kurallar.uzman_sayfasi() ile üretilir).
-    Kurallar (bozma): sonuç üç değerli (geçerli/geçersiz/belirsiz); belge tarihi -> kabul en geç belge tarihi;
-    sadece yıl -> en lehte 31.12; ilan tarihi yoksa bugün ve 1 yıl önce, sonuç farklıysa sor; sınıra 7 günden
-    yakınsa belirsiz; tarihler SADECE kullanıcının kendi mesajlarından (ajan ham mesajları geçirir); tarihsiz genel
-    soru, teknolojik ürün/iş ortaklığı/alt yüklenici/tutar/benzer iş kural yoluna girmez; kanıt ifadesi güncel
-    metinde yoksa kural devre dışı + "yeniden kontrol ediliyor" notu. Mevzuat yeniden yüklenince
-    kurallar.etkin_kurallar(db, yenile=True). Sıradaki kural konuları: teminatlar, süreler, eşik/limitler, sınır değer.
-    Zorlayıcı test (Erdem isteği, 2026-12-01): mevzuat_testi.py'ye 15 gerçek hayat sorusu (karaktersiz yazım, sınıra 3
-    gün, yanlış öncül "10 yıl", iki turlu, iş ortaklığı, günlük dil "temizlik", ilan-ihale arası kabul). İlk koşu 10/15;
-    bulunan ve kodla düzeltilen: "ihalesi için 2012" yılı ihale tarihi sanılıyordu (ihale etiketi artık sadece "ihale
-    tarihi"/"ihale 05.12.2026"); "bitirdik" = bitiş (kabul ondan sonra -> sor); "bu ihalede kullanabilir miyiz" süre
-    sorusu şartname mesajına düşmez (mevzuat.kural_konusu_mu); temizlik/güvenlik/yemek -> hizmet (varsayım yazılır);
-    iş ortaklığı/alt yüklenici/tutar/benzer iş geçse de süre hesaplanır + "bu kısım değerlendirilmedi" notu (sadece
-    teknolojik ürün kural dışı); eksik bilgi cevabına son not; tarihsiz "kaç yıl?" sorusu da kural tablosundan
-    (model 39/12 mezuniyet fıkrasını seçmişti), tutar/oran soruları bu yola girmez. Son koşu 15/15 (Luna, ~$0,06 toplam).
-    Komut: `python -u mevzuat_testi.py --son 15` (sadece kural soruları, ~$0,02).
-    Erdem arayüz denemesi (2026-12-01): aynı sohbette 2. soru 1. sorunun bilgileriyle karışıyordu (önceki "mal" türü
-    ve 2010 tarihi). Kural (bozma): şimdiki mesaj kendi belge/kabul/bitiş tarihini veriyorsa YENİ sorudur, geçmiş
-    kullanılmaz; vermiyorsa ("mal", "ilan tarihi …") takip cevabıdır, en yakın önceki soruyla birleşir. İş türü de
-    önce şimdiki mesajdan (temizlik -> hizmet dahil), model geçmişten başka tür verse bile (kural_testi_yerel sohbet).
-    Konu sırası (Erdem onayladı): iş deneyim belgesi (YAPILDI), teminatlar (YAPILDI), süreler (YAPILDI), eşik/
-    limitler, sınır değer en son.
-  - TEMİNAT KURALLARI YAPILDI (2026-12-01): kurallar.py'de tem_* satırları (geçici %3 4734/33 + danışmanlıkta zorunlu
-    değil; kesin %6 4734/43; mal 54/2 ve danışmanlık 58/2 ihale bedelinin %6'sı (+21/b-c-f istisnası, hakediş kesintisi);
-    hizmet 55/2 ve yapım 56/2: teklif >= sınır değer -> teklifin %6'sı, altı -> YAKLAŞIK MALİYETİN %9'u; mektup süresi
-    4734/35 + yönetmelik (5): teklif geçerlilik bitişinden en az 30 gün). kurallar.teminat_bilgileri (tutar SADECE
-    kullanıcının mesajından: "2.450.000 TL", "2,45 milyon", "12 milyon 400 bin"; yüzde/yıl/gün/tarih tutar değil;
-    etiket en yakın kelime: teklif / yaklaşık maliyet / sınır değer; etiketsiz tutar = teklif + varsayım yazılır),
-    kurallar.teminat_hesapla (sınır değer bilinmiyorsa iki durum + soru), mevzuat.teminat_cevabi (model YOK).
-    Kural (bozma): eşleştirmeler sade (Türkçe harfsiz) yazımla (kurallar.sade; is_turu_bul da artık sade: "yapim isi");
-    oran/tutar/"neyin üzerinden" sorusu kural yolunda, iade/kabul edilen değerler/ek kesin/fiyat farkı/iş ortaklığı vb.
-    model yolunda; geçmiş tarihli soru model yolunda (eski sürüm uyarısı); takip cevabı ("sınır değerin altındayız",
-    en çok 12 kelime, kendi teminat sorusu yoksa) önceki teminat sorusunun tutarlarıyla birleşir; tutar verilmişse
-    "bu ihalede" sorusu şartname istemez. Canlı testte bulunan: model "teklif mi yaklaşık maliyet mi" sorusunda sadece
-    %9'u söyledi (%6'yı atladı) -> kural yoluna alındı. mevzuat_testi 40/40 (Luna, ~$0,06). Ek kesin teminat (4735/12)
-    henüz kural değil. Erdem denemesi: tek kelimelik takip ("üstündeyiz") anlaşılmıyordu -> mevzuat._kisa_sinir; mal/
-    danışmanlıkta "%9 / sınır değer" öncülü varsa "Dikkat: … %9 kuralı yok" notu (yanlış öncül açıkça düzeltilir).
-  - SÜRE KURALLARI YAPILDI (2026-12-01): kurallar.py sure_* satırları (Kanun 55 şikayet 10 gün / 21-b,c 5 gün; 55
-    doküman şikayeti ihaleden 3 iş günü önce; 55 idare kararı 10 gün; 55 itirazen 10 gün (karar yoksa karar süresi
-    bitiminden); 56 iptale karşı 5 gün; 41 bekleme; 42 davet 10 gün (+12 yabancı); 29 açıklama talebi ihaleden 20 gün
-    önce; Başvurular Tebliği 4(2) "izleyen günden başlar", 4(5) son gün tatilse ilk iş günü). sureler.py: tatil takvimi
-    (`holidays` paketi, requirements.txt'te; dini bayramlar paketten, arife = yarım gün = iş günü), uc_is_gunu_once
-    (Tebliğ 4(7) tablosuyla testli: Pzt ihale -> önceki Salı = geriye 4. iş günü), tarih etiketleri (bildirim / karar /
-    farkına varma / doküman / ilan / ihale / şikayet; etiketsiz tarih kısa takip cevabında başlangıç sayılır),
-    sure_hesapla; mevzuat.sure_cevabi (model YOK). Kurallar (bozma): tarih SADECE kullanıcının mesajından; geçmiş tam
-    tarih olağan (bildirim geçen hafta) ama "2023 yılında" gibi geçmiş YIL sorusu model yolunda; süre dolmuşsa "geçmiş
-    görünüyor" notu; bayram/arife aralıktaysa resmi takvim uyarısı; tatil uzaması sadece Tebliğ'in kapsadığı başvuru
-    sürelerinde, davet ve açıklama talebinde son gün tatilse ÖNCEKİ iş günü önerilir (Kanun 64 -> Borçlar Kanunu,
-    metni yüklü değil); idare karar süresi tatile düşerse uzatılmadan (güvenli taraf) + varsayım notu; posta
-    tebligatı hesaplanmaz (Kanun 65 metni DB'de "…" ile eksik). Süre soruları iş türü sorusunu atlar, tarihli süre
-    sorusu "bu ihalede" dese de şartname istemez. İlan süreleri (Kanun 13) idare tarafı: kural değil.
-    Testler: kural_testi_yerel sure, mevzuat_testi son 11 soru 11/11 (Luna ~$0,01).
-    TATİL TAKVİMİ (Erdem isteği, 2026-12-01): her yıl paketten (sabit tatiller her yıl doğru). Dini bayramlar
-    sureler.DIYANET_BAYRAM tablosuyla doğrulanır (2026-2033, Diyanet "Dini Günler" sayfalarından okundu, kaynak
-    adresleri kodda). Paket o yıl için tabloyla aynı değilse ya da yıl tabloda yoksa (2034+ paket de "tahmini" diyor)
-    cevaba "… yılının dini bayram tarihleri Diyanet takvimiyle doğrulanmadı" uyarısı eklenir. YILLIK İŞ: Diyanet
-    yeni yılı yayımlayınca tabloya ekle (kural_testi_yerel takvim paketle karşılaştırır). Uzama notunda tatil adları
-    yazılır. Zor örnekler testli: 29.02.2028 + Ramazan, 23 Nisan + Kurban 2029, 2033 ikinci Ramazan, son gün arife
-    (yarım gün, uzamaz), 29 Ekim / 15 Temmuz / 30 Ağustos, 3 iş günü sayımına bayram girmesi.
-    Sıradaki konular: eşik/limitler, sınır değer en son.
-  Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
-  sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.
-Eski API notları:
-- Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Erdem "sektörde Django daha
-  yaygın" dedi; alternatif Django + Django Ninja. KARAR HENÜZ VERİLMEDİ, ilk soru bu.
-- Yönetim paneli: FastAPI'de SQLAdmin (Django admin benzeri) + bize özel ekranlar (bülten durumu, OpenAI maliyeti,
-  kullanım, KVKK talepleri). Erdem "Django standardında panel yapabilir miyiz" diye sordu: evet dendi.
-- Veritabanı: SQLite yerine PostgreSQL (pg_trgm benzer yazım araması firma adı için yararlı).
-- Sunucu: Erdem'in Türk firmasından sunucusu var. API satışı yok; sadece kendi web sitesi + mobil uygulama.
-- Bülten: sunucuda her gün otomatik indir -> oku -> testlerden geçir -> ekle (hata varsa ekleme, haber ver).
-  EKAP sitesini otomatik tarama / Cloudflare aşma YOK; resmi bülten indirme yolu.
-- Hesap/giriş ve ödeme: sonra tartışılacak.
-- Yasal (avukat değiliz): büyük ihtimalle sorun yok ama satıştan önce bilişim/KVKK avukatıyla 1 saat danışma
-  önerildi. Riskler: şahıs firmaları (gerçek kişi) profili = KVKK (aydınlatma metni, silme talebi yolu, VERBİS?);
-  yüklenen şartname OpenAI'ye gidiyor = yurt dışı aktarım (kullanıcıya açıkça söyle, sözleşmeye yaz).
-EKAP incelemesinden (2026-11-29) çıkan liste. EKAP v2 (ekapv2.kik.gov.tr) Cloudflare "gerçek kişi" kontrolü
-koyuyor: otomatik tarayıcıyla gezilemedi ve aşılmaya çalışılmadı. Özellikler arama servisinin parametrelerinden
-(ihale-mcp search_tenders), mobil uygulama ve rakip uygulama açıklamalarından çıkarıldı.
-1. YAPILDI (2026-11-30): sonuç listesi ve açık ilan tablolarında İKN tıklanınca EKAP açılır
-   (`ajan.ekap_baglantisi`: `https://ekapv2.kik.gov.tr/ekap/search/{yıl}_{numara}#{İKN}`; Erdem tarayıcıda doğruladı,
-   ekli İKN'de "-4" eki atılır). Kalan: firma tablosundaki "Örnek İKN" ve cevap metnindeki İKN'ler bağlantısız.
-2. YAPILDI (2026-11-30): firma / rakip profili (tasarım: docs/superpowers/specs/2026-11-30-firma-profili-design.md).
-   Veride sadece kazanan var; kaybedilen teklifler yok. firma_siralamasi'nın kendi ad birleştirmesi hâlâ eski (ayrı iş).
-YOL HARİTASI (Erdem onayı, 2026-11-30): Streamlit test/pilot içindir; ürün web sitesi + mobil uygulama olacak.
-   Sıra: (a) API katmanı (FastAPI): çekirdek (ajan, araclar, firma, rag) Streamlit'ten bağımsız bir kapıdan açılır;
-   (b) kullanıcı hesapları + kayıtlı sohbetler API üzerinde (Streamlit içinde YAPMA, web'e geçince çöpe gider;
-   3. madde de buna bağlı); (c) web sitesi, sonra mobil. Çekirdek fonksiyonlar arayüzden bağımsız kalmalı.
-3. Kayıtlı arama + e-posta bildirimi ("Ankara'da yeni temizlik ilanı çıkınca haber ver"): rakiplerin para kazandığı
-   ana özellik. Önce bülten verisinin günlük otomatik güncellenmesi gerekir.
-4. Teklif yardımcısı: yaklaşık maliyete göre benzer ihalelerin oran dağılımı + aşırı düşük teklif sınır değeri.
-   Sınır değer formülü KİK tebliğinden BİREBİR doğrulanmadan yapılmaz.
-5-7. EKAP verisi gerektirenler (önce yasal yol: KİK veri paylaşımı / izin): açık ilanlarda şartname filtreleri
-   (iş deneyimi var mı, personel çalıştırmaya dayalı mı…), İKN ile şartnamenin otomatik gelmesi, doğrudan temin /
-   yasaklı firma.
-Diğer:
-- OpenAI Usage sayfasından gerçek maliyeti simülasyon tahminleriyle karşılaştır.
-- Pilot: 3-5 gerçek kullanıcı; gelen soruları simülasyona ve testlere ekle.
-- İsteğe bağlı: `denetim.py` gruplarını 30 ayın tamamına genişletme; firma adı normalizasyonu (aynı firma farklı
-  yazılınca ayrı sayılıyor); konu araması kelime tabanlı (eş anlamlıları bulmaz).
+## Mevzuat soru-cevabı (2026-12-01, A aşaması) — tasarım docs/superpowers/specs/2026-12-01-mevzuat-sor-design.md
+- 50 belge (21 KİK belgesi + ekleri), 5761 parça, PostgreSQL (Docker `ihale-pg`). Dizinleme ~$0,036.
+- Dosyalar: mevzuat_db.py (şema: mevzuat_belge [baslik = sürüm zinciri anahtarı, kik_id, ad = ekran adı, guncel, tur,
+  yururluk_bas/son], mevzuat_parca [madde, fikra, bolum, metin, tsvector, embedding]), mevzuat_hazirla.py (seçim/
+  parçalama, saf), mevzuat_yukle.py (yükle + dizinle, ücretli, tekrar çalıştırılabilir, metni değişmeyen parçanın
+  vektörü korunur), mevzuat.py (arama + cevap + kural yolları), mevzuat_indir.py (KİK'ten indirme), mevzuat_doc_cevir.py.
+- Metin değişince: `python mevzuat_indir.py --metin-yenile` -> `python mevzuat_yukle.py --sadece-metin` (maliyeti ölç)
+  -> `python mevzuat_yukle.py`. Sonra MUTLAKA `kurallar.etkin_kurallar(db, yenile=True)` ve `esik.degerler(db, bugun,
+  yenile=True)` (çalışan uygulama yeniden başlatılmalı; önbellek süreç boyunca kalır).
+- Kurallar (bozma): kapsam açık başlık listesiyle (mevzuat_hazirla.ZINCIR/TUM_GUNCEL/KANUNLAR); kayıpsız parçalama
+  (kapsama >= %97 testli); arama: iş türü + tarih süzgeci, vektör + Türkçe kelime (RRF), madde no, madde BAŞLIĞI
+  eşleşmesi (dolgu kelimeler sayılmaz), atıf, tutar sorusunda Eşik Değerler Tebliği Madde 3; cevap: model JSON
+  (cevap/sonuc/dayanaklar/eksik_bilgi), alıntı birebir doğrulanır, bir kez düzelttirme, etiket + tarih kodla
+  ("(güncel metin)" / "(güncel metin, yürürlük gg.aa.yyyy)", ek adı okunur), sayılar alıntıda olmalı (yazıyla "beş"
+  = 5), iç terim cümlesi silinir, model kullanıcıdan mevzuat metni isteyemez, iş türü belirsiz + türe özgü konu ->
+  modelsiz soru (TUR_SORUSU), geçmiş tarih + güncel metin -> her zaman uyarı + modele "o tarihte de böyleydi deme",
+  tür/tarih KULLANICININ metninden. Son not (SON_NOT): "Kurul kararlarına bakılmadı. Bu bilgi karar desteğidir…".
+- Ertelenen küçükler: aynı maddeden iki alıntıda etiket iki kez; Eşik tebliği etiketinde "yürürlük 22.01.2026" (RG
+  tarihi; Tebliğ Madde 5'e göre yürürlük 01.02.2026) — veri alanı yururluk_bas RG tarihini tutuyor.
+- B aşaması (2022+ eski tam metin sürümleri) YAPILMADI (~$0,18, Erdem onayı gerekir). Bu yapılmadan geçmiş tarihli
+  sorular hep "güncel metin" uyarısıyla cevaplanır, kural motoru geçmiş dönem hesabı yapmaz.
+
+## Kural motoru (2026-12-01) — tasarım docs/superpowers/specs/2026-12-01-kural-motoru-design.md
+Neden: Erdem'in denemesinde ("İş deneyim belgem 2010 tarihli, geçerli mi?" -> "mal") alıntılar doğruydu ama model
+Geçici Madde 2'yi 5 yıl şartının istisnası sandı. Erdem: "insanlar bu cevaplarla ihaleye girecek, mantık hatası ~0".
+Kabul edilen 3 katman: (1) KURAL MOTORU — kritik soruda sonucu KOD hesaplar, model sadece yönlendirir;
+(2) kalan sorular alıntılı model cevabı; (3) zorlayıcı test (alt ajanlar; DeepEval/promptfoo ileride düşünülebilir).
+Erdem kararı "Yaklaşım B": değerler tabloda, mantık küçük Python fonksiyonlarında, her değer kanıt ifadesiyle metne
+bağlı. Erdem şartı: "EN ÖNEMLİSİ sistem her gün güncel kalmalı" -> metin değişince kural OTOMATİK kapanır, eski kural
+asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
+
+### Mimari (dosyalar)
+- `kurallar.py`: KURALLAR tablosu (her satır: id, konu, is_turu, deger, birim, zincir [mevzuat_belge.baslik], madde,
+  fikra, kanit [madde metninde BİREBİR geçmesi gereken ifade], aciklama). `kural_durumu` kanıtı güncel madde
+  parçalarında `rag.alinti_belgede_mi` ile arar (kelime tam olmalı: "zorunlu değil" ≠ "zorunlu değildir").
+  `etkin_kurallar(db, yenile)` süreç önbelleği; tutmayan kural "[kural] DEVRE DIŞI" basar ve cevap vermez
+  (KURAL_NOTU: "hesap kuralı güncellenen mevzuata göre yeniden kontrol ediliyor"). `uzman_sayfasi()` ->
+  docs/kurallar.md (ihale uzmanının onaylayacağı tablo; tablo değişince yeniden üret:
+  `python -c "import kurallar; open('docs/kurallar.md','w',encoding='utf-8').write(kurallar.uzman_sayfasi())"`).
+  Ayrıca: iş deneyimi tarih ayıklama/hesap, teminat tutar okuma/hesap, sade(), tl(), yukari().
+- `sureler.py`: süre hesapları, tatil takvimi, tarih etiketleme.
+- `esik.py`: eşik değer / parasal limit tutarlarını tebliğden okur, hesaplar.
+- `mevzuat.py`: yönlendirme (`mevzuat_cevapla`) + kural cevap yazıcıları (kural_cevabi [iş deneyimi], teminat_cevabi,
+  sure_cevabi, esik_cevabi), `_kural_alintisi` (kanıtın geçtiği satırı BİREBİR alıntılar), `_birlestir`.
+- `ajan.py`: mevzuat_sor aracı; kullanıcının HAM mesajlarını (`kullanici_metinleri`, önce şimdiki) geçirir —
+  tutar/tarih asla modelin yeniden yazdığı sorudan alınmaz. `belge_gerekli_mi` -> `mevzuat.kural_konusu_mu` True ise
+  "bu ihalede" dense bile şartname istemez (tarihli süre, tutarlı teminat/eşik soruları).
+- Testler: `kural_testi_yerel.py` (ücretsiz; bölümler: tablo, hesap, cevap, zor, genel, sohbet [iş deneyimi], teminat,
+  sure, takvim, esik, ajan [1. tur ajan bulguları], esik_ajan [2. tur]); tek bölüm: `python kural_testi_yerel.py esik`.
+  `mevzuat_testi.py` (ücretli; 64 soru; `--son N` sadece son N).
+
+### Yönlendirme (mevzuat_cevapla sırası — bozma)
+1. İş türü: şimdiki mesajdan (sade yazımla: "yapim isi"); TUR_IPUCU (temizlik/güvenlik/yemek/catering/personel
+   çalıştırma) -> hizmet + "hizmet alımı olarak değerlendirildi" varsayımı; teminat takip zincirinde önceki mesajlardan.
+2. İş türü yok + türe özgü konu (TURE_OZGU) -> modelsiz TUR_SORUSU; AMA teminat/süre/eşik soruları bunu atlar
+   (iş türünü kendileri sorar ya da gerekmez).
+3. kural_cevabi (iş deneyimi zamanı). Cevap verirse biter.
+4. Değilse: teminat_cevabi (geçmiş YIL sorusu hariç) + sure_cevabi + esik_cevabi hepsi denenir; cevap verenler
+   `_birlestir` ile tek cevapta toplanır (aynı mesajda "şikayet son gün ne ve kesin teminat ne kadar" ikisi de
+   cevaplanır; SON_NOT bir kez; başka bir konunun kuralı kapalıysa onun notu da eklenir).
+5. Hiçbiri cevap vermezse alıntılı model yolu (+ kural kapalıysa KURAL_NOTU).
+
+### Ortak koruma kuralları (bütün kural yolları — bozma)
+- Tutar ve tarih SADECE kullanıcının kendi mesajlarından. Eşleştirmeler `kurallar.sade` (Türkçe harfsiz, harf sayısı
+  aynı) metin üzerinde.
+- Emin değilsen HESAPLAMA, SOR: olumsuzluk ("altında değiliz", "yabancı değiliz", "büyükşehir dışında/olmayan/yok",
+  "genel bütçeli değiliz", "belediye değiliz"), belirsizlik ("mı/mi", "bilmiyoruz", "kalırsak", "olursa"), aynı
+  etikete iki farklı tutar, birbirine yakın (0,5–2 kat) etiketsiz ek tutar, hangi tutarın ne olduğu iki okumada da
+  çözülemiyorsa, ondalıklı yıl ("3,5 yıl"), yılı belirsiz mezuniyet ("2011'de" -> 14 ya da 15 yıl iki sonuç + soru).
+- Güvenli taraf: belirsizse ERKEN son gün (bendi yazılmamış pazarlık -> 5 gün; idare karar süresi tatile düşerse
+  uzatılmadan; davet/açıklama son günü tatilse önceki iş günü), "en az" tutarlar kuruşta YUKARI yuvarlanır (yukari()).
+- Takip (kısa cevap önceki soruya bağlanır): en çok 12 kelime, en çok 3 tur geriye; soru işareti / soru kelimesi
+  (ESIK_SORU: ?, nasıl, nedir, neden, hangi, ne zaman) ya da başka konu (teminat/süre/eşik türü, kapsam dışı kelime)
+  varsa YENİ sorudur. Kendi tarihini/tutarını veren mesaj yeni sorudur (iş deneyiminde VAKA kuralı).
+- Yanlış öncül açıkça düzeltilir (mal/danışmanlıkta "%9" -> "Dikkat: … %9 kuralı yok").
+- Geçmiş YIL sorusu ("2023 yılında / 2023'teki") -> model yolu (o yılın metni yüklü değil; sureler.gecmis_yil_mi).
+- Her cevap: sonuç + gerekçe + "Varsayımlar:" + soru (varsa) + kapsam notu + SON_NOT; kaynaklar kanıt satırının
+  birebir alıntısı.
+
+### Konu 1: İş deneyim belgesinin ZAMAN şartı (YAPILDI)
+- Satırlar isd_*: mal 5 yıl KESİN kabul (Mal Yön. 37/1, ilan-ihale arası 37/2, Geçici 2 süreyi kaldırmaz); hizmet 5 yıl
+  kabul (39/1, 39/2); yapım 15 yıl GEÇİCİ kabul (39/2, 39/3); danışmanlık 5 yıl, yapımla ilgili danışmanlık 15 yıl (38/1, 38/2).
+- `kurallar.is_deneyimi_zaman`: sonuç üç değerli (geçerli/geçersiz/belirsiz); belge tarihi -> kabul en geç belge
+  tarihi; sadece yıl -> en lehte 31.12; ilan tarihi yoksa bugün ve 1 yıl önce denenir, sonuç farklıysa sorulur; sınıra
+  7 günden yakınsa (SINIR_PAYI) belirsiz; "bitirdik" = bitiş (kabul sonra olabilir -> sor).
+- Tarihsiz "kaç yıl?" sorusu da tablodan (`_sure_bilgisi`); teknolojik ürün kural dışı; iş ortaklığı/alt yüklenici/
+  tutar/benzer iş geçse de süre hesaplanır + "bu kısım değerlendirilmedi" notu.
+
+### Konu 2: Teminatlar (YAPILDI)
+- Satırlar tem_*: geçici en az %3 (4734/33; danışmanlıkta dokümanda belirtilmişse zorunlu değil); kesin %6 (4734/43);
+  mal 54/2 ve danışmanlık 58/2 ihale bedelinin %6'sı (+mal 21/b-c-f istisnası, danışmanlıkta hakediş kesintisi);
+  hizmet 55/2 ve yapım 56/2: teklif >= sınır değer -> TEKLİFİN %6'sı, altı -> YAKLAŞIK MALİYETİN %9'u; geçici teminat
+  mektubu süresi 4734/35 + yönetmelikler (5): teklif geçerlilik bitişinden en az 30 gün (ihale + gün + 30; ihale günü
+  sayılmadı, varsayım yazılır).
+- Tutar okuma (`kurallar.tutarlari_bul`): "2.450.000 TL", "1.250.000,50", "2,45 milyon", "2.5 milyon" (noktalı ondalık
+  sadece birimle), "2 buçuk milyon", "12 milyon 400 bin", "1 milyar 200 milyon" (azalan birim zinciri tek tutar),
+  "2 500 000 TL", "milyona" eki, ₺; yüzde/yıl/gün/tarih tutar DEĞİL; birimsiz 5+ haneli sayı sadece önünde
+  teklif/bedel/maliyet/ym/tutar varsa (İKN, vergi no, telefon tutar sayılmaz).
+- Etiketleme (`_etiket_ata`): teklif (teklif/ihale bedeli/sözleşme bedeli), ym (yaklaşık maliyet, ym, yk, muhammen
+  bedel, keşif bedeli, tahmini bedel), sinir (sınır değer); ardından karşılaştırma gelen kelime etiket değil
+  ("yaklaşık maliyetin altında"). İki okuma: etiket ÖNCE / etiket SONRA ("5 milyon ym, 3,8 milyon teklif") + çelişmeyen
+  birleşim; puan (eşleşmeyen tutar + kullanılmayan etiket, virgüllü zayıf eşleşme); eşitse ve farklıysa SORULUR.
+- sinir_alti: olumsuzluk/belirsizlik okunur; yazılan sınır değer rakamıyla "altındayız" sözü çelişirse sorulur.
+- Kapsam dışı (model yolu): kabul edilen değerler, iade, gelir kaydı, ek kesin teminat (4735/12, henüz kural değil),
+  fiyat farkı, iş ortaklığı, geçici/kesin KABUL, "ne kadar kalır". Şikayet konulu ve tutarsız mesaj teminat değildir.
+  "Kesin teminatı kaç gün içinde" -> süre (davet). Geçici ve kesin aynı mesajda -> ikisi de.
+
+### Konu 3: Süreler (YAPILDI)
+- Satırlar sure_*: şikayet 10 gün / 21-b,c 5 gün (Kanun 55); ilan/doküman/zeyilname şikayeti ayrıca ihaleden 3 iş günü
+  önce (55; Tebliğ 4(7): Pzt ihale -> önceki Salı = geriye 4. iş günü; karara şikayette UYGULANMAZ); idare kararı 10 gün;
+  itirazen 10 gün (karar alınmadıysa idarenin 10 günlük süresinin bitiminden); şikayet/itirazen şikayet ÜZERİNE alınan
+  iptale karşı 5 gün doğrudan Kurum (56) — kendiliğinden iptalde önce idareye şikayet (10 gün), belirsizse ikisi + soru;
+  ihale sonucuna "itirazen" denirse "önce idareye şikayet" notu + şikayet süresi; bekleme (41); sözleşmeye davet 10 gün
+  (+12 yabancı, "yabancı değiliz" hariç; 42); açıklama talebi son teklif gününden 20 gün önce (29; aşırı düşük teklif
+  açıklaması DEĞİL); Başvurular Tebliği 4(2) "izleyen günden başlar", 4(5) son gün tatilse ilk iş günü.
+- Tarih okuma (`sureler.tarihleri_bul(metin, bugun)`): gg.aa.yyyy, gg/aa/yyyy, "4 Aralık 2026", yılsız "15 ocak"
+  (bugüne en yakın yıl), "4.12.26", "dün"/"bugün" (mesajda açık tarih varsa çevrilmez), 2000..bugün+10 dışı atılır.
+  Etiket: tarihten ÖNCEKİ en yakın anahtar kelime tercih edilir (kelime sonu + "tarihi" dahil ölçülür), yoksa sonraki;
+  arada başka tarih varsa o kelime o tarihin değildir. Etiketler: bildirim (bildir/tebliğ/geldi/ulaştı), karar,
+  farkına varma, doküman (indir/doküman/şartname), ilan, ihale (ihale tarihi/günü, "ihale 10.12", son teklif),
+  şikayet (şikayet ettik/etmiştik/yaptık, başvurduk); etiketsizse "tarih".
+- Tür tespiti (`sure_turu`): NIYET (son gün, kaç gün, süre, ne zaman…) ya da ZAYIF_NIYET (edebilir mi, hala…) + tarih;
+  KAPSAM_DISI (dava, posta, dilekçe, iş deneyim, iade, fiyat farkı…); "idare/Kurum kaç günde karar verir" model yolu;
+  21/b-c yazımları: 21/b, 21-b, 21.b, 21 b, "21'inci maddenin (b)".
+- Notlar: süre dolmuşsa "geçmiş görünüyor"; son gün bugünse "Son gün bugün"; uzamada hangi tatil olduğu yazılır;
+  posta tebligatı hesaplanmaz (Kanun 65 metni DB'de "…" ile eksik); ilan süreleri (Kanun 13) idare tarafı, kural değil.
+- TATİL TAKVİMİ: `holidays` paketi (requirements.txt) her yıl; arife ve 28 Ekim yarım gün = iş günü; idari izin iş
+  günü (Tebliğ 4/6). Dini bayramlar `sureler.DIYANET_BAYRAM` ile doğrulanır: 2026-2033 Diyanet "Dini Günler"
+  sayfalarından okundu (vakithesaplama.diyanet.gov.tr dinigunler.php?yil=2026 ve icerik.php?icerik=154,185-190;
+  paketle birebir aynı; 2033'te iki Ramazan Bayramı). Tabloda olmayan yıl (2034+, paket de "tahmini" diyor) ya da
+  paket farklıysa cevaba "doğrulanmadı" uyarısı. YILLIK İŞ: Diyanet yeni yılı yayımlayınca tabloya ekle.
+
+### Konu 4: Eşik değerler ve parasal limitler (YAPILDI) — `esik.py`
+- Tutarlar KODA YAZILMAZ: yüklü "Eşik Değerler ve Parasal Limitler Tebliği" (2026/1, dönem 01.02.2026–31.01.2027)
+  Madde 3'teki "belirtilen ESKİ,-TL (yazı) YENİ,-TL (yazı)" 23 çifti sırayla okunur (ANAHTARLAR), Ek tablo ile hem
+  küme hem BÖLÜM BÖLÜM ("MADDE 21 (f) |" başlıkları, EK_BOLUM) karşılaştırılır; yeni > eski, sıra (SIRALI), dönem
+  (Ek "… DÖNEMİNDE" + Madde 3 "tarihinden itibaren geçerli") kontrol edilir. Biri tutmazsa okuma reddedilir.
+  Bugün dönem dışındaysa ("_hata": yeni dönem tebliği yüklenmedi) rakam verilmez. Yeni yıl tebliği yüklenince kod
+  değişmeden güncellenir (aynı biçimde %20 artmış sahte tebliğle doğrulandı).
+- Kanun anlamı satırları esik_* (kanıtla): 8 (eşik değerler), 13 (eşit veya aşan = eşik üstü), Tebliğ 4 (5018 öncesi
+  bütçe statüsü), 21/f, 22/d, 53/j-1, 53/j-2, 62/h (+ deneyimi olana uygulanmaz).
+- Hesaplar: itirazen şikayet başvuru bedeli (53/j-2; ym <=10.785.492: 64.652; <=43.142.132: 129.385; <323.566.103:
+  194.085; üstü 258.810; tam 323.566.103 iki dilime de giriyor -> "KİK'ten teyit"); KİK payı (sözleşme > 6.813.294 ->
+  onbinde beş, yukarı yuvarlama); 22/d doğrudan temin (büyükşehir içi 1.021.827, diğer 340.391; "aşmayan" dahil;
+  büyükşehir belirsizse iki satır + soru; sadece tutar sınırı, kapsam ayrıca); 21/f (3.406.508'e kadar, mal ve hizmet;
+  yapımı saymıyor); eşik (8/a genel/katma bütçe mal-hizmet 18.734.124, 8/b diğer idareler 31.223.628, 8/c yapım
+  686.924.429; idare: bakanlık/genel-katma bütçe -> 8/a, belediye/KİT/il özel idaresi -> 8/b, döner sermaye/
+  üniversite/hastane/SGK -> SOR; iş türü yoksa yapım satırı da + soru); 62/h mühendis/mimar (mezuniyetten sonraki her
+  TAM yıl 3.781.281, en çok 15 yıl; mezuniyet yılına bağlı sayı aranır; deneyim/belgesi varsa uygulanmaz; yapım
+  dışı iş türünde uyarı).
+- Dönem: soruda bu dönem dışında tam tarih ya da sonraki yıl ("2027 yılında") varsa rakam verilmez (önceki dönem
+  tutarları yüklü değil / yeni dönem 1 Şubat'ta değişecek). Geçmiş yıl sorusu model yolu (mühendis "mezun" hariç).
+- Kapsam dışı (model yolu): yerli istekli, KDV, parçalama/bölme/fatura, damga, iade, temsil ağırlama, diğer 22 bentleri
+  (22/f protez vb.), süre soruları ("kaç gün", "ne kadar sürer", ilan süresi), katılım/yabancı, teminat, "idareye
+  şikayet bedeli" (53/j-2 sadece itirazen). "itiraz başvurusu için KİK'e ne kadar" -> bedel (KİK payı değil).
+
+### Bilinen eksikler (ertelendi; hiçbiri yanlış sayı vermiyor, sadece soru soruyor ya da model yoluna gidiyor)
+- Yazıyla tutar/yıl ("iki buçuk milyon", "on yıl"), "geçen cuma", teminat mektubunda ay adlı ihale tarihi
+  (kurallar._ayikla ay adını okumaz) -> tekrar soruyor.
+- "ym 10,785,492" (İngilizce virgül) okunmaz; "2 milyon 450" -> 2.000.450 (şüpheli).
+- İstanbul gibi il adından büyükşehir çıkarımı yok; üniversite statüsü tartışmalı (sorar).
+- Yanlış öncül düzeltmesi sadece mal/danışmanlık %9 için; limitlerde ("binde 5 değil mi") yok.
+- Ek kesin teminat (4735/12) kural değil. Sınır değer hesabı (konu 5) YAPILMADI.
+- Tebliğ yazıyla tutar ile rakam karşılaştırılmıyor (Ek tablo bölüm kontrolü var).
+- `esik`/`kurallar` önbelleği yeni tebliğ yüklenince ancak uygulama yeniden başlayınca yenilenir.
+
+## Erdem'in verdiği kaynaklar (kural ve 2. yön için)
+- Uzmanlık tezi (Ülkü Boyraz, İLBANK 2018, "Mal ve Hizmet Alımlarında Şartnamelerin Önemi"): Kurul iptal nedenleri
+  hep belge ÇELİŞKİSİ: idari-teknik şartname, idari şartname-ilan (teklif geçerlilik 60/45 gün, iş deneyimi, birim
+  fiyat/götürü bedel), idari şartname-standart form (teklif mektubu türü, geçici teminat mektubu muhatabı, teklif
+  cetvelinde ücret grupları), götürü bedelde iş artışı hükmü (KİSK'e aykırı), teknik şartname-İş Kanunu (işe alma/
+  çıkarma idarede), firmayı işaret eden şart (imalathane 50 km), belirsiz iş süresi, eksik asgari işçilik verisi,
+  alt yüklenici yasağı-KİGT çelişkisi, EKAP ile satılan doküman farkı. İsteklinin kendi hataları: geçici teminat
+  mektubu muhatabı (2008 düzeltici işlem, 2018 iptal), teklif zarfında ihale saati yok (zorunlu değil). Tezdeki
+  rakamlar 2018: kullanmadan önce güncel mevzuattan doğrula.
+- Mahmut Honca (Uzman İhale): sık uyuşmazlıklar (eksik/yanlış teklif, yeterlik, yanlış değerlendirme, şeffaflık, sonuç
+  bildirimi, rakip itirazı, sözleşme yorumu, teslim süresi, şartnameye aykırılık; personel: yanlış usul, EKAP hataları,
+  yaklaşık maliyet, gerekçesiz karar, doğrudan teminde limit/parçalama).
+- ihaledergisi.com: bot erişimi 403 (aşılmaya çalışılmadı); Erdem metin olarak paylaşabilir.
+- Prof. Dr. Ayşe Erbay sunumu: teknik şartname kontrol listesi (marka/model yok, en az üç marka girebilmeli, "tercih
+  nedeni" yok, maddeler çelişmemeli, idari husus teknik şartnamede olmamalı, muğlak özellik yok) -> 2. yön. İçindeki
+  22/d tutarları ÇOK ESKİ: yıllık tutarlar asla sunum/makaleden alınmaz, tebliğden.
+- Bilgi Edinme Yönetmeliği (4982): Madde 42 "erişilen bilgi ticari amaçla kullanılamaz" -> EKAP verisini bilgi
+  edinme yoluyla alıp üründe kullanmak YAPILAMAZ (avukata sorulacaklar listesinde).
+- Kararlar: önce 1. yön (isteklinin kendi hataları = kural motoru), 2. yön ("ŞARTNAME DENETİMİ": yüklenen şartnamede
+  Kurul'un iptal/düzeltici işlem sebebi saydığı çelişki ve aykırılıklar + şikayet süresi) sonra; henüz karar yok.
+
+## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
+1. Push: Terra ile ui_testi (~$0,3) + istersen mevzuat_testi tam (~$0,08) -> Erdem onayıyla `git push`.
+2. Kural motoru konu 5: SINIR DEĞER / aşırı düşük teklif (formül KİK tebliğinden BİREBİR, N katsayısı, R hesabı;
+   alt ajanla zorlayıcı test şart). Erdem sırası: iş deneyimi -> teminat -> süreler -> eşik -> sınır değer (son).
+3. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18) — geçmiş tarihli sorular ve geçmiş dönem eşik tutarları için.
+4. Günlük güncelleme hattı (Erdem'in "her gün güncel" şartı): bülten + mevzuat + tebliğ indir -> testler -> kural
+   önbellekleri yenile -> kapanan kural varsa Erdem'e haber. Sunucu/API ile birlikte.
+5. API (FastAPI önerildi; Erdem "Django daha yaygın" dedi, alternatif Django + Django Ninja; KARAR VERİLMEDİ) ->
+   hesaplar + kayıtlı sohbetler -> web -> mobil.
+6. 2. yön: şartname denetimi. 7. DeepEval/promptfoo ile kalıcı değerlendirme seti (isteğe bağlı).
+8. Satıştan önce: bir ihale uzmanı docs/kurallar.md ve örnek seti onaylasın; bilişim/KVKK avukatı (1 saat).
+
+## Veritabanı ve altyapı
+- KARAR (Erdem, 2026-11-30): "C seçeneği", her adım kendi testiyle: (1) PostgreSQL + pgvector Docker — YAPILDI;
+  (2) mevzuat pgvector'de — YAPILDI; (3) API + FastAPI; (4) ihaleler.db -> PostgreSQL (iki DB yan yana, bütün araçlar
+  aynı sorularla karşılaştırılır, rakamlar birebir aynı olunca SQLite bırakılır); (5) şartname vektörleri pgvector'e.
+  Erdem: "uygulama sona gelmeye başlayınca komple PostgreSQL'e geçeriz." MySQL/Oracle değil (vektör/pg_trgm zayıf; ücret).
+- Docker konteyneri `ihale-pg` (pgvector/pgvector:pg18, PostgreSQL 18.7), SADECE 127.0.0.1:5433 (5432'de başka proje:
+  washtrue-db), veri `ihale_pgdata` biriminde, --restart unless-stopped. .env: PG_URL (şifre PG_SIFRE). Eklentiler:
+  vector, pg_trgm, Türkçe metin araması. Docker Desktop açık olmalı. Python: psycopg[binary], pgvector.
+  load_dotenv stdin'de çalışmaz: load_dotenv(".env").
+- Mevzuat indirme: mevzuat_indir.py -> belgeler/mevzuat/ (git dışı); katalog 987 belge (sürümleriyle); KİK sunucusu
+  eski şifreleme: sadece KİK adreslerinde SECLEVEL=1, sertifika doğrulaması açık. .rar metne çevrilmedi.
+  mevzuat_doc_cevir.py (Word, makrolar kapalı) .doc'ları çevirdi; Word "Dosya Engelleme" ayarı DEĞİŞTİRİLMEDİ.
+- Mevzuat kapsamı (Erdem kararı): A = her belgenin GÜNCEL sürümü (yapıldı); B = 2022+ eski tam metin sürümleri
+  (yapılmadı). 2022 öncesi ve "değişiklik yapılmasına dair" belgeler dizinlenmez. Türkçe 2,56 karakter/token.
+
+## Ürün / API / yasal notlar
+- Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Alternatif Django + Ninja.
+- Yönetim paneli: FastAPI'de SQLAdmin + özel ekranlar (bülten durumu, OpenAI maliyeti, kullanım, KVKK talepleri,
+  devre dışı kurallar).
+- Sunucu: Erdem'in Türk firmasından sunucusu var. API satışı yok; kendi web sitesi + mobil uygulama.
+- Bülten: sunucuda her gün otomatik indir -> oku -> testlerden geçir -> ekle (hata varsa ekleme, haber ver). EKAP
+  sitesini otomatik tarama / Cloudflare aşma YOK; resmi bülten indirme yolu.
+- Hesap/giriş ve ödeme: sonra.
+- Yasal (avukat değiliz): şahıs firmaları profili = KVKK (aydınlatma, silme talebi, VERBİS?); yüklenen şartname
+  OpenAI'ye gidiyor = yurt dışı aktarım (kullanıcıya açıkça söyle, sözleşmeye yaz); Bilgi Edinme m.42.
+- EKAP incelemesi (2026-11-29; EKAP v2 Cloudflare "gerçek kişi" kontrolü, aşılmadı):
+  1. YAPILDI: sonuç/açık ilan tablolarında İKN -> EKAP bağlantısı (`ajan.ekap_baglantisi`:
+     `https://ekapv2.kik.gov.tr/ekap/search/{yıl}_{numara}#{İKN}`; ekli İKN'de "-4" atılır). Kalan: firma tablosundaki
+     "Örnek İKN" ve cevap metnindeki İKN'ler bağlantısız.
+  2. YAPILDI: firma / rakip profili (docs/superpowers/specs/2026-11-30-firma-profili-design.md). Veride sadece kazanan
+     var. firma_siralamasi'nın kendi ad birleştirmesi hâlâ eski (ayrı iş).
+  3. Kayıtlı arama + e-posta bildirimi (rakiplerin para kazandığı özellik; önce günlük bülten güncellemesi).
+  4. Teklif yardımcısı: benzer ihalelerin oran dağılımı + aşırı düşük sınır değeri (formül tebliğden BİREBİR).
+  5-7. EKAP verisi gerektirenler (önce yasal yol): şartname filtreleri, İKN ile şartnamenin otomatik gelmesi,
+     doğrudan temin / yasaklı firma.
+- YOL HARİTASI (Erdem onayı, 2026-11-30): Streamlit test/pilot içindir; ürün web + mobil. Sıra: API katmanı ->
+  kullanıcı hesapları + kayıtlı sohbetler API üzerinde (Streamlit içinde YAPMA) -> web -> mobil.
+- Diğer: OpenAI Usage sayfasından gerçek maliyeti tahminlerle karşılaştır; pilot 3-5 kullanıcı (soruları teste ekle);
+  denetim.py'yi 30 aya genişletme; firma adı normalizasyonu; konu araması eş anlamlıları bulmaz.
 
 ## Araçlar (Claude Code)
 - Superpowers 7.0.2 eklentisi kurulu (claude-plugins-official, kullanıcı kapsamı): brainstorming, writing-plans,
   executing-plans, systematic-debugging, test-driven-development, verification-before-completion, code review,
   git worktrees vb. Yeni özelliğe brainstorming → writing-plans ile başla. Küçük işlerde ("şu metni düzelt") plan yapma.
   Kapatmak: `claude plugin disable superpowers@claude-plugins-official`.
-- Hafıza notları: `~/.claude/projects/.../memory/` (Erdem'in profili, maliyet hassasiyeti).
+- Hafıza notları: `~/.claude/projects/.../memory/` (Erdem'in profili, maliyet hassasiyeti, alt ajanla test zorunluluğu).
 - Başsız tarayıcı (gstack browse) var; EKAP Cloudflare yüzünden açılmıyor. Gerekirse görünür modda açıp
   güvenlik kontrolünü Erdem geçer.
