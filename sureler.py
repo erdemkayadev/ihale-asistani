@@ -50,6 +50,17 @@ def ileri(bas, gun):
     return son, ham
 
 
+def tatil_aciklama(bas, son):
+    """bas..son-1 arasındaki tatil günlerinin adları: '26.02 Ramazan Bayramı, 27.02 Ramazan Bayramı, 28.02 hafta sonu'."""
+    parca, g = [], bas
+    while g < son:
+        ad = tatiller(g.year).get(g) or ("hafta sonu" if g.weekday() >= 5 else None)
+        if ad:
+            parca.append(f"{g:%d.%m} {ad}")
+        g += timedelta(days=1)
+    return ", ".join(parca)
+
+
 def onceki_is_gunu(g):
     """g tatilse ondan önceki ilk iş günü, değilse kendisi (güvenli taraf)."""
     while tatil_mi(g):
@@ -69,14 +80,48 @@ def uc_is_gunu_once(ihale):
 
 
 def bayram_notu(bas, son):
-    """Hesap aralığında dini bayram ya da son gün arife ise kullanıcı uyarılır (paket tarihleri resmi takvimle teyit)."""
+    """Hesap aralığında dini bayram ya da son gün arife ise uyarı; aralıkta bayram tarihi doğrulanmamış (tahmini) yıl
+    varsa ayrıca uyarı. Döner: metin ya da None."""
+    notlar = []
     g = bas
     while g <= son + timedelta(days=3):
         if dini_bayram_mi(g) or (g == son and arife_mi(g)):
-            return ("Hesap aralığında bayram ya da arife (yarım gün) var: bayram tarihlerini ve idari izinleri resmi "
-                    "takvimden kontrol edin (idari izin günleri iş günü sayılır).")
+            notlar.append("Hesap aralığında bayram ya da arife (yarım gün) var: bayram tarihlerini ve idari izinleri "
+                          "resmi takvimden kontrol edin (idari izin günleri iş günü sayılır).")
+            break
         g += timedelta(days=1)
-    return None
+    yillar = [y for y in range(bas.year, (son + timedelta(days=3)).year + 1) if not bayram_dogrulanmis(y)]
+    if yillar:
+        notlar.append(f"{', '.join(map(str, yillar))} yılının dini bayram tarihleri Diyanet takvimiyle doğrulanmadı "
+                      "(tahmini); bayram bu aralığa denk gelirse son gün değişebilir, resmi takvimden kontrol edin.")
+    return " ".join(notlar) or None
+
+
+# Diyanet "Dini Günler" listelerinden okunan bayram 1. günleri (2026-12-01, vakithesaplama.diyanet.gov.tr
+# icerik.php?icerik=154 (2027), 185 (2028), 186 (2029), 187 (2030), 188 (2031), 189 (2032), 190 (2033)).
+# Paket bu tarihlerle aynı değilse o yıl "doğrulanmadı" sayılır. Yeni yıl yayımlanınca buraya eklenir.
+DIYANET_BAYRAM = {
+    2026: ([date(2026, 3, 20)], [date(2026, 5, 27)]),                   # dinigunler.php?yil=2026
+    2027: ([date(2027, 3, 9)], [date(2027, 5, 16)]),
+    2028: ([date(2028, 2, 26)], [date(2028, 5, 5)]),
+    2029: ([date(2029, 2, 14)], [date(2029, 4, 24)]),
+    2030: ([date(2030, 2, 4)], [date(2030, 4, 13)]),
+    2031: ([date(2031, 1, 24)], [date(2031, 4, 2)]),
+    2032: ([date(2032, 1, 14)], [date(2032, 3, 22)]),
+    2033: ([date(2033, 1, 2), date(2033, 12, 23)], [date(2033, 3, 11)]),   # 2033'te iki Ramazan Bayramı
+}
+
+
+def paket_bayram_ilk_gunleri(yil):
+    """Paketteki Ramazan ve Kurban bayramlarının 1. günleri: ([ramazan...], [kurban...])."""
+    t = tatiller(yil)
+    ilk = lambda ad: sorted(g for g, a in t.items() if ad in a and ad not in t.get(g - timedelta(days=1), ""))
+    return ilk("Ramazan"), ilk("Kurban")
+
+
+def bayram_dogrulanmis(yil):
+    """O yılın dini bayram tarihleri Diyanet listesiyle doğrulanmış ve paketle aynı mı?"""
+    return yil in DIYANET_BAYRAM and paket_bayram_ilk_gunleri(yil) == DIYANET_BAYRAM[yil]
 
 
 # ---------- soru türü ve tarih ayıklama (sade yazımla: Türkçe harfsiz yazan da eşleşsin) ----------
@@ -168,7 +213,8 @@ def sure_hesapla(tur, metin_k, t, bugun):
         cumle = f"{etiket_} son gün **{yaz(son)}**."
         if son != ham:
             idler.append("sure_tatil")
-            cumle += f" ({yaz(ham)} tatile denk geldiği için süre ilk iş gününün bitimine uzadı.)"
+            cumle += f" ({yaz(ham)} tatile denk geldiği için süre ilk iş gününün bitimine uzadı; tatil: " \
+                     f"{tatil_aciklama(ham, son)}.)"
         metin.append(cumle)
         for n in (_gecmis_notu(son, bugun), bayram_notu(bas, son)):
             if n:

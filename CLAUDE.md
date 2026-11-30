@@ -316,6 +316,13 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     tebligatı hesaplanmaz (Kanun 65 metni DB'de "…" ile eksik). Süre soruları iş türü sorusunu atlar, tarihli süre
     sorusu "bu ihalede" dese de şartname istemez. İlan süreleri (Kanun 13) idare tarafı: kural değil.
     Testler: kural_testi_yerel sure, mevzuat_testi son 11 soru 11/11 (Luna ~$0,01).
+    TATİL TAKVİMİ (Erdem isteği, 2026-12-01): her yıl paketten (sabit tatiller her yıl doğru). Dini bayramlar
+    sureler.DIYANET_BAYRAM tablosuyla doğrulanır (2026-2033, Diyanet "Dini Günler" sayfalarından okundu, kaynak
+    adresleri kodda). Paket o yıl için tabloyla aynı değilse ya da yıl tabloda yoksa (2034+ paket de "tahmini" diyor)
+    cevaba "… yılının dini bayram tarihleri Diyanet takvimiyle doğrulanmadı" uyarısı eklenir. YILLIK İŞ: Diyanet
+    yeni yılı yayımlayınca tabloya ekle (kural_testi_yerel takvim paketle karşılaştırır). Uzama notunda tatil adları
+    yazılır. Zor örnekler testli: 29.02.2028 + Ramazan, 23 Nisan + Kurban 2029, 2033 ikinci Ramazan, son gün arife
+    (yarım gün, uzamaz), 29 Ekim / 15 Temmuz / 30 Ağustos, 3 iş günü sayımına bayram girmesi.
     Sıradaki konular: eşik/limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
   sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.

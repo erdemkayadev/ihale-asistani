@@ -141,6 +141,10 @@ TESTLER = [
      {"var": ["08.12.2026"], "kaynak": [("4734", "29")]}),
     ("İtirazen şikayet başvuru bedeli ne kadar?",                    # kapsam dışı: süre hesabı değil
      {"bulamadi_ya_da_kaynak": True, "yok": ["Bu hesap yalnızca süreyi"]}),
+    ("İhale sonucu bize 16.02.2028 tarihinde bildirildi, şikayet için son gün hangi tarih?",   # Ramazan + 29 Şubat
+     {"var": ["29.02.2028", "bayram"]}),
+    ("kesinlesen karar 05.12.2034 te teblig edildi sikayet son gun",  # 2034: bayram tarihleri tahmini -> uyarı
+     {"var": ["15.12.2034", "doğrulanmadı"]}),
 ]
 
 

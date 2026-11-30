@@ -398,3 +398,46 @@ if kos("sure"):
     r = sor("İş deneyim belgesi kaç yıl geriye kadar geçerli?")      # süre koşulu iş türü sorusunu bozmamalı
     assert r["soru_sor"] == mevzuat.TUR_SORUSU, r["cevap"][:200]
     print("sure: hepsi geçti")
+
+
+# ---------- Tatil takvimi (2026-12-01): ileriki yıllar, Diyanet doğrulaması, zor tarih örnekleri ----------
+if kos("takvim"):
+    from datetime import date as _d
+    import sureler
+    # paket Diyanet'in yayımladığı bayram 1. günleriyle birebir aynı olmalı (paket güncellenirse burada yakalanır)
+    for yil in sureler.DIYANET_BAYRAM:
+        assert sureler.bayram_dogrulanmis(yil), (yil, sureler.paket_bayram_ilk_gunleri(yil), sureler.DIYANET_BAYRAM[yil])
+    assert not sureler.bayram_dogrulanmis(2034) and not sureler.bayram_dogrulanmis(2045)   # tahmini yıllar
+    assert sureler.tatil_mi(_d(2033, 12, 25)) and sureler.tatil_mi(_d(2033, 1, 3))   # 2033: yılda iki Ramazan Bayramı
+    assert sureler.tatil_mi(_d(2040, 10, 29)) and sureler.tatil_mi(_d(2040, 7, 15))   # sabit tatiller her yıl
+    s = sureler.sure_hesapla
+    t_ = lambda g: {"bildirim": g}
+
+    def son_gun(tur, t, k=""):
+        return s(tur, k, t, _d(2026, 11, 30))["metin"]
+    ornekler = [   # (bildirim, beklenen son gün): şikayet, 10 gün, tatilse ilk iş günü
+        (_d(2028, 2, 16), "29.02.2028"),   # 26.02 Ramazan 1. gün Cumartesi, 27-28 bayram -> artık yıl 29 Şubat Salı
+        (_d(2028, 4, 25), "09.05.2028"),   # 05.05 Kurban (Cuma) -> 06-08 bayram + hafta sonu -> Salı
+        (_d(2029, 4, 13), "30.04.2029"),   # 23.04 Ulusal Egemenlik + 24-27 Kurban + hafta sonu -> Pazartesi
+        (_d(2032, 3, 12), "26.03.2032"),   # 22-25.03 Kurban -> Cuma
+        (_d(2027, 10, 19), "01.11.2027"),  # 29.10 Cuma Cumhuriyet Bayramı + hafta sonu
+        (_d(2027, 7, 5), "16.07.2027"),    # 15.07 Perşembe Demokrasi ve Millî Birlik Günü
+        (_d(2027, 8, 20), "31.08.2027"),   # 30.08 Pazartesi Zafer Bayramı
+        (_d(2033, 12, 15), "26.12.2033"),  # 25.12.2033 ikinci Ramazan Bayramı'nın 3. günü (Pazar) -> Pazartesi
+        (_d(2031, 3, 22), "01.04.2031"),   # son gün Kurban arifesi: yarım gün = iş günü, uzamaz (uyarı olmalı)
+    ]
+    for bildirim, beklenen in ornekler:
+        m = son_gun("sikayet", t_(bildirim))
+        assert f"**{beklenen}" in m, (bildirim, beklenen, m[:400])
+    assert "arife" in son_gun("sikayet", t_(_d(2031, 3, 22))).lower()
+    assert "bayram" in son_gun("sikayet", t_(_d(2028, 2, 16))).lower()
+    assert sureler.uc_is_gunu_once(_d(2030, 2, 11)) == _d(2030, 1, 31)   # araya 04-06.02.2030 Ramazan Bayramı girer
+    m = son_gun("davet", t_(_d(2027, 4, 13)))                             # son gün 23.04 Cuma: güvenli taraf Perşembe
+    assert "23.04.2027" in m and "22.04.2027" in m, m[:400]
+    m = son_gun("aciklama", {"ihale": _d(2027, 5, 21)})                   # 01.05 Cumartesi: güvenli taraf 30.04 Cuma
+    assert "01.05.2027" in m and "30.04.2027" in m, m[:400]
+    r = s("sikayet", "", t_(_d(2034, 12, 5)), _d(2026, 11, 30))           # 2034: paket tahmini -> uyarı
+    assert "doğrulanmadı" in r["metin"], r["metin"][:400]
+    r = s("sikayet", "", t_(_d(2027, 12, 1)), _d(2026, 11, 30))           # doğrulanmış yıl, bayram yok: uyarı yok
+    assert "doğrulanmadı" not in r["metin"] and "bayram" not in r["metin"].lower(), r["metin"][:400]
+    print("takvim: hepsi geçti")
