@@ -196,19 +196,24 @@ def yerel_belgeler(bugun=None):
     Döner: dokumanlar() ile aynı anahtarlı sözlüklerin listesi (geçerli karar yoksa boş)."""
     import mevzuat_indir                                            # metin çıkarıcı (geç içe aktarma)
     bugun = bugun or date.today()                                   # verilmediyse bugün
-    adaylar = []                                                    # (geçerlilik başı, yıl klasörü, bilgi)
+    adaylar = []                                                    # (geçerlilik başı, yıl klasörü, bilgi, metin)
     for bilgi_yolu in sorted(R_KLASOR.glob("*/bilgi.json")):        # her yıl klasöründeki bilgi dosyası
-        bilgi = json.load(open(bilgi_yolu, encoding="utf-8"))       # ad, karar_tarihi, gecerli_bas, kaynak_url
-        bas = date.fromisoformat(bilgi["gecerli_bas"])              # kararın uygulanmaya başladığı gün
-        if bas <= bugun and (bilgi_yolu.parent / "karar.docx").exists():   # henüz geçerli olmayan ya da dosyası olmayan atlanır
-            adaylar.append((bas, bilgi_yolu.parent, bilgi))
+        try:                                                        # bozuk bir yıl tüm yüklemeyi durdurmasın
+            bilgi = json.loads(bilgi_yolu.read_text(encoding="utf-8"))   # ad, karar_tarihi, gecerli_bas, kaynak_url
+            bas = date.fromisoformat(bilgi["gecerli_bas"])          # kararın uygulanmaya başladığı gün
+            bilgi["ad"], bilgi["kaynak_url"]                        # zorunlu anahtarlar var mı
+            if bas > bugun:                                         # henüz geçerli değil
+                continue
+            metin = mevzuat_indir._metin((bilgi_yolu.parent / "karar.docx").read_bytes(), ".docx")   # tablo "satır | hücre"
+            metin = OZEL_BOSLUK.sub(" ", metin)                     # bölünmez boşluk temizliği (dokumanlar ile aynı)
+            if len(metin.strip()) < EN_KISA_DOSYA:                  # boş / bozuk dosya
+                raise ValueError("karar metni çok kısa")
+            adaylar.append((bas, bilgi_yolu.parent, bilgi, metin))
+        except Exception as e:                                      # bu yıl atlanır, eski geçerli yıl kazanır
+            print(f"[yerel] {bilgi_yolu.parent.name} atlandı: {e!r}")
     if not adaylar:
         return []
-    bas, klasor, bilgi = max(adaylar, key=lambda x: x[0])           # en yeni geçerli karar
-    metin = mevzuat_indir._metin((klasor / "karar.docx").read_bytes(), ".docx")   # tablo "satır | hücre" olarak gelir
-    metin = OZEL_BOSLUK.sub(" ", metin)                             # bölünmez boşluk temizliği (dokumanlar ile aynı)
-    if len(metin.strip()) < EN_KISA_DOSYA:                          # boş / bozuk dosya
-        return []
+    bas, klasor, bilgi, metin = max(adaylar, key=lambda x: x[0])    # en yeni geçerli karar
     return [{"id": f"r_katsayisi_{klasor.name}", "ust_id": f"r_katsayisi_{klasor.name}", "zincir": R_ZINCIR,
              "dosya": "karar.docx", "ek": False, "ad": bilgi["ad"], "metin_adi": bilgi["ad"], "tur": "karar",
              "is_turu": "hizmet", "yururluk": bas, "rg_tarih": None, "rg_sayi": None,

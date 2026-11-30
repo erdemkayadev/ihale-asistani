@@ -792,4 +792,45 @@ if kos("sinir"):
     assert "Diğer Hizmetler | 0,78" in d[0]["metin"] and "1/2/2026 ve sonrasında" in d[0]["metin"]
     assert mh.yerel_belgeler(date(2026, 1, 15)) == []               # karar henüz geçerli değil
     pr = mh.parcala(d[0]["metin"], d[0]); assert pr and all(x["metin"] for x in pr)   # parçalanır, boş parça yok
+    # seçim mantığı: geçici klasörde iki geçerli yıl, gelecek yıl, bozuk bilgi, karar.docx'siz klasör
+    import shutil, tempfile, json as _json                          # geçici klasör ve dosya kopyalama
+    gercek = pathlib.Path("belgeler/mevzuat/r_katsayisi/2026/karar.docx").read_bytes()   # gerçek karar baytları
+    kok = pathlib.Path(tempfile.mkdtemp())                          # sahte R_KLASOR
+    eski_klasor = mh.R_KLASOR
+    def yil(ad, bas, docx=True, bilgi=None):                        # bir yıl klasörü kurar
+        k = kok / ad; k.mkdir()
+        (k / "bilgi.json").write_text(bilgi if bilgi is not None else _json.dumps(
+            {"ad": f"Karar {ad}", "karar_tarihi": "01.01.2000", "gecerli_bas": bas, "kaynak_url": "http://x"}), encoding="utf-8")
+        if docx: (k / "karar.docx").write_bytes(gercek)
+    try:
+        mh.R_KLASOR = kok
+        yil("2025", "2025-02-01"); yil("2026", "2026-02-01")        # iki geçerli yıl
+        yil("2027", "2027-02-01")                                   # gelecek: yok sayılır
+        yil("2024", "2024-02-01", docx=False)                       # karar.docx yok: atlanır
+        yil("2023", "2023-02-01", bilgi="{bozuk")                   # bozuk json: atlanır, çökmez
+        yil("2022", "2022-02-01", bilgi='{"ad": "x"}')              # gecerli_bas yok: atlanır
+        r = mh.yerel_belgeler(date(2026, 12, 1))
+        assert len(r) == 1 and r[0]["id"] == "r_katsayisi_2026", r  # en yeni geçerli kazanır
+        assert mh.yerel_belgeler(date(2026, 1, 15))[0]["id"] == "r_katsayisi_2025"   # 2026 henüz yok: eski yıl
+        assert mh.yerel_belgeler(date(2027, 3, 1))[0]["id"] == "r_katsayisi_2027"    # yeni yıl gelince o
+        yil("2026b", "2026-06-01", bilgi="{bozuk")                  # en yeni yıl bozuksa eski geçerli yıl kazanır
+        assert mh.yerel_belgeler(date(2026, 12, 1))[0]["id"] == "r_katsayisi_2026"
+    finally:
+        mh.R_KLASOR = eski_klasor; shutil.rmtree(kok, ignore_errors=True)   # geri al ve temizle
+    # eski yılı kapatma: gerçek veritabanında, geri alınan işlemde
+    import mevzuat_yukle, mevzuat_db                                # yükleyici ve bağlantı
+    db = mevzuat_db.baglan()
+    db.autocommit = False                                           # işlem: sonda geri alınacak
+    try:
+        for i, bas in (("zz_r_2026", date(2026, 2, 1)), ("zz_r_2027", date(2027, 2, 1))):
+            db.execute("""INSERT INTO mevzuat_belge (id, baslik, ad, tur, is_turu, yururluk_bas, guncel, kaynak_url, dosya)
+                          VALUES (%s, 'zz_test_zincir', 'x', 'karar', 'hizmet', %s, TRUE, 'u', 'd')""", (i, bas))
+        mevzuat_yukle.eski_surumleri_kapat(db, {"id": "zz_r_2027", "zincir": "zz_test_zincir", "yururluk": date(2027, 2, 1)})
+        satirlar = dict((r[0], r[1:]) for r in db.execute(
+            "SELECT id, guncel, yururluk_son FROM mevzuat_belge WHERE baslik = 'zz_test_zincir'").fetchall())
+        assert satirlar["zz_r_2026"] == (False, date(2027, 1, 31)), satirlar   # eski yıl kapandı
+        assert satirlar["zz_r_2027"] == (True, None), satirlar      # yeni yıl güncel
+    finally:
+        db.rollback(); db.close()                                   # test satırları DB'de kalmaz
+    assert not mevzuat_db.baglan().execute("SELECT 1 FROM mevzuat_belge WHERE baslik = 'zz_test_zincir'").fetchall()
     print("sinir: hepsi geçti")
