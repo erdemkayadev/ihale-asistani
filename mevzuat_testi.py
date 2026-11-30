@@ -115,6 +115,32 @@ TESTLER = [
                  {"role": "assistant", "content": "Hizmet alımında kesin teminat teklifinizin sınır değere göre durumuna "
                                                   "bağlı. Teklifiniz sınır değerin altında mı, üstünde mi?"}],
       "var": ["96.000,00 TL"], "yok": ["171.000"]}),
+    # ---- süreler (2026-12-01): son günü kod hesaplar (tatil uzaması dahil) ----
+    ("kesinlesen ihale karari 04.12.2026 da ekaptan geldi sikayet icin son gun ne",   # karaktersiz
+     {"var": ["14.12.2026"], "kaynak": [("4734", "55")]}),
+    ("Kesinleşen ihale kararı 22.12.2026'da tebliğ edildi, şikayet süresi ne zaman biter?",   # yılbaşı + hafta sonu
+     {"var": ["04.01.2027"]}),
+    ("21/b pazarlık ihalesinde karar 04.12.2026'da bildirildi, şikayet için son gün?",
+     {"var": ["09.12.2026"], "yok": ["14.12.2026"]}),
+    ("Şartnameyi 01.12.2026'da EKAP'tan indirdik, ihale tarihi 14.12.2026. Şartnameye şikayet için son gün ne?",
+     {"var": ["08.12.2026", "3 iş günü"]}),                          # 10 gün değil, ihaleden 3 iş günü önce
+    ("08.12.2026'da idareye şikayet ettik, idare karar vermedi. İtirazen şikayet için son gün ne?",
+     {"var": ["28.12.2026"], "kaynak": [("4734", "55")]}),
+    ("Şikayet üzerine ihale iptal edildi, iptal kararı 07.12.2026'da bildirildi. Kuruma itirazen şikayet son gün?",
+     {"var": ["14.12.2026"], "kaynak": [("4734", "56")]}),
+    ("Sözleşmeye davet yazısı 03.12.2026'da tebliğ edildi, kaç gün içinde imzalamam gerekiyor?",
+     {"var": ["13.12.2026", "11.12.2026"], "kaynak": [("4734", "42")]}),   # son gün pazar: güvenli taraf
+    ("Karar 07.05.2027'de bildirildi, şikayet son gün ne zaman?",   # Kurban Bayramı
+     {"var": ["20.05.2027", "bayram"]}),
+    ("04.12.2026",                                                   # iki turlu: tarih ikinci mesajda
+     {"gecmis": [{"role": "user", "content": "Kesinleşen ihale kararına şikayet için son gün ne?"},
+                 {"role": "assistant", "content": "Şikayet, bildirim tarihini izleyen günden itibaren 10 gün içinde "
+                                                  "idareye yapılır. Bildirim tarihini yazarsanız son günü hesaplarım."}],
+      "var": ["14.12.2026"]}),
+    ("Bu ihalede son teklif günü 28.12.2026, idareden açıklama talep etmek için son gün ne?",   # "bu ihalede", belge yok
+     {"var": ["08.12.2026"], "kaynak": [("4734", "29")]}),
+    ("İtirazen şikayet başvuru bedeli ne kadar?",                    # kapsam dışı: süre hesabı değil
+     {"bulamadi_ya_da_kaynak": True, "yok": ["Bu hesap yalnızca süreyi"]}),
 ]
 
 

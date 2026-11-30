@@ -133,7 +133,7 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe baglanti_testi.py                                                      # ücretsiz EKAP bağlantısı testi
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
 .venv/Scripts/python.exe mevzuat_testi_yerel.py                                                 # mevzuat, ücretsiz (Docker ihale-pg açık olmalı)
-.venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru, ücretsiz
+.venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru (iş deneyimi, teminat, süre), ücretsiz
 .venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat, 15 soru (Luna, ~$0,025)
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 ```
@@ -156,7 +156,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum (2026-11-29 sonu)
-- (2026-12-01) Teminat kuralları commit edildi; origin.e PUSH EDİLMEDİ (çok sayıda commit önde; push öncesi Terra testi, Erdem.e sor).
+- (2026-12-01) Teminat ve süre kuralları commit edildi; origin.e PUSH EDİLMEDİ (çok sayıda commit önde; push öncesi Terra testi, Erdem.e sor).
   Simülasyon (firma soruları dahil, 200 sohbet): 240/244 (%98), $0,18; kalan 4 hatanın 3'ü simülatör/tartışmalı,
   iç terim sızıntısı kodla düzeltildi. ic_terim_sil sonrası şartname testi koşulmadı (risk düşük). Son testler: şartname 10/10 (Terra ve Luna, 2026-11-29),
   veritabanı 11/11 (2026-11-30, firma ve ipucu soruları dahil), firma_testi ve baglanti_testi geçiyor.
@@ -284,7 +284,7 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     ve 2010 tarihi). Kural (bozma): şimdiki mesaj kendi belge/kabul/bitiş tarihini veriyorsa YENİ sorudur, geçmiş
     kullanılmaz; vermiyorsa ("mal", "ilan tarihi …") takip cevabıdır, en yakın önceki soruyla birleşir. İş türü de
     önce şimdiki mesajdan (temizlik -> hizmet dahil), model geçmişten başka tür verse bile (kural_testi_yerel sohbet).
-    Konu sırası (Erdem onayladı): iş deneyim belgesi (YAPILDI), teminatlar (YAPILDI), süreler (tarih hesabı), eşik/
+    Konu sırası (Erdem onayladı): iş deneyim belgesi (YAPILDI), teminatlar (YAPILDI), süreler (YAPILDI), eşik/
     limitler, sınır değer en son.
   - TEMİNAT KURALLARI YAPILDI (2026-12-01): kurallar.py'de tem_* satırları (geçici %3 4734/33 + danışmanlıkta zorunlu
     değil; kesin %6 4734/43; mal 54/2 ve danışmanlık 58/2 ihale bedelinin %6'sı (+21/b-c-f istisnası, hakediş kesintisi);
@@ -299,7 +299,24 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     en çok 12 kelime, kendi teminat sorusu yoksa) önceki teminat sorusunun tutarlarıyla birleşir; tutar verilmişse
     "bu ihalede" sorusu şartname istemez. Canlı testte bulunan: model "teklif mi yaklaşık maliyet mi" sorusunda sadece
     %9'u söyledi (%6'yı atladı) -> kural yoluna alındı. mevzuat_testi 40/40 (Luna, ~$0,06). Ek kesin teminat (4735/12)
-    henüz kural değil.
+    henüz kural değil. Erdem denemesi: tek kelimelik takip ("üstündeyiz") anlaşılmıyordu -> mevzuat._kisa_sinir; mal/
+    danışmanlıkta "%9 / sınır değer" öncülü varsa "Dikkat: … %9 kuralı yok" notu (yanlış öncül açıkça düzeltilir).
+  - SÜRE KURALLARI YAPILDI (2026-12-01): kurallar.py sure_* satırları (Kanun 55 şikayet 10 gün / 21-b,c 5 gün; 55
+    doküman şikayeti ihaleden 3 iş günü önce; 55 idare kararı 10 gün; 55 itirazen 10 gün (karar yoksa karar süresi
+    bitiminden); 56 iptale karşı 5 gün; 41 bekleme; 42 davet 10 gün (+12 yabancı); 29 açıklama talebi ihaleden 20 gün
+    önce; Başvurular Tebliği 4(2) "izleyen günden başlar", 4(5) son gün tatilse ilk iş günü). sureler.py: tatil takvimi
+    (`holidays` paketi, requirements.txt'te; dini bayramlar paketten, arife = yarım gün = iş günü), uc_is_gunu_once
+    (Tebliğ 4(7) tablosuyla testli: Pzt ihale -> önceki Salı = geriye 4. iş günü), tarih etiketleri (bildirim / karar /
+    farkına varma / doküman / ilan / ihale / şikayet; etiketsiz tarih kısa takip cevabında başlangıç sayılır),
+    sure_hesapla; mevzuat.sure_cevabi (model YOK). Kurallar (bozma): tarih SADECE kullanıcının mesajından; geçmiş tam
+    tarih olağan (bildirim geçen hafta) ama "2023 yılında" gibi geçmiş YIL sorusu model yolunda; süre dolmuşsa "geçmiş
+    görünüyor" notu; bayram/arife aralıktaysa resmi takvim uyarısı; tatil uzaması sadece Tebliğ'in kapsadığı başvuru
+    sürelerinde, davet ve açıklama talebinde son gün tatilse ÖNCEKİ iş günü önerilir (Kanun 64 -> Borçlar Kanunu,
+    metni yüklü değil); idare karar süresi tatile düşerse uzatılmadan (güvenli taraf) + varsayım notu; posta
+    tebligatı hesaplanmaz (Kanun 65 metni DB'de "…" ile eksik). Süre soruları iş türü sorusunu atlar, tarihli süre
+    sorusu "bu ihalede" dese de şartname istemez. İlan süreleri (Kanun 13) idare tarafı: kural değil.
+    Testler: kural_testi_yerel sure, mevzuat_testi son 11 soru 11/11 (Luna ~$0,01).
+    Sıradaki konular: eşik/limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
   sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.
 Eski API notları:

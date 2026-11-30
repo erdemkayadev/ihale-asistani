@@ -10,3 +10,4 @@ streamlit
 psycopg[binary]
 pgvector
 pywin32
+holidays>=0.109

@@ -330,3 +330,71 @@ if kos("teminat"):
                                      "mektubu ne zamana kadar olmalı", None)
     assert ajan.belge_gerekli_mi("Bu ihalede kesin teminat ne kadar?", None)   # tutar yok: şartnameye bakmak gerekir
     print("teminat: hepsi geçti")
+
+
+# ---------- Süreler (2026-12-01): şikayet / itirazen / davet / açıklama, tatil uzaması ----------
+if kos("sure"):
+    from datetime import date as _d
+    import mevzuat
+    import sureler
+    B = _d(2026, 11, 30)
+    # tatil takvimi ve Tebliğ 4(7) tablosu: ihale günü -> şikayet için son gün (3 iş günü öncesi)
+    assert sureler.tatil_mi(_d(2027, 1, 1)) and sureler.tatil_mi(_d(2026, 12, 12)) and not sureler.tatil_mi(_d(2026, 12, 14))
+    assert sureler.tatil_mi(_d(2027, 5, 17)) and sureler.arife_mi(_d(2027, 5, 15)) and sureler.arife_mi(_d(2026, 10, 28))
+    tablo = {_d(2026, 12, 14): _d(2026, 12, 8), _d(2026, 12, 15): _d(2026, 12, 9), _d(2026, 12, 16): _d(2026, 12, 10),
+             _d(2026, 12, 17): _d(2026, 12, 11), _d(2026, 12, 18): _d(2026, 12, 14)}   # Pzt->Salı ... Cuma->Pzt
+    for ihale, son in tablo.items():
+        assert sureler.uc_is_gunu_once(ihale) == son, (ihale, sureler.uc_is_gunu_once(ihale))
+    assert sureler.uc_is_gunu_once(_d(2027, 1, 4)) == _d(2026, 12, 28)   # araya yılbaşı girer: iş günüyle sayılır
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+
+    def sor(s, gecmis=()):
+        return mevzuat.mevzuat_cevapla(s, bugun=B, kullanici_metni=s, kullanici_metinleri=[s, *gecmis])
+
+    def bekle(s, var, yok=(), kaynak=None, gecmis=()):
+        r = sor(s, gecmis)
+        assert r.get("kural") and not cagri, (s, r["cevap"][:300])
+        for v in var:
+            assert v in r["cevap"], (s, v, r["cevap"][:600])
+        for y in yok:
+            assert y not in r["cevap"], (s, y, r["cevap"][:600])
+        if kaynak:
+            assert any(kaynak in k["etiket"] for k in r["kaynaklar"]), (s, [k["etiket"] for k in r["kaynaklar"]])
+        return r
+    bekle("Kesinleşen ihale kararı bize 04.12.2026'da EKAP'tan bildirildi, şikayet için son gün ne?",
+          ["14.12.2026"], kaynak="Madde 55")
+    bekle("Kesinleşen ihale kararı 22.12.2026'da tebliğ edildi, şikayet süresi ne zaman biter?",
+          ["04.01.2027", "01.01.2027"])                               # yılbaşı + hafta sonu: ilk iş gününe uzar
+    bekle("21/b pazarlık ihalesinde karar 04.12.2026'da bildirildi, şikayet için son gün?", ["09.12.2026", "5 gün"],
+          yok=["14.12.2026"])
+    bekle("Şartnameyi 01.12.2026'da EKAP'tan indirdik, ihale tarihi 14.12.2026. Şartnameye şikayet için son gün ne?",
+          ["08.12.2026", "3 iş günü"])                                # 11.12'den önce: ihaleden 3 iş günü önce
+    bekle("Şartnameye şikayet etmek istiyoruz, dokümanı 01.12.2026'da indirdik, son gün ne?",
+          ["11.12.2026", "ihale tarihi"])                             # ihale tarihi yok: 3 iş günü sınırı için sorulur
+    bekle("İdarenin şikayet kararı 07.12.2026'da bildirildi, Kuruma itirazen şikayet için son gün?", ["17.12.2026"],
+          kaynak="Madde 55")
+    bekle("08.12.2026'da idareye şikayet ettik, idare karar vermedi. İtirazen şikayet için son gün ne?",
+          ["18.12.2026", "28.12.2026"])
+    bekle("Şikayet üzerine ihale iptal edildi, iptal kararı 07.12.2026'da bildirildi. Kuruma itirazen şikayet son gün?",
+          ["14.12.2026", "5 gün"], kaynak="Madde 56")
+    bekle("Sözleşmeye davet yazısı 03.12.2026'da tebliğ edildi, kaç gün içinde imzalamam gerekiyor?",
+          ["13.12.2026", "11.12.2026"], kaynak="Madde 42")            # son gün pazar: güvenli taraf cuma
+    bekle("Son teklif verme günü 28.12.2026, idareden açıklama talep edeceğim, en geç ne zaman?", ["08.12.2026"],
+          kaynak="Madde 29")
+    bekle("Şikayet başvurusu kaç gün içinde yapılır?", ["10 gün", "5 gün"], kaynak="Madde 55")
+    bekle("itirazen sikayet suresi ne kadar", ["10 gün"])            # karaktersiz, tarihsiz
+    r = bekle("Karar 07.05.2027'de bildirildi, şikayet son gün ne zaman?", ["20.05.2027", "bayram"])
+    bekle("Karar 02.11.2026'da bildirildi, şikayet için son gün?", ["12.11.2026", "geçmiş"])   # süre dolmuş
+    bekle("04.12.2026", ["14.12.2026"], gecmis=["Kesinleşen ihale kararına şikayet için son gün ne?"])   # iki turlu
+    for s in ["2023 yılında şikayet süresi kaç gündü?", "Şikayet dilekçesine hangi belgeler eklenir?",
+              "İtirazen şikayet başvuru bedeli ne kadar?", "Kurul kararına karşı dava açma süresi ne?"]:
+        r = sor(s)
+        assert not r.get("kural"), (s, r["cevap"][:200])              # kapsam dışı / geçmiş tarih: kural yolu değil
+        cagri.clear()
+    import ajan                                                       # tarih verilmişse "bu ihalede" şartname istemez
+    assert not ajan.belge_gerekli_mi("Bu ihalede kesinleşen ihale kararı 04.12.2026'da bildirildi, şikayet son gün?", None)
+    r = sor("İş deneyim belgesi kaç yıl geriye kadar geçerli?")      # süre koşulu iş türü sorusunu bozmamalı
+    assert r["soru_sor"] == mevzuat.TUR_SORUSU, r["cevap"][:200]
+    print("sure: hepsi geçti")

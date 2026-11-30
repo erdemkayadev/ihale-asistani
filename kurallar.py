@@ -107,6 +107,51 @@ KURALLAR += [
     _tem("tem_mektup_danismanlik", "danismanlik", 30, "gün", DANISMANLIK, "58", "(5)", MEKTUP_5,
          "Mektubun geçerlilik tarihi, teklif geçerlilik süresinin bitiminden itibaren en az 30 gün sonrası olmalıdır."),
 ]
+
+
+# ---------- süreler (2026-12-01): hesabı sureler.py yapar ----------
+TEBLIG = "İhalelere Yönelik Başvurular Hakkında Tebliğ"
+
+
+def _sure(id_, deger, zincir, madde, fikra, kanit, aciklama):
+    """Süre kuralı satırı (iş türünden bağımsız)."""
+    return {"id": id_, "konu": "sure", "is_turu": None, "deger": deger, "birim": "gün" if deger else "",
+            "kabul_turu": "", "zincir": zincir, "madde": madde, "fikra": fikra, "kanit": kanit, "aciklama": aciklama}
+
+
+KURALLAR += [
+    _sure("sure_sikayet", 10, KANUN, "55", "", "21 inci maddenin (b) ve (c) bentlerine göre yapılan ihalelerde beş gün, "
+          "diğer hallerde ise on gün içinde ve sözleşmenin imzalanmasından önce",
+          "Şikayet, farkına varma / bildirim tarihini izleyen günden itibaren 10 gün içinde (21/b ve 21/c ihalelerinde "
+          "5 gün) ve sözleşme imzalanmadan önce idareye yapılır."),
+    _sure("sure_sikayet_dokuman", 3, KANUN, "55", "",
+          "en geç ihale veya son başvuru tarihinden üç iş günü öncesine kadar yapılabilir",
+          "İlan ve dokümana yönelik şikayet, ayrıca en geç ihale tarihinden 3 iş günü öncesine kadar yapılır."),
+    _sure("sure_idare_karar", 10, KANUN, "55", "", "on gün içinde gerekçeli bir karar alır",
+          "İdare şikayet üzerine 10 gün içinde karar alır."),
+    _sure("sure_itirazen", 10, KANUN, "55", "",
+          "idarece alınan kararın bildirimini izleyen on gün içinde Kuruma itirazen şikayet başvurusunda bulunulabilir",
+          "İtirazen şikayet, idare kararının bildirimini (karar alınmazsa karar süresinin bitimini) izleyen 10 gün "
+          "içinde Kuruma yapılır."),
+    _sure("sure_iptal_itirazen", 5, KANUN, "56", "", "bu kararlara karşı beş gün içinde doğrudan Kuruma başvuruda bulunulabilir",
+          "Şikayet / itirazen şikayet üzerine alınan iptal kararına karşı 5 gün içinde doğrudan Kuruma başvurulur."),
+    _sure("sure_bekleme", 10, KANUN, "41", "", "diğer hallerde ise on gün geçmedikçe sözleşme imzalanamaz",
+          "İhale sonucunun bildiriminden itibaren 10 gün (21/b ve 21/c ihalelerinde 5 gün) geçmedikçe sözleşme "
+          "imzalanamaz."),
+    _sure("sure_davet", 10, KANUN, "42", "",
+          "tebliğ tarihini izleyen on gün içinde kesin teminatı vermek suretiyle sözleşmeyi imzalaması",
+          "Sözleşmeye davetin tebliğini izleyen 10 gün içinde kesin teminat verilip sözleşme imzalanır."),
+    _sure("sure_davet_yabanci", 12, KANUN, "42", "", "Yabancı istekliler için bu süreye oniki gün ilave edilir",
+          "Yabancı istekliler için bu süreye 12 gün eklenir."),
+    _sure("sure_aciklama", 20, KANUN, "29", "",
+          "son teklif verme gününden yirmi gün öncesine kadar yazılı olarak açıklama talep edebilir",
+          "Açıklama talebi, son teklif verme gününden 20 gün öncesine kadar yazılı yapılır."),
+    _sure("sure_baslangic", None, TEBLIG, "4", "(2)", "izleyen günden itibaren başlar",
+          "Süreler, olayın (bildirim, ilan, doküman indirme, karar) tarihini izleyen günden başlar."),
+    _sure("sure_tatil", None, TEBLIG, "4", "(5)",
+          "sürenin son gününün tatil gününe rastlaması halinde süre, tatil gününü izleyen ilk iş gününün bitimine kadar uzar",
+          "Son gün tatile rastlarsa süre ilk iş gününün bitimine kadar uzar."),
+]
 KURAL = {k["id"]: k for k in KURALLAR}                              # id -> kural
 
 _etkin = None                                                       # süreç başına önbellek: id -> bool

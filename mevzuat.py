@@ -8,7 +8,8 @@ import openai                                                       # sorgu embe
 from dotenv import load_dotenv                                      # .env
 
 import mevzuat_db                                                   # bağlantı
-import kurallar                                                     # kural motoru (kritik sorularda sonucu kod verir)
+import kurallar
+import sureler                                                      # süre hesapları (şikayet, itirazen, davet, açıklama)                                                     # kural motoru (kritik sorularda sonucu kod verir)
 import rag                                                          # Türkçe küçük harf, alıntı karşılaştırma biçimi
 
 load_dotenv(".env")
@@ -355,12 +356,15 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     yapimla = is_turu_bul(metinler[0]) is None and "danışmanlık" in simdi_k and "yapım" in simdi_k
     if yapimla:
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
-    if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler):                # kural türe göre değişiyor: model çağrılmadan sor
+    if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler) \
+            and not sure_sorusu(metinler, bugun)[0]:                # süreler iş türünden bağımsız                # kural türe göre değişiyor: model çağrılmadan sor
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
     kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
     if kural is None and tarih >= bugun:                            # geçmiş tarihli soru: eski kural yüklü değil, uyarılı model yolu
         kural = teminat_cevabi(is_turu, metinler, bugun, db, tur_notu)
+    if kural is None:                                               # süreler (geçmiş tarih olağan: bildirim geçen hafta)
+        kural = sure_cevabi(metinler, bugun, db)
     if kural and kural.get("cevap"):
         return kural
     sonuc = _model_cevabi(soru, is_turu, tarih, bugun, db)
@@ -475,6 +479,8 @@ def _sure_bilgisi(is_turu, db):
 def kural_konusu_mu(metin):
     """Metin, kural motorunun cevaplayacağı türden mi (iş deneyimi + durum + tarih)? Şartname mesajı bunu yutmasın."""
     k = rag._kucuk(metin or "")
+    if sureler.sure_turu(metin) and kurallar.TARIH_TAM.search(k):  # süre sorusu + tarih: hesap mümkün
+        return True
     tem = teminat_turu(metin)                                       # teminat: hesap girdisi kullanıcının mesajındaysa
     if tem == "mektup" and kurallar.TARIH_TAM.search(k) and kurallar.GECERLILIK.search(kurallar.sade(metin)):
         return True
@@ -608,5 +614,55 @@ def teminat_cevabi(is_turu, metinler, bugun, db, tur_notu=None):
     if r["soru"]:
         parcalar_.append(r["soru"])
     parcalar_ += [TEM_KAPSAM, SON_NOT]
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
+            "soru_sor": r["soru"], "kural": True}
+
+
+# ---------- süreler: şikayet / itirazen / davet / bekleme / açıklama talebi (hesabı sureler.py yapar) ----------
+
+SURE_KAPSAM = ("Bu hesap yalnızca süreyi kodla hesaplar. Süre, bildirimin size ulaştığı tarihe göre başlar (EKAP ve "
+               "elektronik bildirimde bildirim tarihi tebliğ tarihidir); başvurunun şekil şartları ayrıca kontrol "
+               "edilmelidir.")
+
+
+def sure_sorusu(metinler, bugun):
+    """Süre sorusu türü (şimdiki mesajdan ya da kısa takip cevabında önceki sorudan) ve metinler: (tur, kullanılan metinler)."""
+    if sureler.gecmis_yil_mi(metinler[0], bugun):
+        return None, []
+    tur = sureler.sure_turu(metinler[0])
+    if tur:
+        return tur, [metinler[0]]
+    if len(metinler) > 1 and len(metinler[0].split()) <= TAKIP_EN_COK and kurallar.TARIH_TAM.search(metinler[0]):
+        onceki = sureler.sure_turu(metinler[1])                     # "04.12.2026" -> önceki "son gün ne?" sorusunun cevabı
+        if onceki:
+            return onceki, [metinler[1], metinler[0]]
+    return None, []
+
+
+def sure_cevabi(metinler, bugun, db):
+    """Süre sorusunda cevabı kod yazar. Konu dışı -> None; kural devre dışı -> {"kural_notu"}."""
+    tur, kullanilan = sure_sorusu(metinler, bugun)
+    if not tur:
+        return None
+    t = {}
+    for m in kullanilan:                                            # önce eski mesaj, şimdiki üstüne yazar
+        t.update(sureler.tarihleri_bul(m))
+    r = sureler.sure_hesapla(tur, " ".join(kurallar.sade(m) for m in kullanilan), t, bugun)
+    etkin = kurallar.etkin_kurallar(db)
+    if not all(etkin.get(kid) for kid in r["kurallar"]):
+        return {"kural_notu": KURAL_NOTU}
+    kaynaklar = []
+    for kid in r["kurallar"]:
+        a = _kural_alintisi(kid, db)
+        if not a:
+            return {"kural_notu": KURAL_NOTU}
+        if a not in kaynaklar:
+            kaynaklar.append(a)
+    parcalar_ = [r["metin"]]
+    if r["varsayimlar"]:
+        parcalar_.append("Varsayımlar: " + " ".join(r["varsayimlar"]))
+    if r["soru"]:
+        parcalar_.append(r["soru"])
+    parcalar_ += [SURE_KAPSAM, SON_NOT]
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
             "soru_sor": r["soru"], "kural": True}
