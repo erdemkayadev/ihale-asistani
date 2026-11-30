@@ -501,22 +501,25 @@ def model_ayarlari(model, effort):
     return ayar
 
 
-def _json_iste(talimat, girdi, sema, ad, sabit=""):
+def _json_iste(talimat, girdi, sema, ad, sabit="", model=None):
     """Modelden şemaya uyan JSON ister. sabit: aynı belgeye sorulan her soruda AYNI kalan kısım (belge metni).
     Yeni modellerde bu kısmın sonuna önbellek işareti konur: ilk soruda önbelleğe yazılır, sonraki sorularda
-    %5-10 fiyatına okunur. Eski modellerde iki kısım birleştirilip tek metin gönderilir (önbellek kendiliğinden)."""
-    if yeni_onbellek(SARTNAME_MODEL):
+    %5-10 fiyatına okunur. Eski modellerde iki kısım birleştirilip tek metin gönderilir (önbellek kendiliğinden).
+    model: verilmezse şartname modeli (SARTNAME_MODEL / SARTNAME_EFFORT); verilirse o model ve MODEL_EFFORT (mevzuat)."""
+    effort = os.getenv("MODEL_EFFORT") if model else os.getenv("SARTNAME_EFFORT")
+    model = model or SARTNAME_MODEL
+    if yeni_onbellek(model):
         parcalar = ([{"type": "input_text", "text": sabit, "prompt_cache_breakpoint": {"mode": "explicit"}}] if sabit else [])
         girdi_ = [{"role": "user", "content": parcalar + [{"type": "input_text", "text": girdi}]}]
     else:
         girdi_ = sabit + girdi
-    yanit = client.responses.create(model=SARTNAME_MODEL, instructions=talimat, input=girdi_,
+    yanit = client.responses.create(model=model, instructions=talimat, input=girdi_,
                                     text={"format": {"type": "json_schema", "name": ad, "schema": sema, "strict": True}},
-                                    **model_ayarlari(SARTNAME_MODEL, os.getenv("SARTNAME_EFFORT")))
+                                    **model_ayarlari(model, effort))
     u = getattr(yanit, "usage", None)
     if os.getenv("GELISTIRICI") == "1" and u:                        # maliyeti ölçmek için: kaç token gitti, ne kadarı önbellekten
         onbellek = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
-        print(f"  [{ad}] {SARTNAME_MODEL}: girdi {u.input_tokens} token (önbellekten {onbellek}), çıktı {u.output_tokens} token")
+        print(f"  [{ad}] {model}: girdi {u.input_tokens} token (önbellekten {onbellek}), çıktı {u.output_tokens} token")
     return json.loads(yanit.output_text)
 
 

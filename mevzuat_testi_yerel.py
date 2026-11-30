@@ -162,4 +162,73 @@ if kos("hazirla"):
     assert any("800.366" in x["metin"] and x["madde"] == "3" for x in p1541)   # doğrudan temin limiti Madde 3'te
     assert not any("4734 SAYILI" in x["metin"] and x["madde"] == "6" for x in p1541)   # EK tablosu "Yürütme" maddesinde değil
     assert any(x["madde"] == "" and x["bolum"] == "Ek" and "4734 SAYILI" in x["metin"] for x in p1541)
+    zincirler = [d_["zincir"] for b in mh.guncel_belgeler(katalog, bugun=date(2026, 12, 1)) for d_ in mh.dokumanlar(b)]
+    assert len(zincirler) == len(set(zincirler)), [z for z in zincirler if zincirler.count(z) > 1]   # zincir çakışması yok
     print("hazirla (sıra): hepsi geçti")
+
+
+# ---------- Task 5: cevap ve kod kontrolleri (SAHTE model: ücretsiz; arama sorgusu embedding'i kuruşun altında) ----------
+if kos("cevap"):
+    import re as _re                                                        # girdiden parça metni ayıklamak için
+    from datetime import date                                               # sabit "bugün"
+    import mevzuat                                                          # test edilen modül
+    B = date(2026, 12, 1)
+    cagri = []                                                              # sahte modele gelen çağrılar
+
+    def ilk_cumle(girdi, no=1):
+        """Sahte modelin 'alıntısı': girdideki [no] numaralı parçanın gövdesinden birebir ilk 12 TAM kelime
+        (yarım kelimeyle biten alıntıyı doğrulama zaten reddeder)."""
+        blok = girdi.split(f"[{no}]", 1)[1].split("\n", 2)[2]               # başlık satırları sonrası gövde
+        return " ".join(blok.split()[:12])
+
+    def sahte(cevaplar):
+        """Sırayla verilen cevapları döndüren sahte _json_iste (cevap fonksiyon da olabilir: girdiyi görür)."""
+        def f(talimat, girdi, sema, ad, sabit="", model=None):
+            cagri.append(girdi)
+            c = cevaplar[min(len(cagri), len(cevaplar)) - 1]
+            return c(girdi) if callable(c) else c
+        return f
+
+    def kos_(soru, cevaplar, **kw):
+        cagri.clear()
+        mevzuat._json_iste = sahte(cevaplar)
+        return mevzuat.mevzuat_cevapla(soru, bugun=B, **kw)
+
+    S = "hizmet alımında geçici teminat oranı"
+    # 1) doğru alıntı: etiketi ve tarih notunu kod koyar
+    r = kos_(S, [lambda g: {"bulundu": True, "cevap": "Geçici teminat teklif bedeline göre hesaplanır.", "sonuc": None,
+                            "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])
+    assert r["bulundu"] and r["kaynaklar"] and "tarihli metin" in r["kaynaklar"][0]["etiket"], r
+    assert "Kurul kararlarına bakılmadı" in r["cevap"] and "karar desteğidir" in r["cevap"].lower()
+    assert "henüz yüklü değil" not in r["cevap"]                             # bugünün sorusunda eski sürüm notu yok
+    # 2) uydurma alıntı: bir kez düzelttirilir, yine uydurmaysa "bulamadım"
+    uyd = {"bulundu": True, "cevap": "Uydurma.", "sonuc": None, "eksik_bilgi": None,
+           "dayanaklar": [{"parca_no": 1, "alinti": "Bu cümle hiçbir mevzuat metninde geçmeyen tamamen uydurma bir cümledir."}]}
+    r = kos_(S, [uyd, uyd])
+    assert len(cagri) == 2 and not r["bulundu"] and "bulamadım" in r["cevap"] and not r["kaynaklar"], (len(cagri), r)
+    # 3) sonuçtaki sayı dayanakta yok: sonuç gösterilmez
+    r = kos_(S, [lambda g: {"bulundu": True, "cevap": "İlgili madde aşağıda.", "sonuc": "Oran %99 olmalıdır.",
+                            "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])
+    assert r["sonuc"] is None and "%99" not in r["cevap"], r
+    # 4) eksik bilgi: önce sorulur, sonuç verilmez
+    r = kos_(S + " benim durumuma uygun mu", [{"bulundu": False, "cevap": "", "sonuc": None, "dayanaklar": [],
+                                               "eksik_bilgi": "Teklif bedeliniz ve ihale türü nedir?"}])
+    assert r["soru_sor"] == "Teklif bedeliniz ve ihale türü nedir?" and r["cevap"].startswith("Teklif bedeliniz"), r
+    # 5) iş türü belirsiz + türe özgü konu: model HİÇ çağrılmaz
+    r = kos_("iş deneyim belgesi kaç yıl geçerli", [uyd])
+    assert len(cagri) == 0 and r["soru_sor"] and "hizmet" in r["soru_sor"], (len(cagri), r)
+    # 6) eski tarih: o tarihin metni yüklü değil notu (A aşamasında sadece güncel sürümler var)
+    r = kos_("2023'teki hizmet alımı ihalemde geçici teminat oranı", [lambda g: {"bulundu": True, "cevap": "Açıklama.",
+              "sonuc": None, "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}])
+    assert "henüz yüklü değil" in r["cevap"], r["cevap"]
+    # 7) cevap metninde dayanakta olmayan sayı: bir kez düzelttirilir; yine varsa cevap metni gösterilmez
+    say = lambda g: {"bulundu": True, "cevap": "Bu oran %77 olarak uygulanır.", "sonuc": None,
+                     "dayanaklar": [{"parca_no": 1, "alinti": ilk_cumle(g)}], "eksik_bilgi": None}
+    r = kos_(S, [say, say])
+    assert len(cagri) == 2 and "%77" not in r["cevap"] and r["kaynaklar"], (len(cagri), r["cevap"][:200])
+    # 8) model yanlış parça numarası verse de alıntının geçtiği gerçek parça etiketlenir
+    r = kos_(S, [lambda g: {"bulundu": True, "cevap": "Açıklama.", "sonuc": None, "eksik_bilgi": None,
+                            "dayanaklar": [{"parca_no": 2, "alinti": ilk_cumle(g, 1)}]}])
+    b1 = cagri[0].split("[1]", 1)[1].split("\n", 1)[0]                     # [1] parçasının başlık satırı
+    assert r["kaynaklar"] and r["kaynaklar"][0]["etiket"].split(",")[0] in b1, (r["kaynaklar"], b1)
+    print("cevap: hepsi geçti")

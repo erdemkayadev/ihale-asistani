@@ -77,11 +77,11 @@ def _vektor(metin):
 
 
 SECIM = """SELECT p.id, p.belge_id, b.ad, p.madde, p.fikra, p.bolum, p.metin, p.atiflar, b.is_turu, b.tur,
-                  b.yururluk_bas, b.rg_tarih, b.rg_sayi, b.kaynak_url, p.sira
+                  b.yururluk_bas, b.rg_tarih, b.rg_sayi, b.kaynak_url, p.sira, b.guncel
            FROM mevzuat_parca p JOIN mevzuat_belge b ON b.id = p.belge_id"""
 SUZGEC = "b.is_turu = ANY(%(turler)s) AND b.yururluk_bas <= %(tarih)s AND (b.yururluk_son IS NULL OR b.yururluk_son > %(tarih)s)"
 ALANLAR = ["id", "belge_id", "ad", "madde", "fikra", "bolum", "metin", "atiflar", "is_turu", "tur", "yururluk_bas",
-           "rg_tarih", "rg_sayi", "kaynak_url", "sira"]
+           "rg_tarih", "rg_sayi", "kaynak_url", "sira", "guncel"]
 
 
 def _satirlar(db, sql, param):
@@ -134,3 +134,134 @@ def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
         if s["id"] not in {x["id"] for x in ilk}:
             ilk.append(s)
     return ilk[:k]
+
+
+# ---------- cevap: model alıntı + sonuç yazar; KOD doğrular ----------
+
+_json_iste = rag._json_iste                                         # testte sahte modelle değiştirilebilsin
+
+TALIMAT = """Türkiye kamu ihale mevzuatı sorularını SADECE aşağıda verilen mevzuat parçalarına dayanarak cevaplıyorsun.
+Kullanıcılar ihaleye giren firmalar; sade Türkçe yaz.
+KURALLAR:
+1. Sadece verilen parçalardaki bilgiyi kullan. Parçalarda yoksa bulundu=false, dayanaklar boş.
+2. dayanaklar: cevabı destekleyen her parça için parca_no ve o parçadan HARFİ HARFİNE kopyalanmış bir alıntı
+   (en az bir tam cümle; kelime değiştirme, özetleme, birleştirme yok).
+3. cevap: 2-4 cümle açıklama. Sayıları sadece alıntıladığın metindeki gibi yaz; madde numarası ya da belge adı yazma
+   (etiketleri program koyar). "Yönetmeliğe göre" gibi genel ifadeler kullanabilirsin.
+4. sonuc: kullanıcı kendi durumunu sorduysa ("uygun mu", "geçerli mi", "yeterli mi") ve sonuç SADECE alıntılardan
+   doğrudan çıkıyorsa tek cümlelik sonuç; çıkmıyorsa ya da kullanıcı durum sormadıysa null.
+5. eksik_bilgi: kullanıcının durumuna cevap vermek için gereken bilgi soruda yoksa (iş türü, belge türü, tarih, tutar)
+   onu soran tek bir soru; aksi hâlde null. eksik_bilgi varsa sonuc null olmalı.
+6. Tutarlar (limit, eşik, parasal sınır) her yıl Eşik Değerler ve Parasal Limitler Tebliği ile güncellenir: tutar
+   sorusunda o tebliğdeki rakamı esas al; kanundaki eski rakamı güncel diye verme.
+7. Hukuki tavsiye verme; kesin hüküm yerine "mevzuata göre ... görünüyor" de."""
+
+CEVAP_SEMASI = {"type": "object", "additionalProperties": False,
+                "required": ["bulundu", "cevap", "sonuc", "dayanaklar", "eksik_bilgi"],
+                "properties": {
+                    "bulundu": {"type": "boolean"},
+                    "cevap": {"type": "string"},
+                    "sonuc": {"type": ["string", "null"]},
+                    "dayanaklar": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                   "required": ["parca_no", "alinti"],
+                                   "properties": {"parca_no": {"type": "integer"}, "alinti": {"type": "string"}}}},
+                    "eksik_bilgi": {"type": ["string", "null"]}}}
+
+BULUNAMADI = "Bu sorunun cevabını yüklü mevzuatta bulamadım."
+TUR_SORUSU = ("Bu konudaki kurallar iş türüne göre değişiyor. Mal alımı, hizmet alımı, yapım işi ya da danışmanlık "
+              "hizmet alımı için mi soruyorsunuz?")
+SON_NOT = ("Kurul kararlarına bakılmadı. Bu bilgi karar desteğidir; önemli kararlarda EKAP'tan ve bir uzmandan "
+           "doğrulayın.")
+SAYI = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _tarih_yazi(t):
+    """date -> '09.05.2026'."""
+    return t.strftime("%d.%m.%Y") if t else "?"
+
+
+def etiket(p):
+    """Kaynak etiketi (kod koyar): 'Mal Alımı İhaleleri Uygulama Yönetmeliği, Madde 38 (2) (09.05.2026 tarihli metin)'."""
+    yer = f", Madde {p['madde']}" + (f" {p['fikra']}" if p["fikra"] else "") if p["madde"] else \
+          (f", {p['bolum']}" if p["bolum"] else "")
+    return f"{p['ad']}{yer} ({_tarih_yazi(p['yururluk_bas'])} tarihli metin)"
+
+
+def _girdi(parcalar):
+    """Modele giden parça listesi: numara, etiket, gövde."""
+    return "\n\n".join(f"[{i}] {etiket(p)}\n{'-' * 20}\n{p['metin']}" for i, p in enumerate(parcalar, 1))
+
+
+def _dogrula(dayanaklar, parcalar):
+    """Alıntıları parçalarda birebir arar; model numarayı yanlış verse de alıntının GEÇTİĞİ parça bulunur.
+    Döner: (geçerli [{parca, alinti}], geçersiz [alıntı])."""
+    duz = [{"duz": rag._duz(p["metin"])} for p in parcalar]
+    gecerli, gecersiz = [], []
+    for d in dayanaklar:
+        no = d.get("parca_no", 0)
+        sira = [no - 1] + [i for i in range(len(parcalar)) if i != no - 1] if 0 < no <= len(parcalar) else range(len(parcalar))
+        bulunan = next((i for i in sira if rag.alinti_belgede_mi(d.get("alinti", ""), duz[i])), None)
+        if bulunan is None:
+            gecersiz.append(d.get("alinti", ""))
+        elif all(g["alinti"] != d["alinti"] for g in gecerli):
+            gecerli.append({"parca": parcalar[bulunan], "alinti": d["alinti"]})
+    return gecerli, gecersiz
+
+
+def _dogrulanmayan_sayilar(metin, gecerli, soru):
+    """Metindeki sayılardan alıntılarda ve soruda geçmeyenler (yıl, oran, tutar uydurmasın)."""
+    izinli = " ".join([soru] + [g["alinti"] for g in gecerli])
+    sade = lambda s: s.replace(".", "").replace(",", "")
+    izin = {sade(x) for x in SAYI.findall(izinli)}
+    return [x for x in SAYI.findall(metin or "") if sade(x) not in izin]
+
+
+def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None):
+    """Mevzuat sorusunu cevaplar. Döner: {"bulundu", "cevap", "sonuc", "kaynaklar": [{"etiket", "alinti"}], "soru_sor"}.
+    Korumalar (spec §4): iş türü belirsizse modelsiz soru; alıntı birebir doğrulama + bir kez düzelttirme; etiketi ve
+    tarihi kod koyar; sonuç/cevaptaki sayılar alıntıda olmalı; eksik bilgide önce soru; eski tarih notu; son not."""
+    bugun = bugun or date.today()
+    is_turu = is_turu or is_turu_bul(soru)
+    tarih = tarih or tarih_bul(soru, bugun)
+    bos = {"bulundu": False, "cevap": "", "sonuc": None, "kaynaklar": [], "soru_sor": None}
+    if is_turu is None and TURE_OZGU.search(soru):                  # kural türe göre değişiyor: model çağrılmadan sor
+        return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
+    db = db or mevzuat_db.baglan()
+    notlar = []
+    parcalar = ara(soru, is_turu, tarih, db=db)
+    if tarih < bugun and (not parcalar or any(p["guncel"] for p in parcalar)):
+        # Geçmiş tarih sorusu ama elimizde (o tarihe ait) eski sürüm yok ya da cevap GÜNCEL metne dayanacak:
+        # güncel metin sonraki değişiklikleri de içerir, o tarihe aitmiş gibi sunulmaz -> güncel metin + açık uyarı.
+        parcalar = ara(soru, is_turu, bugun, db=db)
+        notlar.append(f"Sorduğunuz tarih ({_tarih_yazi(tarih)}) için o tarihte yürürlükte olan metin henüz yüklü değil; "
+                      "aşağıdaki bilgi GÜNCEL metne göredir ve o tarihte kural farklı olabilir.")
+    if not parcalar:
+        return {**bos, "cevap": BULUNAMADI + " " + SON_NOT}
+    girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}\n\nSORU: {soru}"
+    model = os.getenv("MODEL")
+    sonuc = _json_iste(TALIMAT, girdi, CEVAP_SEMASI, "mevzuat_cevabi", model=model)
+    gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
+    supheli = _dogrulanmayan_sayilar(f"{sonuc['cevap']} {sonuc['sonuc'] or ''}", gecerli, soru)
+    if (gecersiz or supheli) and not sonuc.get("eksik_bilgi"):      # bir kez düzelttir
+        duzelt = girdi + "\n\nÖNCEKİ CEVABINDA SORUN VAR:"
+        if gecersiz:
+            duzelt += "\n- Şu alıntılar parçalarda birebir geçmiyor: " + " | ".join(gecersiz)
+        if supheli:
+            duzelt += "\n- Şu sayılar alıntıladığın metinde yok: " + ", ".join(supheli)
+        duzelt += "\nAynı soruyu tekrar cevapla; alıntıları harfi harfine kopyala, sadece alıntılardaki sayıları kullan."
+        sonuc = _json_iste(TALIMAT, duzelt, CEVAP_SEMASI, "mevzuat_cevabi", model=model)
+        gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
+        supheli = _dogrulanmayan_sayilar(f"{sonuc['cevap']} {sonuc['sonuc'] or ''}", gecerli, soru)
+    if sonuc.get("eksik_bilgi"):                                    # önce kullanıcıya sor; sonuç verilmez
+        return {**bos, "cevap": sonuc["eksik_bilgi"], "soru_sor": sonuc["eksik_bilgi"],
+                "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
+    if not gecerli:                                                 # doğrulanmış dayanak yok: uydurma yerine "bulamadım"
+        return {**bos, "cevap": " ".join([BULUNAMADI] + notlar + [SON_NOT])}
+    cevap_metni = sonuc["cevap"] if not _dogrulanmayan_sayilar(sonuc["cevap"], gecerli, soru) else \
+        "İlgili mevzuat hükümleri aşağıda alıntılandı."              # sayısı doğrulanamayan açıklama gösterilmez
+    sonuc_cumlesi = sonuc["sonuc"] if sonuc["sonuc"] and not _dogrulanmayan_sayilar(sonuc["sonuc"], gecerli, soru) else None
+    parcalar_ = [cevap_metni] + ([f"**Sonuç:** {sonuc_cumlesi}"] if sonuc_cumlesi else [])
+    tarihler = sorted({_tarih_yazi(g["parca"]["yururluk_bas"]) for g in gecerli})
+    parcalar_ += notlar + [f"Dayanak: {', '.join(tarihler)} tarihli metin(ler).", SON_NOT]
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": sonuc_cumlesi, "soru_sor": None,
+            "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}

@@ -40,14 +40,16 @@ def belgeleri_yaz(db, sinir=None):
         eski = db.execute("SELECT madde, fikra, bolum, metin, embedding FROM mevzuat_parca WHERE belge_id = %s ORDER BY sira",
                           (d["id"],)).fetchall()
         if eski and [tuple(r[:4]) for r in eski] == [(x["madde"], x["fikra"], x["bolum"], x["metin"]) for x in parcalar]:
-            continue                                                # belge değişmemiş: dokunma
+            db.execute("UPDATE mevzuat_belge SET baslik = %s, kik_id = %s WHERE id = %s",   # zincir bilgisi güncel kalsın
+                       (d["zincir"], d["ust_id"], d["id"]))
+            continue                                                # parçalar değişmemiş: dokunma
         vektor = {r[3]: r[4] for r in eski if r[4] is not None}     # metni aynı kalan parçanın vektörü korunur (iki kez ödeme yok)
         with db.transaction():                                      # belge ve parçaları ya hep birlikte ya hiç
             db.execute("DELETE FROM mevzuat_belge WHERE id = %s", (d["id"],))   # parçalar da silinir (ON DELETE CASCADE)
-            db.execute("""INSERT INTO mevzuat_belge (id, baslik, ad, tur, is_turu, yururluk_bas, yururluk_son,
+            db.execute("""INSERT INTO mevzuat_belge (id, baslik, kik_id, ad, tur, is_turu, yururluk_bas, yururluk_son,
                           rg_tarih, rg_sayi, guncel, kaynak_url, dosya)
-                          VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, %s, TRUE, %s, %s)""",
-                       (d["id"], d["ust_id"], d["ad"], d["tur"], d["is_turu"], d["yururluk"], _tarih(d["rg_tarih"]),
+                          VALUES (%s, %s, %s, %s, %s, %s, %s, NULL, %s, %s, TRUE, %s, %s)""",
+                       (d["id"], d["zincir"], d["ust_id"], d["ad"], d["tur"], d["is_turu"], d["yururluk"], _tarih(d["rg_tarih"]),
                         d["rg_sayi"], d["kaynak_url"], d["dosya"]))
             with db.cursor() as c:
                 c.executemany("""INSERT INTO mevzuat_parca (belge_id, sira, madde, fikra, bolum, metin, atiflar, embedding)

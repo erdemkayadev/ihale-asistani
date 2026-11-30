@@ -151,7 +151,9 @@ def dokumanlar(belge):
             ad = f"{ad} - {re.sub(r'[_]+', ' ', Path(dosya).stem).strip()}"
         govde = OZEL_BOSLUK.sub(" ", govde)                         # "Madde\xa01\xa0-": bölünmez boşluk madde bulucuyu şaşırtıyor
         kes = govde.find("İŞLENEMEYEN HÜKÜMLER")                    # kanun metinlerinin sonundaki başka kanun maddeleri
-        sonuc.append({"id": yol.stem, "ust_id": belge["id"], "dosya": dosya, "ek": ek, "ad": ad,
+        kok = belge["baslik"].strip() if belge["baslik"].strip() in ZINCIR else _sade_ad(belge)   # "Kanunlar"/"Esaslar" ortak başlık
+        zincir = kok + (f" | {Path(dosya).stem}" if ek else "")    # aynı belgenin sürümlerini bağlar
+        sonuc.append({"id": yol.stem, "ust_id": belge["id"], "zincir": zincir, "dosya": dosya, "ek": ek, "ad": ad,
                       "tur": tur(belge, dosya), "is_turu": is_turu(belge), "yururluk": yururluk(belge, dosya),
                       "rg_tarih": belge.get("rg_tarih"), "rg_sayi": belge.get("rg_sayi"),
                       "kaynak_url": belge.get("url") or KAYNAK + belge["id"],

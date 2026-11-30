@@ -15,7 +15,8 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE IF NOT EXISTS mevzuat_belge (
     id           TEXT PRIMARY KEY,          -- KİK DokumanID ya da "kanun_4734"
-    baslik       TEXT NOT NULL,             -- mevzuat ağacındaki başlık
+    baslik       TEXT NOT NULL,             -- SÜRÜM ZİNCİRİ anahtarı: KİK başlığı (ekte: başlık | ek adı)
+    kik_id       TEXT,                      -- KİK DokumanID (aynı zincirin her sürümünde farklı)
     ad           TEXT NOT NULL,             -- belgenin adı (sürüm bilgisiyle)
     tur          TEXT NOT NULL,             -- kanun / yonetmelik / teblig / esas / karar / ek
     is_turu      TEXT NOT NULL,             -- mal / hizmet / yapim / danismanlik / ortak
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS mevzuat_parca (
     UNIQUE (belge_id, sira)
 );
 
+ALTER TABLE mevzuat_belge ADD COLUMN IF NOT EXISTS kik_id TEXT;   -- eski kurulumlar için
+CREATE INDEX IF NOT EXISTS ix_belge_zincir    ON mevzuat_belge (baslik, yururluk_bas);
 CREATE INDEX IF NOT EXISTS ix_parca_embedding ON mevzuat_parca USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS ix_parca_arama     ON mevzuat_parca USING gin (arama);
 CREATE INDEX IF NOT EXISTS ix_parca_madde     ON mevzuat_parca (belge_id, madde);
