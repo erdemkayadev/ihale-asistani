@@ -1,6 +1,7 @@
 """Kural motoru: kritik mevzuat sorularında sonucu KOD hesaplar (tasarım: docs/superpowers/specs/2026-12-01-kural-motoru-design.md).
 Değerler aşağıdaki tabloda, her satır dayandığı maddeyi ve o maddede birebir geçmesi gereken ifadeyi (kanit) taşır.
 Kanıt güncel metinde bulunamazsa kural kendiliğinden devre dışı kalır (eski kural asla sessizce cevap vermez)."""
+import math                                                         # kuruş yuvarlama (yukarı)
 import re                                                           # tarih ayıklama
 from datetime import date, timedelta                                # pencere hesabı
 
@@ -421,64 +422,142 @@ def sade(metin):
     return rag._kucuk(metin or "").translate(SADE)
 
 
-SAYI_T = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?"              # 2.450.000 / 1.250.000,50 / 2,45 / 500
-TUTAR = re.compile(rf"(?<![\d.,])({SAYI_T})(?:\s*(milyar|milyon|bin)\b)?(?:\s+({SAYI_T})\s*(bin)\b)?"
-                   r"(?:\s*(tl|lira|₺|try)\b)?")
+ARA_SAYI = (r"\d{1,3}(?:\.\d{3})+(?:,\d+)?"                          # 2.450.000 / 1.250.000,50
+            r"|\d{1,3}(?: \d{3}){2,}"                               # 2 500 000 (boşluklu binlik)
+            r"|\d+\.\d{1,2}(?=\s*(?:bucuk\s*)?(?:milyar|milyon|bin)\b)"   # 2.5 milyon (noktalı ondalık)
+            r"|\d+(?:,\d+)?")                                       # 2,45 / 500 / 3200000
+PARCA = re.compile(rf"(?<![\d.,/])({ARA_SAYI})(\s*bucuk)?(?:\s*(milyar|milyon|bin)\b)?")
+PARA = re.compile(r"\s*(?:tl\b|lira\b|try\b|₺)")
+SIRA = {"milyar": 3, "milyon": 2, "bin": 1, None: 0}
 TUR_ICINDE = {"hizmet": "Hizmet alımında", "yapim": "Yapım işinde"}
 CARPAN = {"milyar": 10 ** 9, "milyon": 10 ** 6, "bin": 10 ** 3, None: 1}
-TUTAR_ETIKET = {"teklif": re.compile(r"teklif|ihale bedel|sozlesme bedel"),     # hepsi sade (Türkçe harfsiz) yazımla
-                "ym": re.compile(r"yaklasik maliyet|\bym\b"),
-                "sinir": re.compile(r"sinir deger")}               # tutarın ne olduğunu en yakın kelime belirler
-SINIR_ALTI = re.compile(r"sinir deger\w*\s+alt")                    # altı / altında / altındayız / altına
-SINIR_USTU = re.compile(r"sinir deger\w*\s+(?:ust|uzer|esit)")       # üstü / üzerinde / eşit
+TUTAR_ETIKET = {"teklif": re.compile(r"teklif\w*|ihale bedel\w*|sozlesme bedel\w*"),   # hepsi sade (Türkçe harfsiz)
+                "ym": re.compile(r"yaklasik maliyet\w*|\bym\b|\byk\b|muhammen bedel\w*|kesif bedel\w*|tahmini bedel\w*"),
+                "sinir": re.compile(r"sinir deger\w*")}
+ETIKET_DEGIL = re.compile(r"\s+(?:alt|ust|uzer|esit|oran|gore|kadar|yuzde|gecerlilik|verme|mektub)")   # karşılaştırma
+SINIR_ALT_UST = re.compile(r"sinir deger\w*\s+(?:(alt)|ust|uzer|esit)\w*")
+SINIR_OLUMSUZ = re.compile(r"\s*(?:degil|kalmadik|kalmiyor|kalmadi|olmadi)")
+SINIR_BELIRSIZ = re.compile(r"\s*(?:mi|mu|miyiz|miyim|misiniz)\b|.{0,25}(?:bilmiyor|emin degil|kalirsak|olursa|cikarsa)")
 GECERLILIK = re.compile(r"gecerlilik[^\d]{0,30}?(\d{1,4})\s*(?:takvim\s*)?gun|(\d{1,4})\s*(?:takvim\s*)?gun[^\d]{0,30}?gecerli")
 
 
 def _sayi(metin):
-    """'2.450.000' / '1.250.000,50' / '2,45' -> float (Türkçe yazım: nokta binlik, virgül ondalık)."""
+    """'2.450.000' / '1.250.000,50' / '2,45' / '2.5' / '2 500 000' -> float (nokta binlik, virgül ondalık)."""
+    metin = metin.replace(" ", "")
+    if re.fullmatch(r"\d+\.\d{1,2}", metin):
+        return float(metin)                                         # 2.5 (milyon ile): noktalı ondalık
     return float(metin.replace(".", "").replace(",", "."))
 
 
 def tutarlari_bul(metin):
-    """Metindeki para tutarları: [(başlangıç, bitiş, tutar)]. Yüzde, yıl, gün ve tarihler tutar sayılmaz."""
+    """Metindeki para tutarları: [(başlangıç, bitiş, tutar)]. "1 milyar 200 milyon", "2 milyon 450 bin" tek tutardır.
+    Yüzde, yıl, gün, tarih ve birimsiz kısa sayılar tutar sayılmaz."""
     k = TARIH_TAM.sub(lambda m: " " * len(m.group(0)), sade(metin))   # tarihler silinir (yerleri korunur)
-    bulunan = []
-    for m in TUTAR.finditer(k):
+    parcalar = list(PARCA.finditer(k))
+    bulunan, i = [], 0
+    while i < len(parcalar):
+        m = parcalar[i]
+        j, tutar = i, 0.0
+        while True:                                                 # azalan birim zinciri: milyar > milyon > bin > (yok)
+            p = parcalar[j]
+            tutar += (_sayi(p.group(1)) + (0.5 if p.group(2) else 0)) * CARPAN[p.group(3)]
+            if j + 1 < len(parcalar) and SIRA[p.group(3)] > 0 and not k[p.end():parcalar[j + 1].start()].strip() \
+                    and SIRA[parcalar[j + 1].group(3)] < SIRA[p.group(3)]:
+                j += 1
+                continue
+            break
+        son = parcalar[j].end()
+        para = PARA.match(k, son)
+        if para:
+            son = para.end()
         once = k[max(0, m.start() - 7):m.start()]
-        if re.search(r"(%|yuzde)\s*$", once):
-            continue                                                # "% 3", "yüzde 6" oran
-        sayi, carpan, ek_sayi, ek_bin, para = m.groups()
-        binlik = "." in sayi and re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", sayi)
-        if not (carpan or para or binlik):
-            continue                                                # birimsiz düz sayı (yıl, gün, madde no) tutar değil
-        tutar = _sayi(sayi) * CARPAN[carpan] + (_sayi(ek_sayi) * 1000 if ek_sayi else 0)
-        bulunan.append((m.start(), m.end(), round(tutar, 2)))
+        birim = any(parcalar[x].group(3) for x in range(i, j + 1))
+        sayi = m.group(1)
+        binlik = bool(re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?: \d{3}){2,}", sayi))
+        uzun = bool(re.fullmatch(r"\d{5,}", sayi))                  # 3200000 (birimsiz ama yıl/gün olamayacak kadar uzun)
+        if not re.search(r"(%|yuzde)\s*$", once) and (birim or para or binlik or uzun) and tutar > 0:
+            bulunan.append((m.start(), son, round(tutar, 2)))
+        i = j + 1
     return bulunan, k
+
+
+def _etiketler(k):
+    """Geçerli etiket kelimeleri [(başlangıç, bitiş, ad)]; ardından karşılaştırma gelen ("yaklaşık maliyetin altında")
+    etiket sayılmaz."""
+    sonuc = []
+    for ad, kalip in TUTAR_ETIKET.items():
+        for m in kalip.finditer(k):
+            if not ETIKET_DEGIL.match(k, m.end()):
+                sonuc.append((m.start(), m.end(), ad))
+    return sorted(sonuc)
+
+
+def _etiket_ata(bulunan, etiketler, k):
+    """Tutar -> etiket eşlemesi. İki okuma denenir: (A) etiket ÖNCE ("teklifimiz 3,8 milyon"), (B) etiket SONRA
+    ("3,8 milyon teklif"); çelişmiyorlarsa ikisinin birleşimi de denenir ("750 bin teklif verdik … ym 900 bin").
+    Puan: (eşleşmeyen tutar + kullanılmayan etiket, araya noktalama giren zayıf eşleşme). En iyi tek okuma seçilir;
+    en iyi puanı farklı okumalar paylaşıyorsa None (tahmin yok, sorulur). Döner {tutar sırası: etiket adı} ya da None."""
+    def engel(bas, son):                                            # arada başka etiket ya da tutar var mı
+        return any(bas <= e < son for e, _, _ in etiketler) or any(bas <= b2 < son for b2, _, _ in bulunan)
+
+    def oku(once):
+        atanan, zayif = {}, set()                                   # tutar sırası -> (etiket adı, etiket başı)
+        for eb, es, ad in etiketler:
+            adaylar = [(i, tb, ts) for i, (tb, ts, _) in enumerate(bulunan) if (tb >= es if once else ts <= eb)]
+            if not adaylar:
+                continue
+            i, tb, ts = adaylar[0] if once else adaylar[-1]
+            ara_bas, ara_son = (es, tb) if once else (ts, eb)
+            if i not in atanan and ara_son - ara_bas <= (30 if once else 20) and not engel(ara_bas, ara_son):
+                atanan[i] = (ad, eb)
+                if re.search(r"[^\w\s]", k[ara_bas:ara_son]):
+                    zayif.add(i)                                    # araya virgül vb. girmiş: zayıf eşleşme
+        return atanan, zayif
+
+    def puan(atanan, zayif):
+        kullanilan = {eb for _, eb in atanan.values()}
+        return (len(bulunan) - len(atanan)) + (len(etiketler) - len(kullanilan)), len(zayif)
+    a, za = oku(True)
+    b_, zb = oku(False)
+    secenekler = [(puan(a, za), a), (puan(b_, zb), b_)]
+    birlesik = {**a, **b_}
+    etiket_basi = [eb for _, eb in birlesik.values()]
+    if all(a.get(i, b_.get(i)) == b_.get(i, a.get(i)) for i in birlesik) and len(etiket_basi) == len(set(etiket_basi)):
+        secenekler.append((puan(birlesik, (za - set(b_)) | (zb - set(a)) | (za & zb)), birlesik))   # çelişmeyen birleşim
+    en_iyi = min(p for p, _ in secenekler)
+    adaylar_ = [{i: ad for i, (ad, _) in x.items()} for p, x in secenekler if p == en_iyi]
+    return adaylar_[0] if all(x == adaylar_[0] for x in adaylar_) else None
 
 
 def teminat_bilgileri(metin, bugun=None):
     """Kullanıcı metninden teminat hesabı girdileri: teklif, ym (yaklaşık maliyet), sinir (sınır değer), tutar (etiketsiz),
-    sinir_alti (True/False), ihale (tarih), gecerlilik_gun. Sadece bulunanlar döner."""
+    sinir_alti (True/False; olumsuz/belirsiz ifadede yok), ihale (tarih), gecerlilik_gun, _cakisma (aynı etikete farklı
+    tutarlar: hesap yapılmaz, sorulur). Sadece bulunanlar döner."""
     bulunan, k = tutarlari_bul(metin)
-    sonuc = {}
-    for i, (bas, son, tutar) in enumerate(bulunan):
-        sol = k[(bulunan[i - 1][1] if i else 0):bas][-40:]           # önceki tutara kadar, en çok 40 harf
-        sag = k[son:(bulunan[i + 1][0] if i + 1 < len(bulunan) else len(k))][:25]
-        etiket, mesafe = None, 10 ** 6
-        for ad, kalip in TUTAR_ETIKET.items():
-            for m in kalip.finditer(sol):
-                if len(sol) - m.end() < mesafe:
-                    etiket, mesafe = ad, len(sol) - m.end()
-        if etiket is None:
-            for ad, kalip in TUTAR_ETIKET.items():
-                m = kalip.search(sag)
-                if m and m.start() < mesafe:
-                    etiket, mesafe = ad, m.start()
-        sonuc.setdefault(etiket or "tutar", tutar)
-    if SINIR_ALTI.search(k):
-        sonuc["sinir_alti"] = True
-    elif SINIR_USTU.search(k):
-        sonuc["sinir_alti"] = False
+    etiketler = _etiketler(k)
+    atanan = _etiket_ata(bulunan, etiketler, k)
+    atanan_ = atanan or {}
+    sonuc, degerler = {}, {}
+    for i, (tb, ts, tutar) in enumerate(bulunan):
+        ad = atanan_.get(i, "tutar")
+        degerler.setdefault(ad, [])
+        if tutar not in degerler[ad]:
+            degerler[ad].append(tutar)
+        sonuc.setdefault(ad, tutar)
+    cakisma = {ad: v for ad, v in degerler.items() if len(v) > 1 and ad != "tutar"}
+    if atanan is None:                                              # iki okuma eşit derecede tutarlı: tahmin yok
+        cakisma = {"etiket": [x[2] for x in bulunan]}
+    if cakisma:
+        sonuc["_cakisma"] = cakisma
+    durumlar, belirsiz = set(), False                               # sınır değerin altında / üstünde
+    for m in SINIR_ALT_UST.finditer(k):
+        if SINIR_BELIRSIZ.match(k, m.end()):
+            belirsiz = True
+        else:
+            alt = bool(m.group(1))
+            durumlar.add(not alt if SINIR_OLUMSUZ.match(k, m.end()) else alt)
+    if len(durumlar) == 1 and not belirsiz:
+        sonuc["sinir_alti"] = durumlar.pop()
     t = _ayikla(metin, bugun or date.today())
     if "ihale" in t and not t["ihale"][1]:
         sonuc["ihale"] = t["ihale"][0]                              # sadece tam tarih (yıl tek başına hesaba yetmez)
@@ -493,10 +572,25 @@ def tl(x):
     return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " TL"
 
 
+def yukari(x):
+    """Kuruşa YUKARI yuvarlar: 'en az' tutar hiçbir zaman eksik söylenmez (37.500,015 -> 37.500,02)."""
+    return math.ceil(round(x * 100, 6)) / 100
+
+
 def teminat_hesapla(tur, is_turu, b, istisna=False):
     """tur: gecici / kesin / mektup. b: teminat_bilgileri çıktısı. Döner {metin, soru, kurallar, varsayimlar}.
     Hesabı KOD yapar; eksik bilgi varsa hesaplanabilen kısmı yazar ve eksik olanı sorar."""
     metin, soru, idler, varsayim = [], None, [], []
+    if b.get("_cakisma") and tur != "mektup":                       # aynı etikete iki farklı tutar: tahmin yok, sorulur
+        ad_ = {"teklif": "teklif bedeli", "ym": "yaklaşık maliyet", "sinir": "sınır değer"}
+        if "etiket" in b["_cakisma"]:                               # etiket önce mi sonra mı yazılmış, anlaşılmadı
+            return {"metin": "Mesajdaki tutarların (" + ", ".join(tl(x) for x in b["_cakisma"]["etiket"]) + ") hangisinin "
+                             "teklif, hangisinin yaklaşık maliyet olduğu kesin anlaşılamadı.",
+                    "soru": "Teklif bedelinizi ve yaklaşık maliyeti ayrı ayrı yazar mısınız (ör. 'teklifimiz 3,8 milyon')?",
+                    "kurallar": [], "varsayimlar": []}
+        parca = [f"{ad_.get(a, a)}: {', '.join(tl(x) for x in v)}" for a, v in b["_cakisma"].items()]
+        return {"metin": "Mesajınızda aynı kalem için birden çok tutar var (" + "; ".join(parca) + ").",
+                "soru": "Hesap için hangisinin geçerli olduğunu yazar mısınız?", "kurallar": [], "varsayimlar": []}
     teklif = b.get("teklif")
     if teklif is None and b.get("tutar") is not None and tur != "mektup":
         teklif = b["tutar"]
@@ -505,7 +599,7 @@ def teminat_hesapla(tur, is_turu, b, istisna=False):
         idler.append("tem_gecici")
         if teklif:
             metin.append(f"Geçici teminat, teklif edilen bedelin en az %3'ü olmalı: {tl(teklif)} × %3 = "
-                         f"**{tl(teklif * 0.03)}** (en az bu tutar; daha fazlası verilebilir, azı verilemez).")
+                         f"**{tl(yukari(teklif * 0.03))}** (en az bu tutar; daha fazlası verilebilir, azı verilemez).")
         else:
             metin.append(KURAL["tem_gecici"]["aciklama"])
             soru = "Teklif bedelinizi yazarsanız tutarı hesaplarım."
@@ -516,7 +610,7 @@ def teminat_hesapla(tur, is_turu, b, istisna=False):
         if is_turu in ("mal", "danismanlik"):
             idler.append(f"tem_kesin_{is_turu}")
             if teklif:
-                metin.append(f"Kesin teminat, ihale bedelinin %6'sı: {tl(teklif)} × %6 = **{tl(teklif * 0.06)}**.")
+                metin.append(f"Kesin teminat, ihale bedelinin %6'sı: {tl(teklif)} × %6 = **{tl(yukari(teklif * 0.06))}**.")
                 varsayim.append("İhaleyi bu teklifle kazanırsanız ihale bedeli teklif bedelinizdir.")
             else:
                 metin.append(KURAL[f"tem_kesin_{is_turu}"]["aciklama"])
@@ -533,8 +627,14 @@ def teminat_hesapla(tur, is_turu, b, istisna=False):
             if alt is None and teklif and b.get("sinir"):
                 alt = teklif < b["sinir"]                           # sınır değer yazılmışsa karşılaştırma kodla
             ym = b.get("ym")
-            ust_yazi = f"teklif fiyatının %6'sı" + (f": {tl(teklif)} × %6 = **{tl(teklif * 0.06)}**" if teklif else "")
-            alt_yazi = f"yaklaşık maliyetin %9'u" + (f": {tl(ym)} × %9 = **{tl(ym * 0.09)}**" if ym else "")
+            if alt is not None and teklif and b.get("sinir") and (teklif < b["sinir"]) != alt:   # rakam ile söz çelişiyor
+                yon = "altında" if teklif < b["sinir"] else "eşit veya üstünde"
+                return {"metin": f"Yazdığınız bilgiler çelişiyor: teklifiniz ({tl(teklif)}) yazdığınız sınır değere "
+                                 f"({tl(b['sinir'])}) göre {yon}, ama mesajda tersi söyleniyor.",
+                        "soru": "Teklifiniz sınır değerin altında mı, üstünde mi? Sınır değeri kontrol edip yazar mısınız?",
+                        "kurallar": [], "varsayimlar": []}
+            ust_yazi = f"teklif fiyatının %6'sı" + (f": {tl(teklif)} × %6 = **{tl(yukari(teklif * 0.06))}**" if teklif else "")
+            alt_yazi = f"yaklaşık maliyetin %9'u" + (f": {tl(ym)} × %9 = **{tl(yukari(ym * 0.09))}**" if ym else "")
             if alt is False:
                 idler.append(f"tem_kesin_{is_turu}_ust")
                 metin.append(f"{ad}: teklifiniz sınır değere eşit veya üstünde olduğu için kesin teminat {ust_yazi}.")

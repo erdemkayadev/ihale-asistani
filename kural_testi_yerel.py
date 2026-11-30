@@ -515,3 +515,119 @@ if kos("esik"):
     assert not r.get("kural") and "yeni dönem" in r["cevap"], r["cevap"][:300]
     cagri.clear()
     print("esik: hepsi geçti")
+
+
+# ---------- Alt ajan bulguları (2026-12-01): kod inceleme + zorlayıcı test ajanlarının yakaladığı hatalar ----------
+if kos("ajan"):
+    from datetime import date as _d
+    import mevzuat
+    import ajan as _ajan
+    B = _d(2026, 11, 30)
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+    hatalar = []
+
+    def sor(s, gecmis=()):
+        return mevzuat.mevzuat_cevapla(s, bugun=B, kullanici_metni=s, kullanici_metinleri=[s, *gecmis])
+
+    def bekle(s, var=(), yok=(), gecmis=(), kural=True):
+        try:
+            r = sor(s, gecmis)
+        except Exception as e:                                        # çökme de hatadır
+            hatalar.append((s, f"ÇÖKTÜ: {e!r}"))
+            return
+        cagri.clear()
+        if bool(r.get("kural")) != kural:
+            hatalar.append((s, f"kural={r.get('kural')} beklenen {kural}: {r['cevap'][:160]}"))
+            return
+        eksik = [v for v in var if v not in r["cevap"]]
+        fazla = [y for y in yok if y in r["cevap"]]
+        if eksik or fazla:
+            hatalar.append((s, f"eksik={eksik} fazla={fazla}: {r['cevap'][:300]}"))
+    # --- teminat ---
+    bekle("Hizmet alımı, teklifimiz 2 milyon TL, yaklaşık maliyet 2,5 milyon, sınır değerin altında değiliz, kesin teminat ne kadar?",
+          ["120.000,00 TL"], ["225.000"])
+    bekle("hizmet alimi teklif 2 milyon ym 2,5 milyon sinir degerin ustunde degiliz kesin teminat ne kadar", ["225.000,00 TL"],
+          ["120.000"])
+    bekle("yapim isi teklif 2 milyon ym 2,5 milyon sinir degerin altinda mi kaliriz bilmiyoruz kesin teminat ne kadar olur",
+          ["120.000,00 TL", "225.000,00 TL"])
+    bekle("Hizmet alımı, teklifimiz yaklaşık maliyetin altında, 2 milyon TL, sınır değerin altındayız, kesin teminat?",
+          ["aklaşık maliyet"], ["180.000"])
+    bekle("Yapım işi, teklifim 1 milyar 200 milyon TL, yaklaşık maliyet 1,5 milyar, sınır değerin altındayız, kesin teminat?",
+          ["135.000.000,00 TL"], ["18.000.000"])
+    bekle("yaklaşık maliyet 1 milyar 200 milyon, teklifim 1 milyar, yapım işi, sınır değerin altındayız kesin teminat ne kadar",
+          ["108.000.000,00 TL"], ["90.000.000"])
+    bekle("muhammen bedel 5 milyon, teklifimiz 3,8 milyon gecici teminat ne kadar", ["114.000,00 TL"], ["150.000"])
+    bekle("kesif bedeli 5 milyon, teklif 3,8 milyon, sinir degerin ustundeyiz, yapim isi kesin teminat", ["228.000,00 TL"],
+          ["300.000"])
+    bekle("gecen ihalede 1,5 milyon teklif vermistik simdi teklifimiz 3 milyon gecici teminat ne kadar", yok=["45.000"])
+    bekle("geçici teminat %3 mü %6 mı, teklifim 1.250.000,50 TL", ["37.500,02 TL"])   # "en az": kuruş yukarı
+    bekle("Hizmet alımı teklifim 2.5 milyon geçici teminat ne kadar", ["75.000,00 TL"])
+    bekle("teklifimiz 2 buçuk milyon gecici teminat ne kadar", ["75.000,00 TL"])
+    bekle("teklifimiz 3200000 gecici teminat ne kadar", ["96.000,00 TL"])
+    bekle("teklifim 2 500 000 TL geçici teminat ne kadar", ["75.000,00 TL"])
+    bekle("teklifimiz 1 milyon, ihale 25.11.2026 da yapildi kazandik, mal alimi kesin teminat ne kadar", ["60.000,00 TL"])
+    bekle("ilan 20.11.2026, ihale 15.12.2026, teklif gecerlilik 90 gun, gecici teminat mektubu suresi ne olmali", ["14.04.2027"])
+    bekle("sözleşme imzalamadan önce kesin teminat ne kadar yatırmalıyım, 1 milyon mal alımı", ["60.000,00 TL"])
+    bekle("teminat mektubu ne zamana kadar geçerli olmalı, ihale 15.12.2026, teklif geçerlilik 90 gün", ["14.04.2027"])
+    bekle("Kesin teminatı kaç gün içinde vermeliyim? Sözleşmeye davet 03.12.2026'da tebliğ edildi", ["13.12.2026"])
+    bekle("Yapım işinde fiyat farkı nasıl hesaplanır?", gecmis=["Kesin teminat ne kadar, teklifim 2 milyon?"], kural=False)
+    bekle("Doğrudan teminde 2 milyon TL limit aşılır mı?", ["1.021.827"], ["60.000"],
+          gecmis=["Hizmet alımında geçici teminat ne kadar?"])
+    bekle("ym 2,4 milyon", ["216.000,00 TL"], gecmis=["altındayız", "hizmet alımı kesin teminat ne kadar, teklif 2 milyon"])
+    bekle("hizmet alımı teklifimiz 1 milyon sınır değerin altındayız ama sınır değer 900 bin, yaklaşık maliyet 1,2 milyon kesin teminat",
+          ["çelişiyor"], ["108.000"])
+    bekle("bildirim 03.12.2026, sikayet son gun ne zaman ve kesin teminat ne kadar olur teklif 1 milyon mal",
+          ["14.12.2026", "60.000,00 TL"])
+    bekle("gecici ve kesin teminat ne kadar, teklif 1 milyon mal alimi", ["30.000,00 TL", "60.000,00 TL"])
+    # --- süreler ---
+    bekle("Sözleşmeye davet yazısı 03.12.2026'da tebliğ edildi, yabancı değiliz, son gün?", ["13.12.2026"], ["25.12.2026"])
+    bekle("Kesinleşen ihale kararı 04.12.2026'da bildirildi, ihale tarihi 25.11.2026 idi, idari şartnamede olmayan bir kriterle "
+          "elendik, şikayet için son gün?", ["14.12.2026"], ["19.11.2026"])
+    bekle("21.b ihalesinde karar 04.12.2026'da bildirildi şikayet son gün", ["09.12.2026"], ["14.12.2026"])
+    bekle("21-b pazarlik ihalesi, sonuc 01.12.2026 bildirildi sikayet son gun", ["07.12.2026"], ["11.12.2026"])
+    bekle("21'inci maddenin (b) bendine gore pazarlik, sonuc 01.12.2026 bildirildi sikayet son gun", ["07.12.2026"])
+    bekle("pazarlik usulu ihalede sonuc 01.12.2026 bildirildi sikayet son gun ne zaman", ["**07.12.2026"])   # güvenli taraf
+    bekle("dokuman 01.12.2026 indirildi ihale 10.12.2026 sartnameye sikayet son gun", ["**04.12.2026"])
+    bekle("ihale 10.12.2026 dokumani 01.12.2026 indirdik sikayet son gun", ["**04.12.2026"])
+    bekle("idarenin sikayet karari 18.12.2026 tarihli, bize 21.12.2026 da teblig edildi itirazen sikayet son gun", ["31.12.2026"])
+    bekle("karar 18.12.2026 da alindi 21.12.2026 da bildirildi kuruma itirazen sikayet son gun ne", ["31.12.2026"])
+    bekle("teklifimiz kabul edilmedi, sonuc 03.12.2026 bildirildi, sikayet son gun ne zaman", ["14.12.2026"])
+    bekle("yeterlik belgemiz eksik denip elendik 03.12.2026 bildirildi sikayet son gun", ["14.12.2026"])
+    bekle("gecici teminat mektubumuz uygun bulunmadi, bildirim tarihi 03.12.2026 sikayet son gun ne", ["14.12.2026"])
+    bekle("ihale 28.12.2026, idareye aciklama talebi icin son gun ne zaman", ["08.12.2026"])
+    bekle("11.12.2026 da idareye sikayet ettik idare karar vermedi kuruma ne zamana kadar basvurabiliriz", ["31.12.2026"])
+    bekle("idare ihaleyi kendiliginden iptal etti karar 03.12.2026 bildirildi kuruma basvuru son gun", ["14.12.2026", "idareye"],
+          ["08.12.2026"])
+    bekle("sonuç 03.12.2026'da elden tebliğ edildi, itirazen şikayet için son gün ne zaman", ["14.12.2026", "önce idareye"])
+    bekle("08.12.2026'da idareye şikayet etmiştik. İdare karar vermedi, itirazen şikayet için son gün?", ["28.12.2026"],
+          ["bildirimini (08.12.2026"])
+    for s in ["Sınır değerin altında kalan teklif için açıklama istenir, kaç gün süre verilir?",
+              "Aşırı düşük teklif açıklama istendi, son gün ne? Yazı tarihi 05.12.2026",
+              "İdare şikayete kaç günde karar verir?", "Kurum itirazen şikayeti kaç günde sonuçlandırır?"]:
+        bekle(s, kural=False)
+    bekle("Karar 31.12.9999'da bildirildi, şikayet son gün?", yok=["9999"])          # çökmez, saçma tarih kullanılmaz
+    bekle("Sözleşme 15.01.2027'de imzalanacak, fiyat farkı ne zaman ödenir?", gecmis=["Şikayet için son gün ne?"], kural=False)
+    bekle("İş deneyim belgem 05.03.2015 tarihli", yok=["16.03.2015"], gecmis=["Şikayet için son gün ne?"], kural=False)
+    bekle("4 Aralık 2026'da karar bildirildi şikayet son gün", ["14.12.2026"])
+    bekle("karar 4.12.26 bildirildi sikayet son gun", ["14.12.2026"])
+    bekle("karar dün bildirildi şikayet son gün", ["09.12.2026"])
+    bekle("ihaleye 3 gün kala şartnameye şikayet edebilir miyiz ihale 09.12.2026 çarşamba", ["03.12.2026"])
+    if _ajan.belge_gerekli_mi("ihaleye 3 gün kala şartnameye şikayet edebilir miyiz ihale 09.12.2026 çarşamba", None):
+        hatalar.append(("belge_gerekli_mi", "süre sorusu şartname istedi"))
+    bekle("sonuc 02.11.2026 da bildirildi hala sikayet edebilir miyiz", ["12.11.2026", "geçmiş"])
+    bekle("doküman 20.11.2026'da indirildi, şartnameye şikayet son gün", ["30.11.2026", "bugün"])
+    bekle("21-c ihalesi sozlesme en erken ne zaman imzalanabilir sonuc 01.12.2026 bildirildi", ["06.12.2026"])
+    # ajan betiklerinin ikinci koşusunda kalanlar (etiket tutardan SONRA yazılınca; aşırı düşük şikayeti; zeyilname)
+    bekle("5 milyon ym, 3,8 milyon teklif, sinir degerin altindayiz yapim kesin teminat ne kadar", ["450.000,00 TL"],
+          ["342.000"])
+    bekle("2 milyon teklif, 2,5 milyon ym, hizmet alimi, sinir degerin ustundeyiz kesin teminat", ["120.000,00 TL"])
+    bekle("750 bin teklif verdik hizmet alimi kesin teminat ne kadar, sinir degerin altindayiz, ym 900 bin", ["81.000,00 TL"])
+    bekle("is deneyim belgemiz 2 milyon, teklifimiz 3 milyon gecici teminat ne kadar", ["90.000,00 TL"], ["60.000"])
+    bekle("asiri dusuk aciklamamiz uygun bulunmadi 03.12.2026 teblig sikayet suresi ne zaman biter", ["14.12.2026"])
+    bekle("zeyilname 02.12.2026 da bildirildi ihale 14.12.2026 zeyilnameye sikayet son gun", ["**08.12.2026"])
+    for s, h in hatalar:
+        print("HATA:", s[:90], "->", h[:400])
+    assert not hatalar, f"{len(hatalar)} hata"
+    print("ajan: hepsi geçti")
