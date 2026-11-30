@@ -9,6 +9,7 @@ from dotenv import load_dotenv                                      # .env
 
 import mevzuat_db                                                   # bağlantı
 import kurallar
+import esik                                                         # eşik değer / parasal limit (tebliğden okunur)
 import sureler                                                      # süre hesapları (şikayet, itirazen, davet, açıklama)                                                     # kural motoru (kritik sorularda sonucu kod verir)
 import rag                                                          # Türkçe küçük harf, alıntı karşılaştırma biçimi
 
@@ -357,7 +358,7 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     if yapimla:
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
     if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler) \
-            and not sure_sorusu(metinler, bugun)[0]:                # süreler iş türünden bağımsız                # kural türe göre değişiyor: model çağrılmadan sor
+            and not sure_sorusu(metinler, bugun)[0] and not esik_sorusu(metinler, bugun)[0]:                # süreler iş türünden bağımsız                # kural türe göre değişiyor: model çağrılmadan sor
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
     kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
@@ -365,6 +366,8 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         kural = teminat_cevabi(is_turu, metinler, bugun, db, tur_notu)
     if kural is None:                                               # süreler (geçmiş tarih olağan: bildirim geçen hafta)
         kural = sure_cevabi(metinler, bugun, db)
+    if kural is None:                                               # eşik değerler / parasal limitler (tebliğden okunur)
+        kural = esik_cevabi(is_turu, metinler, bugun, db)
     if kural and kural.get("cevap"):
         return kural
     sonuc = _model_cevabi(soru, is_turu, tarih, bugun, db)
@@ -664,5 +667,78 @@ def sure_cevabi(metinler, bugun, db):
     if r["soru"]:
         parcalar_.append(r["soru"])
     parcalar_ += [SURE_KAPSAM, SON_NOT]
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
+            "soru_sor": r["soru"], "kural": True}
+
+
+# ---------- eşik değerler / parasal limitler: tutarlar tebliğden okunur (esik.py), cevabı kod yazar ----------
+
+ESIK_SORU = re.compile(r"\?|nasil|nedir|neden|hangi|ne zaman")       # takip cevabında yeni soru işareti
+
+
+def esik_sorusu(metinler, bugun):
+    """(tür, kullanılan metinler). Kısa takip cevabı ("yaklaşık maliyet 25 milyon", "büyükşehir") önceki soruyla birleşir;
+    kendi sorusu olan ya da başka konuya geçen mesaj takip sayılmaz."""
+    if sureler.gecmis_yil_mi(metinler[0], bugun):
+        return None, []
+    tur = esik.esik_turu(metinler[0])
+    if tur:
+        return tur, [metinler[0]]
+    if len(metinler) > 1 and len(metinler[0].split()) <= TAKIP_EN_COK:
+        k = kurallar.sade(metinler[0])
+        bilgi = kurallar.tutarlari_bul(metinler[0])[0] or re.search(r"buyuksehir|belediye|bakanlik|\d+\s*(?:yil|sene)", k)
+        if bilgi and not ESIK_SORU.search(k) and not teminat_turu(metinler[0]) and not sureler.sure_turu(metinler[0]):
+            onceki = esik.esik_turu(metinler[1])
+            if onceki:
+                return onceki, [metinler[1], metinler[0]]
+    return None, []
+
+
+def _esik_alintisi(yazi, db):
+    """Tebliğ Madde 3'te bu tutarın geçtiği satır, BİREBİR (etiketiyle)."""
+    k = {"zincir": esik.TEBLIG, "madde": "3"}
+    for ad, madde, fikra, metin, yururluk_bas, tur, guncel in kurallar.madde_parcalari(k, db):
+        govde = metin.split("\n", 1)[1] if "\n" in metin else metin
+        for satir in govde.split("\n"):
+            if f"{yazi},-TL" in satir:
+                p = {"ad": ad, "madde": madde, "fikra": fikra, "bolum": "", "guncel": guncel, "tur": tur,
+                     "yururluk_bas": yururluk_bas}
+                return {"etiket": etiket(p), "alinti": satir.strip()}
+    return None
+
+
+def esik_cevabi(is_turu, metinler, bugun, db):
+    """Eşik/limit sorusunda cevabı kod yazar. Konu dışı -> None; tebliğ okunamaz / dönem bitti -> {"kural_notu"}."""
+    tur, kullanilan = esik_sorusu(metinler, bugun)
+    if not tur:
+        return None
+    d = esik.degerler(db, bugun)
+    if "_hata" in d:
+        return {"kural_notu": f"Not: Eşik değer ve parasal limit tutarları hesaplanamadı ({d['_hata']}). Yeni dönem "
+                              "tutarlarını Kamu İhale Kurumu'nun güncel Eşik Değerler Tebliği'nden doğrulayın."}
+    b = {}
+    for m in kullanilan:
+        b.update(kurallar.teminat_bilgileri(m, bugun))
+    if is_turu is None:
+        for m in reversed(kullanilan):
+            is_turu = is_turu_bul(m) or is_turu
+    r = esik.esik_hesapla(tur, " ".join(kurallar.sade(m) for m in kullanilan), b, is_turu, d)
+    etkin = kurallar.etkin_kurallar(db)
+    if not all(etkin.get(kid) for kid in r["kurallar"]):
+        return {"kural_notu": KURAL_NOTU}
+    kaynaklar = []
+    for a in [_kural_alintisi(kid, db) for kid in r["kurallar"]] + [_esik_alintisi(d["_yazi"][k], db) for k in r["anahtarlar"]]:
+        if not a:
+            return {"kural_notu": KURAL_NOTU}
+        if a not in kaynaklar:
+            kaynaklar.append(a)
+    donem = (f"Tutarlar {esik.TEBLIG}'ne göre {d['_bas']:%d.%m.%Y}–{d['_son']:%d.%m.%Y} dönemi içindir; her yıl 1 Şubat'ta "
+             "yeni tebliğle güncellenir.")
+    parcalar_ = [r["metin"]]
+    if r["varsayimlar"]:
+        parcalar_.append("Varsayımlar: " + " ".join(r["varsayimlar"]))
+    if r["soru"]:
+        parcalar_.append(r["soru"])
+    parcalar_ += [donem, SON_NOT]
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
             "soru_sor": r["soru"], "kural": True}

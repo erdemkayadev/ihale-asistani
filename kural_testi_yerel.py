@@ -388,8 +388,9 @@ if kos("sure"):
     r = bekle("Karar 07.05.2027'de bildirildi, şikayet son gün ne zaman?", ["20.05.2027", "bayram"])
     bekle("Karar 02.11.2026'da bildirildi, şikayet için son gün?", ["12.11.2026", "geçmiş"])   # süre dolmuş
     bekle("04.12.2026", ["14.12.2026"], gecmis=["Kesinleşen ihale kararına şikayet için son gün ne?"])   # iki turlu
+    assert not mevzuat.sure_sorusu(["İtirazen şikayet başvuru bedeli ne kadar?"], B)[0]   # süre değil (eşik yolunda)
     for s in ["2023 yılında şikayet süresi kaç gündü?", "Şikayet dilekçesine hangi belgeler eklenir?",
-              "İtirazen şikayet başvuru bedeli ne kadar?", "Kurul kararına karşı dava açma süresi ne?"]:
+              "Kurul kararına karşı dava açma süresi ne?"]:
         r = sor(s)
         assert not r.get("kural"), (s, r["cevap"][:200])              # kapsam dışı / geçmiş tarih: kural yolu değil
         cagri.clear()
@@ -441,3 +442,76 @@ if kos("takvim"):
     r = s("sikayet", "", t_(_d(2027, 12, 1)), _d(2026, 11, 30))           # doğrulanmış yıl, bayram yok: uyarı yok
     assert "doğrulanmadı" not in r["metin"] and "bayram" not in r["metin"].lower(), r["metin"][:400]
     print("takvim: hepsi geçti")
+
+
+# ---------- Eşik değerler ve parasal limitler (2026-12-01): tutarlar tebliğ metninden okunur ----------
+if kos("esik"):
+    from datetime import date as _d
+    import mevzuat
+    import esik
+    import mevzuat_db
+    db_ = mevzuat_db.baglan()
+    B = _d(2026, 11, 30)
+    d = esik.degerler(db_, B)
+    assert "_hata" not in d, d.get("_hata")
+    bek = {"esik_genel": 18734124, "esik_diger": 31223628, "esik_yapim": 686924429, "pazarlik_f": 3406508,
+           "dt_buyuksehir": 1021827, "dt_diger": 340391, "kik_pay_sinir": 6813294, "bedel_ym1": 10785492,
+           "bedel1": 64652, "bedel_ym2": 43142132, "bedel2": 129385, "bedel_ym3": 323566103, "bedel3": 194085,
+           "bedel4": 258810, "muhendis_yillik": 3781281}
+    for k, v in bek.items():
+        assert d[k] == v, (k, d[k], v)
+    assert d["_bas"] == _d(2026, 2, 1) and d["_son"] == _d(2027, 1, 31), (d["_bas"], d["_son"])
+    # metin bozulursa (iki kaynak tutmazsa / kalem eksikse) okuma reddedilir: eski ya da yanlış rakam söylenmez
+    m3, ek = esik.tebliğ_metinleri(db_)
+    assert "_hata" in esik.oku(m3, ek.replace("64.652", "64.653"))            # ek tablo ile madde 3 farklı
+    assert "_hata" in esik.oku(m3.replace("3.781.281,-TL", "3.781.281 TL"), ek)   # kalem sayısı eksik
+    assert "_hata" in esik.degerler(db_, _d(2027, 2, 5))                       # dönem bitti: yeni tebliğ yüklenmedi
+    cagri = []
+    mevzuat._json_iste = lambda *a, **k: cagri.append(1) or {"bulundu": False, "cevap": "", "sonuc": None,
+                                                              "dayanaklar": [], "eksik_bilgi": None}
+
+    def sor(s, gecmis=(), bugun=B):
+        return mevzuat.mevzuat_cevapla(s, bugun=bugun, kullanici_metni=s, kullanici_metinleri=[s, *gecmis])
+
+    def bekle(s, var, yok=(), kaynak=None, gecmis=()):
+        r = sor(s, gecmis)
+        assert r.get("kural") and not cagri, (s, r["cevap"][:300])
+        for v in var:
+            assert v in r["cevap"], (s, v, r["cevap"][:700])
+        for y in yok:
+            assert y not in r["cevap"], (s, y, r["cevap"][:700])
+        if kaynak:
+            assert any(kaynak in k["etiket"] for k in r["kaynaklar"]), (s, [k["etiket"] for k in r["kaynaklar"]])
+        assert "01.02.2026" in r["cevap"] and "31.01.2027" in r["cevap"], r["cevap"][-400:]   # dönem her cevapta
+        return r
+    bekle("Yaklaşık maliyeti 25 milyon TL olan ihale için itirazen şikayet başvuru bedeli ne kadar?", ["129.385"],
+          yok=["64.652", "194.085"], kaynak="Eşik Değerler")
+    bekle("ym 10.785.492 tl itirazen sikayet bedeli ne kadar", ["64.652"], yok=["129.385"])   # "kadar" dahil
+    bekle("yaklaşık maliyet 323.566.103 TL, itirazen başvuru bedeli?", ["194.085", "258.810", "teyit"])   # tam sınır
+    bekle("İtirazen şikayet başvuru bedeli ne kadar?", ["64.652", "129.385", "194.085", "258.810"], kaynak="Madde 53")
+    bekle("Sözleşme bedelimiz 10 milyon TL, KİK payı ne kadar yatıracağız?", ["5.000,00 TL"], kaynak="Madde 53")
+    bekle("sözleşme bedeli 6.813.294 TL kik payı ne kadar", ["aşmıyor"], yok=["3.406,65"])
+    bekle("Büyükşehir sınırları içindeki bir hastane 900 bin TL'lik alımı doğrudan temin ile yapabilir mi?",
+          ["1.021.827", "içinde"], kaynak="Madde 22")
+    bekle("doğrudan temin limiti ne kadar", ["1.021.827", "340.391"])
+    bekle("500 bin TL'lik alım doğrudan temin olur mu", ["1.021.827", "340.391", "büyükşehir"])   # yer belli değil: sorulur
+    bekle("21/f pazarlık sınırı ne kadar", ["3.406.508"], kaynak="Madde 21")
+    bekle("yaklaşık maliyeti 3,5 milyon olan hizmet alımı 21/f pazarlıkla yapılabilir mi", ["3.406.508", "aşıyor"])
+    bekle("yapım işi 2 milyon 21/f pazarlık olur mu", ["yapım"], yok=["içinde kalıyor"])   # 21/f yapımı kapsamaz
+    bekle("Belediyenin 35 milyon TL yaklaşık maliyetli hizmet alımı eşik değerin üstünde mi?", ["31.223.628", "üstünde"],
+          kaynak="Madde 8")
+    bekle("yapım işi yaklaşık maliyet 500 milyon eşik değer üstünde mi", ["686.924.429", "altında"])
+    bekle("mal alımı 20 milyon eşik değerin üstünde mi", ["18.734.124", "31.223.628"])   # idare türü belli değil
+    bekle("İnşaat mühendisiyim, mezun olalı 7 yıl oldu, iş deneyimim yok; ne kadarlık işe girebilirim?",
+          ["26.468.967"], kaynak="Madde 62")
+    bekle("mimarım 20 yıldır mezunum iş deneyimim yok benzer iş tutarı ne olur", ["56.719.215", "15"])
+    bekle("yaklaşık maliyet 25 milyon", ["129.385"], gecmis=["İtirazen şikayet başvuru bedeli ne kadar?"])   # iki turlu
+    for s in ["2025 yılında doğrudan temin limiti neydi?", "Doğrudan temin ile alım yaparken kaç teklif alınır?",
+              "Yerli istekliye fiyat avantajı yüzde kaç?"]:
+        r = sor(s)
+        assert not r.get("kural"), (s, r["cevap"][:200])
+        cagri.clear()
+    r = sor("doğrudan temin limiti ne kadar", bugun=_d(2027, 2, 5))           # yeni dönem tebliği yok: hesap yok, uyarı
+    assert not r.get("kural") and "yeni dönem" in r["cevap"], r["cevap"][:300]
+    cagri.clear()
+    print("esik: hepsi geçti")

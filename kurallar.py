@@ -152,6 +152,38 @@ KURALLAR += [
           "sürenin son gününün tatil gününe rastlaması halinde süre, tatil gününü izleyen ilk iş gününün bitimine kadar uzar",
           "Son gün tatile rastlarsa süre ilk iş gününün bitimine kadar uzar."),
 ]
+
+
+# ---------- eşik değerler / parasal limitler (2026-12-01): TUTARLAR tebliğden okunur (esik.py); bu satırlar kanun
+# maddesinin ANLAMINI (hangi tutar neye uygulanır) kanıta bağlar; madde değişirse kural kapanır ----------
+ESIK_TEBLIG = "Eşik Değerler ve Parasal Limitler Tebliği"
+
+
+def _esik(id_, zincir, madde, kanit, aciklama):
+    return {"id": id_, "konu": "esik", "is_turu": None, "deger": None, "birim": "", "kabul_turu": "", "zincir": zincir,
+            "madde": madde, "fikra": "", "kanit": kanit, "aciklama": aciklama}
+
+
+KURALLAR += [
+    _esik("esik_8", KANUN, "8", "Bu Kanunun 13 ve 63 üncü maddelerinin uygulanmasında yaklaşık maliyet dikkate alınarak "
+          "kullanılacak eşik değerler", "Eşik değerler yaklaşık maliyete göre; 8/a genel bütçe, 8/b diğer idareler, 8/c yapım."),
+    _esik("esik_13", KANUN, "13", "Yaklaşık maliyeti 8 inci maddede yer alan eşik değerlere eşit veya bu değerleri aşan",
+          "Eşik değere eşit veya aşan ihaleler eşik değer üstü sayılır."),
+    _esik("esik_butce", ESIK_TEBLIG, "4", "yürürlüğe girmesinden önceki bütçe statüleri göz önünde bulundurulur",
+          "İdarenin eşik değeri 5018 öncesi bütçe statüsüne göre belirlenir."),
+    _esik("esik_21f", KANUN, "21", "kadar olan mamul mal, malzeme veya hizmet alımları",
+          "21/f: yaklaşık maliyeti sınıra kadar olan mal ve hizmet alımları pazarlıkla yapılabilir."),
+    _esik("esik_22d", KANUN, "22", "Büyükşehir belediyesi sınırları dahilinde bulunan idarelerin",
+          "22/d: büyükşehir sınırları içi ve diğer idareler için ayrı doğrudan temin sınırı."),
+    _esik("esik_53j1", KANUN, "53", "tahsil edilecek sözleşme bedelinin onbinde beşi",
+          "Sınırı aşan sözleşmelerde KİK payı sözleşme bedelinin onbinde beşi."),
+    _esik("esik_53j2", KANUN, "53", "tutarındaki itirazen şikâyet başvuru bedeli",
+          "İtirazen şikayet başvuru bedeli yaklaşık maliyet dilimlerine göre."),
+    _esik("esik_62h", KANUN, "62", "toplam süresi onbeş yılı geçmemek kaydıyla mezuniyetlerinden sonra geçen her yıl",
+          "Deneyimsiz mühendis/mimar: mezuniyetten sonraki her yıl belirli tutar benzer iş sayılır, en çok 15 yıl."),
+    _esik("esik_62h_deneyimli", KANUN, "62", "Bu süre iş deneyimi bulunan mimar ve mühendisler için uygulanmaz",
+          "62/h iş deneyimi olanlara uygulanmaz."),
+]
 KURAL = {k["id"]: k for k in KURALLAR}                              # id -> kural
 
 _etkin = None                                                       # süreç başına önbellek: id -> bool
