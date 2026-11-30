@@ -170,8 +170,8 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
 
 ## Durum (2026-12-01 sonu) — YENİ OTURUM BURADAN BAŞLASIN
-- Her şey commit'li (son commit 580ea2c + bu CLAUDE.md commit'i). origin/main'den 25+ commit ÖNDE, PUSH EDİLMEDİ.
-  Push öncesi: Terra ile tam şartname testi (~$0,3) + Erdem'e sor. `.env` ve `*.db` asla commit edilmez.
+- Her şey commit'li ve PUSH EDİLDİ (2026-12-01, 05bc860; öncesinde Terra ui_testi 10/10).
+  Sonraki push'larda da: Terra ile tam şartname testi (~$0,3) + Erdem'e sor. `.env` ve `*.db` asla commit edilmez.
 - Son test durumu (2026-12-01): kural_testi_yerel 12 bölüm hepsi geçti; mevzuat_testi_yerel hepsi geçti;
   mevzuat_testi (gerçek model, Luna) 64/64 (~$0,08). Şartname testi (ui_testi) en son 2026-12-01 başında 10/10 Luna;
   veri_testi 11/11 (2026-12-01). Kural motoru şartname yoluna dokunmadı.
@@ -394,7 +394,7 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   Kurul'un iptal/düzeltici işlem sebebi saydığı çelişki ve aykırılıklar + şikayet süresi) sonra; henüz karar yok.
 
 ## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
-1. Push: Terra ile ui_testi (~$0,3) + istersen mevzuat_testi tam (~$0,08) -> Erdem onayıyla `git push`.
+1. (YAPILDI 2026-12-01) Push.
 2. Kural motoru konu 5: SINIR DEĞER / aşırı düşük teklif (formül KİK tebliğinden BİREBİR, N katsayısı, R hesabı;
    alt ajanla zorlayıcı test şart). Erdem sırası: iş deneyimi -> teminat -> süreler -> eşik -> sınır değer (son).
 3. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18) — geçmiş tarihli sorular ve geçmiş dönem eşik tutarları için.
