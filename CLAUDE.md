@@ -243,6 +243,17 @@ MANTIK HATASI SORUNU VE KARAR (2026-12-01, ŞU AN BRAINSTORMING AŞAMASINDA, kod
     aykırılık; personel hataları: yanlış usul, EKAP kullanıcı hataları, yaklaşık maliyet, gerekçesiz komisyon kararı,
     doğrudan teminde limit/parçalama.
   - ihaledergisi.com: bot erişimi 403, okunamadı (engel aşılmaya çalışılmadı). Erdem metin olarak paylaşabilir.
+  - Prof. Dr. Ayşe Erbay sunumu (hastane alımları, idare bakışı): teknik şartname kontrol listesi (marka/model yok,
+    "en az üç marka/firma girebilmeli", "tercih nedeni" ifadesi olmamalı, maddeler çelişmemeli, idari şartname
+    hususu teknik şartnamede olmamalı, muğlak/kanıtlanamaz özellik olmamalı) -> 2. yön (şartname denetimi) için.
+    İçindeki 22/d tutarları (67.613 / 22.524 TL) ÇOK ESKİ: yıllık tutarlar asla sunum/makaleden alınmaz, tebliğden.
+  - Bilgi Edinme Hakkı Kanunu Yönetmeliği (4982): başvuru 15 iş günü (başka birim/kurum gerekirse 30), ret ->
+    15 gün içinde Bilgi Edinme Değerlendirme Kurulu. ÖNEMLİ: Madde 42 "erişilen bilgi ve belgeler ticari amaçla
+    çoğaltılamaz, kullanılamaz, izinsiz yayınlanamaz" -> EKAP verisini bilgi edinme yoluyla alıp üründe kullanmak
+    (yol haritası 5-7) bu yolla YAPILAMAZ; avukata sorulacaklar listesine eklendi.
+  - Erdem kararı (2026-12-01): önce 1. yön (isteklinin kendi teklif hataları, kural motoru), 2. yön sonra.
+    Önerilen konu sırası (Erdem onayı bekleniyor): iş deneyim belgesi, teminatlar, süreler (tarih hesabı), eşik/
+    limitler, sınır değer en son.
   Ortaya çıkan ürün fikri (Erdem'e önerildi): "ŞARTNAME DENETİMİ" = yüklenen şartnamede Kurul'un iptal/düzeltici işlem
   sebebi saydığı çelişki ve mevzuata aykırılıkları bulmak (şikayet süresiyle birlikte). Henüz karar yok.
 Eski API notları:
