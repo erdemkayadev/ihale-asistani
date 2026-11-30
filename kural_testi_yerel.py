@@ -744,7 +744,45 @@ if kos("sinir"):
     assert "(K×Tort2)/(C×N)" in yeni.replace(" ", ""), "SD formülü metinde yok"
     assert "(3,2C-C^2-0,6)/(C+1)" in yeni.replace(" ", "").replace("−", "-")
     assert "[formül görseli sha256:" in yeni                        # 79.1.2 resmi
-    for yol in pathlib.Path("belgeler/mevzuat/acik/1571").glob("Mülga*.docx"):   # varsayılan çıktı değişmedi
-        b = yol.read_bytes()
-        assert mevzuat_indir._metin(b, ".docx") == mevzuat_indir._metin(b, ".docx", formul=False)
+    assert "(K×Tort2)" not in eski.replace(" ", "")                 # eski çıktıda formül yoktu (test gerçekten fark ölçüyor)
+    # varsayılan çıktı ESKİ KODUN yazdığı metin/*.txt gövdesiyle bayt bayt aynı (metinleri_yenile'nin kaynak bulma yolu)
+    karsilastirilan = []                                            # karşılaştırılan .txt adları
+    for ad in ["1571__0.txt", "1571__1.txt", "948__0.txt", "942__0.txt", "870__d1.txt"]:   # Genel Tebliğ + ekleri, Eşik tebliği, Hizmet Yön., .doc'tan çevrilmiş ek
+        txt = mevzuat_indir.METIN / ad                              # eski kodun ürettiği metin
+        if not txt.exists():
+            continue
+        ust, ayirici, govde = txt.read_text(encoding="utf-8").partition("=" * 60 + "\n")   # başlık / gövde
+        dosya = next((x[7:].strip() for x in ust.splitlines() if x.startswith("DOSYA: ")), "")   # kaynak dosya adı
+        kaynak = mevzuat_indir.ACIK / ad.split("__")[0] / pathlib.Path(dosya).with_suffix(".docx").name   # diskteki Word
+        if not ayirici or not kaynak.exists():
+            continue
+        assert mevzuat_indir._metin(kaynak.read_bytes(), ".docx") == govde, f"varsayılan çıktı değişti: {ad}"
+        karsilastirilan.append(ad)
+    assert "1571__0.txt" in karsilastirilan and len(karsilastirilan) >= 3, karsilastirilan   # boş küme geçmesin
+    # kapsayıcı içindeki resim / formül (bağlantı, AlternateContent, izlenen ekleme) bir kez görülmeli
+    import base64, copy, hashlib, io                                # sentetik belge için
+    from docx import Document                                       # sentetik belge
+    from docx.oxml import OxmlElement                               # w: ögeleri
+    from lxml import etree                                          # mc: / m: ögeleri
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")   # 1x1 PNG
+    iz = f"[formül görseli sha256:{hashlib.sha256(png).hexdigest()[:12]}]"   # beklenen parmak izi
+    MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"   # AlternateContent ad alanı
+    MM = "http://schemas.openxmlformats.org/officeDocument/2006/math"    # formül ad alanı
+    d = Document()
+    p1 = d.add_paragraph("bağlantı: ")                              # resim w:hyperlink içinde
+    r1 = p1.add_run(); r1.add_picture(io.BytesIO(png))
+    hl = OxmlElement("w:hyperlink"); p1._p.append(hl); hl.append(r1._r)   # run'ı bağlantıya taşı
+    p2 = d.add_paragraph("seçenekli: ")                             # resim mc:AlternateContent içinde (Choice + Fallback)
+    r2 = p2.add_run(); r2.add_picture(io.BytesIO(png))
+    cizim = r2._r.find(mevzuat_indir._W + "drawing")                # eklenen w:drawing
+    ac = etree.Element(f"{{{MC}}}AlternateContent")
+    secim = etree.SubElement(ac, f"{{{MC}}}Choice", Requires="wps"); geri = etree.SubElement(ac, f"{{{MC}}}Fallback")
+    r2._r.replace(cizim, ac); secim.append(cizim); geri.append(copy.deepcopy(cizim))   # aynı resim iki dalda
+    p3 = d.add_paragraph("ekleme: ")                                # formül w:ins içinde
+    ins = OxmlElement("w:ins"); p3._p.append(ins)
+    om = etree.SubElement(ins, f"{{{MM}}}oMath"); etree.SubElement(etree.SubElement(om, f"{{{MM}}}r"), f"{{{MM}}}t").text = "XQZ"
+    tampon = io.BytesIO(); d.save(tampon)
+    sen = mevzuat_indir._metin(tampon.getvalue(), ".docx", formul=True)
+    assert sen.count(iz) == 2, sen                                  # bağlantıdaki 1 + AlternateContent'teki 1 (Fallback sayılmaz)
+    assert sen.count("XQZ") == 1, sen                               # w:ins içindeki formül bir kez
     print("sinir: hepsi geçti")

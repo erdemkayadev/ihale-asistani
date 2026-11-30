@@ -207,12 +207,37 @@ def _omml(oge):
     return "".join(_omml(c) for c in oge)                           # diğerleri: çocukların metni
 
 
+_KAPSAYICI = {"hyperlink", "sdt", "sdtContent", "ins", "moveTo", "smartTag", "fldSimple", "customXml", "dir", "bdo"}   # içine inilen paragraf ögeleri (silinmiş w:del / w:moveFrom hariç)
+
+
+def _secenek(ac):
+    """mc:AlternateContent'ten TEK dal: ilk Choice (Word'ün gösterdiği), yoksa Fallback (iki dal birden = çift iz)."""
+    dallar = {}                                                     # dal adı -> ilk öge
+    for c in ac:
+        dallar.setdefault(_ad(c), c)                                # aynı adlı ikinci dal yok sayılır
+    return dallar.get("Choice", dallar.get("Fallback"))             # Choice öncelikli
+
+
+def _resim_kimlikleri(oge):
+    """Öge altındaki resim ilişki kimlikleri (a:blip r:embed, v:imagedata r:id), sırayla; AlternateContent'te tek dal."""
+    for c in oge:
+        ad = _ad(c)                                                 # öge türü
+        if ad == "blip":                                            # yeni çizim resmi
+            yield c.get(_R + "embed")
+        elif ad == "imagedata":                                     # eski VML resmi
+            yield c.get(_R + "id")
+        elif ad == "AlternateContent":                              # seçenekli içerik: sadece bir dal
+            dal = _secenek(c)
+            if dal is not None:
+                yield from _resim_kimlikleri(dal)
+        else:                                                       # diğer ögelerin içine in
+            yield from _resim_kimlikleri(c)
+
+
 def _resim_izi(oge, parca):
-    """Run içindeki resim(ler) için "[formül görseli sha256:<ilk 12 hex>]" (resim baytının parmak izi)."""
-    kimlikler = [b.get(_R + "embed") for b in oge.iter(_A + "blip")]   # yeni çizim resimleri
-    kimlikler += [v.get(_R + "id") for v in oge.iter(_V + "imagedata")]   # eski VML resimleri
+    """Öge içindeki resim(ler) için "[formül görseli sha256:<ilk 12 hex>]" (resim baytının parmak izi)."""
     izler = []
-    for rid in kimlikler:
+    for rid in _resim_kimlikleri(oge):
         resim = parca.related_parts.get(rid) if rid else None       # ilişkiden resim parçası
         if resim is not None:                                       # bağlantılı (dış) resim değilse
             izler.append(f"[formül görseli sha256:{hashlib.sha256(resim.blob).hexdigest()[:12]}]")
@@ -228,22 +253,31 @@ def _run_metni(r, parca):
             parcalar.append(str(c))
         elif ad in ("drawing", "pict", "object"):                   # resim / eski formül nesnesi
             parcalar.append(_resim_izi(c, parca))
+        elif ad == "AlternateContent":                              # run içi seçenekli içerik (çizim/VML): tek dal
+            dal = _secenek(c)
+            if dal is not None:
+                parcalar.append(_run_metni(dal, parca))             # dalın çocukları run içeriği gibi okunur
     return "".join(parcalar)
 
 
 def _paragraf_metni(p, parca):
-    """Formüllü paragraf metni: python-docx'in aldığı run/bağlantı metni + formüller (m:oMath) + resim izleri, sırayla."""
+    """Formüllü paragraf metni: run/bağlantı metni + formüller (m:oMath) + resim izleri, sırayla. Bağlantı, içerik
+    denetimi (sdt), izlenen ekleme (ins), smartTag vb. içine de inilir: hiçbir formül/resim kaçmaz, her biri bir kez."""
     parcalar = []
     for c in p:
         ad = _ad(c)                                                 # öge türü
         if ad == "r":                                               # düz run
             parcalar.append(_run_metni(c, parca))
-        elif ad == "hyperlink":                                     # bağlantının run'ları
-            parcalar.extend(_run_metni(r, parca) for r in c if _ad(r) == "r")
         elif ad == "oMath":                                         # satır içi formül
             parcalar.append(_omml(c))
         elif ad == "oMathPara":                                     # ayrı satır formül(ler)
             parcalar.append(" ".join(_omml(o) for o in c if _ad(o) == "oMath"))
+        elif ad == "AlternateContent":                              # seçenekli içerik: tek dal
+            dal = _secenek(c)
+            if dal is not None:
+                parcalar.append(_paragraf_metni(dal, parca))
+        elif ad in _KAPSAYICI:                                      # kapsayıcı: içine in
+            parcalar.append(_paragraf_metni(c, parca))
     return "".join(parcalar)
 
 
