@@ -404,6 +404,19 @@ YARDIMCI = re.compile(r"\s+((?:kal|ol|birakil|sayil|bulun|edil|goru)\w*)")   # "
 BILDIRIM_KIP = re.compile(r"(?:mis|mus)(?:tir|tur|dir|dur)?$|[dt][iu]r$|[dt][iu](?:k|m|n|niz|lar)?$")   # -mış(tır), -dır, -dı
 GELECEK_KIP = re.compile(r"(?:ecek|acak)\w*$")
 GENEL_KIP = re.compile(r"(?:ir|ur|ar|er|maz|mez)$")                # geniş zaman: kural cümlesi
+DOLGU = re.compile(r"tl|try|₺|lira\w*|\w*l[iu]k|\w*l[iu]g\w*|"      # para birimi, "-lık/-lik" eki ("tl'lik", "liralık")
+                   r"teklif(?:i|in|inin|ler|leri)?|veren|firma(?:nin|si|sinin)?|istekli(?:nin|si)?|"   # teklif / istekli
+                   r"teminat\w*|mektub\w*|gecici|kesin|yeterlik\w*|yeterlig\w*|sahib\w*|"   # teminat, yeterlik, sahibi
+                   r"da|de|ta|te|icin|ise|\w+[dt][iu]g[iu]\w*")    # bağlaç, "için", gerekçe ortacı ("alamadığı", "olduğu")
+SOZCUK = re.compile(r"[^\s'’`,.;:!?()]+")                            # kesme işaretiyle bölünen sözcükler ("tl'lik" -> tl, lik)
+TEKIL = re.compile(r"\b(?:veren|sahib\w*|firma(?:nin|si|sinin)?|istekli(?:nin|si)?)\b")   # tek isteklili özne: "70 bin teklif veren firma"
+BIRLESIK = re.compile(r"\s*(?:,|\bve\b|\bile\b|\bveya\b|\bya da\b)?\s*")   # iki tutar arası: liste ya da çoklu özne
+
+
+def _dolgu_mu(ara):
+    """Tutar ile eleme sözcüğü arasındaki metin yalnız tanınan dolgu sözcüklerinden mi oluşuyor (BEYAZ LİSTE)?
+    Seçici ya da başka sözcük ("biri", "en düşük", "olan", "geldi", "ama", "2 firma", "ortağı") varsa bağlanmaz."""
+    return all(DOLGU.fullmatch(w) for w in SOZCUK.findall(ara))
 
 
 def _cumlecik(k, bas, son):
@@ -582,10 +595,34 @@ def _mesaj_oku(metin):
         if BENIM_SON.match(k, s) and BENIM_SON.match(k, s).end() <= sonraki:
             roller.add("benim")
         sinir_ = min(sonraki, _cumlecik(k, s, s)[1])                # tutarın cümleciği (sonraki tutara kadar)
-        aday = [e for e in elemeler if s <= e.start() < sinir_ and len(k[s:e.start()].split()) <= 5]
+        aday = [e for e in elemeler if s <= e.start() < sinir_]  # tutarın cümleciğindeki eleme sözcükleri
+        if aday and not _dolgu_mu(k[s:aday[0].start()]):
+            aday = []                                               # arada seçici/başka sözcük: bağlanmaz ("55 bin en düşüğü elendi")
         kip = eleme_kipi(k, aday[0]) if aday else None
         if aday:
-            bagli += [(e.start(), e.end()) for e in elemeler if s <= e.start() < sinir_]   # gerekçe cümleciği de bu tutarın
+            zincir = [aday[0]]                                      # gerekçe zinciri: "yeterlik alamadığı için elendi"
+            for e in aday[1:]:
+                if not _dolgu_mu(k[zincir[-1].end():e.start()]):
+                    break                                           # arada başka sözcük: ayrı (bağlanmamış) eleme
+                zincir.append(e)
+            bagli += [(e.start(), e.end()) for e in zincir]
+            onceki = tutarlar[i - 1] if i else None                 # hemen önceki tutar: çoklu özne mi?
+            ara = k[onceki[1]:b] if onceki else None
+            if kip in ("bildirim", "gelecek", "olasi") and onceki and BIRLESIK.fullmatch(ara):
+                tekrar = lambda x, son: any(v == x for _, ts, v in tutarlar if ts <= son)  # noqa: E731  # daha önce yazılmış mı
+                virgul_liste = i > 1 and "," in k[tutarlar[i - 2][1]:onceki[0]] and \
+                    BIRLESIK.fullmatch(k[tutarlar[i - 2][1]:onceki[0]])   # virgül listenin kendi ayıracı: "44, 48, 55, 44 elendi"
+                if "," not in ara:
+                    tamam = False                                   # boşluk / "ve" ile bitişik: liste devamı ya da çoklu özne
+                elif tekrar(t, b):                                  # listedeki tutarın yeniden anılması ("…55 bin, 44 bin elendi")
+                    tamam = t != onceki[2] and not tekrar(onceki[2], onceki[0]) and not virgul_liste
+                else:                                               # yeni tutar: tek istekli öznesi şart ("70 bin teklif veren firma")
+                    tamam = bool(TEKIL.search(k[s:aday[0].start()]))
+                if not tamam:
+                    r["_soru"] = r["_soru"] or "Hangi tekliflerin elendiğini / geçersiz olduğunu tek tek tutarıyla yazar mısınız?"
+                    continue                                        # "44 bin ve 48 bin elendi", "… 55 bin 60 bin elendi"
+            if "benim" in roller and kip in ("soru", "genel"):
+                kip = None                                          # "teklifimiz 50 bin … kalır mıyız": soru, teklif şüpheli değil
         if kip in ("bildirim", "gelecek"):
             roller.add("gecersiz"); roller.discard("diger")         # "44 bin teklif elenmiştir / teminatı eksikti / elenecek"
         elif kip in ("olasi", "soru", "genel"):

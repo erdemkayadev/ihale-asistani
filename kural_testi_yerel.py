@@ -1202,4 +1202,27 @@ if kos("sinir"):
     tam(L3 + "44 bin teklif yeterlik alamadığı için elendi", [48000, 55000], [44000])
     tam(L3 + "44 bin teklif geçerli değil", [48000, 55000], [44000])
     tam(L3 + "44 bin teklif geçerli sayılmadı", [48000, 55000], [44000])
+    # ---- Task 5 inceleme 4. tur: eleme sözcüğü tutara BEYAZ LİSTE ile bağlanır (noktalamadan bağımsız) ----
+    L4 = "ym 100 bin teklifler 44 bin 48 bin 55 bin "                # noktalamasız liste
+    for son_ in ["en düşüğü elendi", "geldi ve en düşük olan elendi", "en yükseği elendi", "ama biri elendi",
+                 "olup ikisi elendi", "geldi 2 firma elendi", "geldi yetersiz bulunan oldu"]:
+        g = G([L4 + son_], B)
+        assert g["_soru"], (son_, g)                                # seçici sözcük: hangi teklif? sorulur
+    for m_ in ["ym 100 bin teklifler 44 bin ve 48 bin geldi biri elendi", "ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin veren firmanın ortağı elenmişti",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin ve 48 bin elendi", "ym 100 bin teklifler 44 bin 48 bin 55 bin 60 bin elendi"]:
+        assert G([m_], B)["_soru"], m_                              # bağlanmayan / çok tutarlı özne: sorulur
+    for m_ in [L4 + "44 bin TL'lik teklif elendi",                  # boşlukla bitişik: liste devamı mı (4. teklif) yeniden anma mı?
+               "ym 100 bin teklifler 44 bin, 48 bin, 55 bin, 44 bin elendi",   # virgül listenin ayıracı: aynı belirsizlik
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, 55 bin elendi",     # hemen önceki tutarın tekrarı: çift teklif olabilir
+               "ym 100 bin teklifler 44 bin 48 bin, 60 bin elendi"]:           # virgülle yeni tutar, tek istekli öznesi yok
+        assert G([m_], B)["_soru"], m_
+    tam("ym 100 bin, teklifler 44 bin, 48 bin, 55 bin; 44 bin TL'lik teklif elendi", [48000, 55000], [44000])   # ";" cümle sınırı
+    tam(L3 + "44 bin TL'lik teklif elendi", [48000, 55000], [44000])   # beyaz liste dolgu: bağlanır
+    tam(L3 + "44 bin teklifin geçici teminatı eksikti", [48000, 55000], [44000])
+    tam(L3 + "44 bin teklif veren firmanın teminatı olmadığı için elendi", [48000, 55000], [44000])
+    # Kendi teklifinin yanındaki soru / koşul eleme sözcüğü teklifi şüpheli yapmaz
+    for m_ in ["ym 100 bin teklifimiz 50 bin değerlendirme dışı kalır mıyız",
+               "ym 100 bin teklifimiz 50 bin sınır değerin altında kalırsa reddedilir mi"]:
+        g = G([m_], B)
+        assert g["benim"] == D(50000) and g["ym"] == D(100000) and not g["_soru"] and g["supheli"] == [], (m_, g)
     print("sinir: hepsi geçti")
