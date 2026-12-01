@@ -14,3 +14,8 @@ simulasyon_sonuc.jsonl
 # indirilen mevzuat (büyük, yeniden indirilebilir)
 belgeler/mevzuat/
 mevzuat_testi_sonuc.txt
+
+# API (Django) yerel dosyaları
+sunucu/medya/
+sunucu/medya_test/
+sunucu/statik/

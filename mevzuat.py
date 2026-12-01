@@ -9,6 +9,7 @@ import openai                                                       # sorgu embe
 from dotenv import load_dotenv                                      # .env
 
 import mevzuat_db                                                   # bağlantı
+import kullanim                                                     # model çağrısı token sayacı (API maliyet kaydı)
 import kurallar                                                     # kural motoru (kritik sorularda sonucu kod verir)
 import esik                                                         # eşik değer / parasal limit (tebliğden okunur)
 import sureler                                                      # süre hesapları (şikayet, itirazen, davet, açıklama)
@@ -82,7 +83,9 @@ def tarih_bul(metin, bugun=None):
 
 def _vektor(metin):
     """Sorunun embedding'i (soru başına binde bir sentin altında)."""
-    return _openai().embeddings.create(model=os.getenv("EMBED_MODEL"), input=[metin]).data[0].embedding
+    yanit = _openai().embeddings.create(model=os.getenv("EMBED_MODEL"), input=[metin])
+    kullanim.kaydet("mevzuat_vektor", os.getenv("EMBED_MODEL"), getattr(yanit, "usage", None))   # token sayısı
+    return yanit.data[0].embedding
 
 
 SECIM = """SELECT p.id, p.belge_id, b.ad, p.madde, p.fikra, p.bolum, p.metin, p.atiflar, b.is_turu, b.tur,

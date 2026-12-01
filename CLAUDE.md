@@ -150,6 +150,8 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat + kural, 64 soru (Luna, ~$0,08)
 .venv/Scripts/python.exe -u mevzuat_testi.py --son 10 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # sadece son 10 soru (eşik), ~$0,01
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
+.venv/Scripts/python.exe -m pytest testler -q                                                   # çekirdek pytest (kullanım sayacı, belge kaydı), ücretsiz
+cd sunucu && ../.venv/Scripts/python.exe -m pytest -q                                           # API (Django) testleri, ücretsiz, Docker ihale-pg açık
 ```
 Kurallar:
 - GELİŞTİRİRKEN şartname modeli Luna (`SARTNAME_MODEL=gpt-6-luna` öneki; .env değişmez, load_dotenv mevcut ortam
@@ -168,6 +170,34 @@ Kurallar:
 Beklenen iş deneyimi tespitleri (s04 ve s07 İSTENMİYOR, diğerleri İSTENİYOR):
 s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") | s03 k) %70 | s04 istenmiyor (7.3 boş)
 | s05 g) | s06 7.5.1 %25 | s07 istenmiyor (+ diğer şart j)) | s08 7.5.1 %70 | s09 l) | s10 7.5.1 %80
+
+## API omurgası (Django, 2026-12-02, dal `api-omurga`) — tasarım specs/2026-12-01-api-omurga-design.md, plan plans/2026-12-01-api-omurga.md
+- Erdem kararları: Django + Ninja; TEK HESAP (ekip/rol/davet YOK; firmada herkes aynı hesapla girer); şartname ortak
+  önbellek (sha256; aynı dosya bir kez işlenir/ödenir, kimin yüklediği görünmez); omurga şimdi, özellikler üstüne.
+- `sunucu/` (Django 5.2 LTS): hesaplar (allauth headless, 6 haneli kodla doğrulama/sıfırlama, X-Session-Token),
+  sohbet (soru POST -> 202 -> procrastinate işçisi -> `sohbet/kopru.py` ajan.sor), belgeler (BelgeIcerik ortak +
+  BelgeYukleme hesap; pgvector `PgArama`), tuketim (Kullanim/ModelFiyati/Kota; varsayılan 300 soru + 30 belge/ay;
+  hata = hak iadesi), bildirim (Takip/Olay/Bildirim sadece tablo), temizlik.py (takılı mesaj 10 dk, kalıcı silme 30 gün).
+  Çekirdek ekleri: `kullanim.py` (sayaç; blok dışında sessiz), `rag.belge_kaydi/belge_yukle/parca_metinleri`,
+  `belge_hazirla(vektor=False)`. Django uygulaması adı `tuketim` (çekirdek `kullanim.py` ile çakışmasın).
+- Geliştirme: `cd sunucu && ../.venv/Scripts/python.exe manage.py runserver` (DB: PG_URL sunucusunda `ihale_api`),
+  işçi `manage.py procrastinate worker`, panel `/yonetim/`, API belgesi `/api/v1/docs`. Kurulum: docker/README.md.
+- Ortak içerikte belge adı nötr ("belge"); modele her hesabın KENDİ dosya adı gider (sızıntı olmasın).
+- Durum (2026-12-02): 12 görev + alt ajan düzeltmeleri commit'li (dal `api-omurga`, son 802adde). API 129/129,
+  çekirdek pytest 25/25, kural/mevzuat/firma/bağlantı yerel testleri geçti, Docker imajı derlendi (check --deploy temiz).
+  Terra ui_testi 10/10 (~$0,3). Dal GitHub'a gönderildi; PR tarayıcıdan açılacak / açıldı (main'e birleştirme Erdem'de).
+  Gerçek modelle uçtan uca API denemesi (2026-12-02): kayıt -> şartname (s02) -> 2 soru, hepsi doğru, toplam ~$0,050
+  (kart Terra $0,023; şartname sorusu ilk kez $0,025 [sartname_cevabi 2 çağrı: önbelleksiz + önbellekli], veri sorusu
+  Luna ~$0,001). gh kuruldu (C:\Program Files\GitHub CLI\gh.exe), `gh auth login` Erdem yapacak.
+- Önemli kurallar: işçi işi sadece "bekliyor" mesajda alır, sonucu sadece "isleniyor" ise yazar (zaman aşımı iadesi
+  bozulmaz); şartname içeriği en çok 3 kez işlenir (para sınırı); kart yeniden denemesinde içerik "hazir" kalır ve
+  maliyet tetikleyen hesaba yazılır; geçmişe hata cevapları da girer (app.py gibi); panelde soru içeriği/başlık/dosya
+  adı/araç parametresi sadece `sohbet.metin_gor` izniyle; üretimde `GUVENILIR_PROXY`=1 (nginx X-Forwarded-For).
+- Ertelenen küçükler (API): form gövdesi / 3 MB gövde 400 yanıtı bizim biçimde değil; ayın 31'inde 03:00 temizliği
+  aynı ayın 1'inde silinen sohbetin hakkını sayımdan düşürür; maliyet sınırı eşzamanlı sorularla biraz aşılabilir,
+  belge yükleme maliyet sınırına bakmaz; mesaj listesi ?sonra= yoksa en eski 50 (sonraki bilgisi yok); silinmiş
+  şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
+  hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
 ## Durum (2026-12-01 sonu) — YENİ OTURUM BURADAN BAŞLASIN
 - Her şey commit'li ve PUSH EDİLDİ (2026-12-01, 05bc860; öncesinde Terra ui_testi 10/10).
