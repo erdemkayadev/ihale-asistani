@@ -1252,6 +1252,9 @@ if kos("sinir"):
     # Liste sonundaki tutardan hemen sonra "sınır değer ne" gelirse tutar teklif listesinden DÜŞMEZ (sessiz kayıp = yanlış SD)
     tam("ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne", [700000, 800000, 900000])
     tam("ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değerin altında mı kalır", [700000, 800000, 900000])
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin kesin teminat ne kadar, sınır değer ne", [44000, 48000, 55000])
+    g = G(["ym 100 bin teklifler 44 bin 48 bin, 3 bin kesin teminat yatırdık"], B)   # soru değil: etiket (teminat tutarı)
+    assert g["teklifler"] == [D(44000), D(48000)], g
     # N değerinden sonra cümle sonu / virgül gelirse de okunur ("N 1,20. teklifler…")
     for m_ in ["N 1,20. teklifler", "N 1,20, teklifler", "yaklaşık maliyet 100.000 TL, N 1,20. teklifler: 38.700, 44.000 TL"]:
         assert sinir.n_bul(m_) == D("1.20"), m_

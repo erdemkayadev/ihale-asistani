@@ -457,7 +457,9 @@ DIGER_ET = re.compile(r"sinir deger\w*|esik\w*|teminat\w*|basvuru bedel\w*|kik p
 BELIRSIZ_ET = re.compile(r"ihale bedel\w*|sozlesme bedel\w*")       # kazananın bedeli mi teklif mi: sorulur
 DIGER_SON = re.compile(r"\s*(?:kesin|gecici|ek|toplam)?\s*(?:" + DIGER_ET.pattern + r")")   # "300 bin kesin teminat"
 SD_SORU_SON = re.compile(r"\s*sinir deger\w*\s*(?:ne\b|nedir|kac\b|hesap\w*|olur\w*|cikar\w*|bul\w*|alt\w*|ust\w*|"
-                         r"uzer\w*|mi\b|mu\b|\?)")                  # "…900 bin sınır değer ne": soru başı, tutarın etiketi değil
+                         r"uzer\w*|mi\b|mu\b|\?)|"                  # "…900 bin sınır değer ne": soru başı, tutarın etiketi değil
+                         r"\s*(?:kesin|gecici|ek|toplam)?\s*(?:" + DIGER_ET.pattern + r")\s*(?:ne kadar|ne\b|nedir|kac\b|"
+                         r"hesapla\w*|mi\b|mu\b|\?)")               # "…55 bin kesin teminat ne kadar": yeni soru başı
 LIK = re.compile(r"(?:l[iu]k|l[iu]g)\w*\s*$")                     # "5 milyonluk iş": tanımlayıcı tutar, teklif değil
 NUMARA_ONCE = re.compile(r"(?:\bno|numara\w*|\bikn|\btel\w*|telefon\w*|vergi\w*|dosya\w*|sicil\w*|kayit\w*|\btc\b|"
                          r"kimlik\w*|iban|hesap|\bref\w*|ihale kayit)\W*$")   # numara: tutar değil
