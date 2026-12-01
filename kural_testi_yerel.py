@@ -1249,4 +1249,171 @@ if kos("sinir"):
                "ym 100 bin teklifimiz 50 bin sınır değerin altında kalırsa reddedilir mi"]:
         g = G([m_], B)
         assert g["benim"] == D(50000) and g["ym"] == D(100000) and not g["_soru"] and g["supheli"] == [], (m_, g)
+    # Liste sonundaki tutardan hemen sonra "sınır değer ne" gelirse tutar teklif listesinden DÜŞMEZ (sessiz kayıp = yanlış SD)
+    tam("ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne", [700000, 800000, 900000])
+    tam("ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değerin altında mı kalır", [700000, 800000, 900000])
+    # N değerinden sonra cümle sonu / virgül gelirse de okunur ("N 1,20. teklifler…")
+    for m_ in ["N 1,20. teklifler", "N 1,20, teklifler", "yaklaşık maliyet 100.000 TL, N 1,20. teklifler: 38.700, 44.000 TL"]:
+        assert sinir.n_bul(m_) == D("1.20"), m_
+    assert sinir.n_bul("N 1,205 teklifler") is None and sinir.n_bul("N 1.200.000") is None   # sayının devamı N değil
+    assert sinir.n_bul("N 1,20 değil 1,00.") == D("1.00")
+    # ---- Task 6: mevzuat.sinir_cevabi ve yönlendirme (sahte model: model yoluna düşen cevap "MODEL_YOLU") ----
+    import re, esik, mevzuat                                        # cevap yolu
+    mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None, "dayanaklar": [],
+                                          "eksik_bilgi": None}
+    eski_model = mevzuat._model_cevabi                              # model yolu: embedding (ücretli) çağrılmasın
+    mevzuat._model_cevabi = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None, "kaynaklar": [],
+                                             "soru_sor": None}
+    RAKAM = re.compile(r"\d{1,3}(?:\.\d{3})+,\d{2} TL")             # cevapta TL tutarı
+
+    def sc(soru, *onceki):                                          # onceki: önceki kullanıcı mesajları, yeniden eskiye
+        return mevzuat.mevzuat_cevapla(soru, bugun=B, kullanici_metni=soru, kullanici_metinleri=[soru, *onceki], db=db)
+
+    def etiketler(r):
+        return " | ".join(k["etiket"] + " :: " + k["alinti"] for k in r["kaynaklar"])
+    E = esik.degerler(db, B)                                        # eşik değerler (tebliğden)
+    T45 = "38.700, 44.000, 48.000, 49.500, 55.000, 62.000, 68.200, 69.000, 72.200, 82.000, 112.800, 123.300"
+    r = sc(f"yapım işi, yaklaşık maliyet 100.000 TL, N 1,20. teklifler: {T45} TL. teklifim 49.500, sınır değer ne")
+    c = r["cevap"]
+    assert r.get("kural") and "52.281,00" in c and ("ALTINDA" in c or "altında" in c), c
+    assert "Kamu İhale Genel Tebliği" in etiketler(r), etiketler(r)
+    assert D(100000) < D(E["esik_yapim"]) / 2                       # 45.2 örneği eşik yarısının altında
+    assert "ilan" in c and "açıklama istenmeksizin" in c and "olup olmadığını" in c and "kontrol edin" in c, c
+    assert "Varsayımlar:" in c and "geçerli" in c and "N 1,20 (sizin yazdığınız)" in c and "iki sonuç" not in c, c
+    assert c.count(mevzuat.SON_NOT) == 1, c
+    # hizmet, diğer: R tablodan; liste sonundaki "1,05 milyon sınır değer ne" de okunur (hesaba alınmayan)
+    r = sc("hizmet alımı, Diğer Hizmetler grubunda bakım onarım hizmeti, personel çalıştırmaya dayalı değil. ym 1.000.000 TL, "
+           "teklifler 700 bin, 800 bin, 900 bin, 550 bin, 1,05 milyon sınır değer ne")
+    c = r["cevap"]
+    assert r.get("kural") and "663.000,00" in c and "0,78" in c and "1.050.000,00" in c, c
+    assert any("Diğer Hizmetler" in k["alinti"] for k in r["kaynaklar"]), etiketler(r)
+    assert "yuvarla" in c, c                                        # hizmette yuvarlama varsayımı yazılır
+    # personele dayalı: SD = kâr hariç YM
+    r = sc("personel çalıştırılmasına dayalı hizmet alımı, kar hariç ym 2.400.000, teklifim 2.350.000, sınır değerin altında mıyım")
+    c = r["cevap"]
+    assert r.get("kural") and "2.400.000,00" in c and ("ALTINDA" in c or "altında" in c), c
+    r = sc("personel çalıştırılmasına dayalı hizmet alımı, ym 2.400.000, teklifim 2.350.000, sınır değerin altında mıyım")
+    assert r["soru_sor"] and "kâr" in r["soru_sor"] and not RAKAM.search(r["cevap"].split("Varsayımlar")[0].replace(
+        "2.400.000,00 TL", "")), r["cevap"]                         # kâr dahil mi belli değil: sorulur
+    # teklif öncesi: kesin aralık, tek SD yok
+    r = sc("hizmet alımı, diğer hizmetler, personele dayalı değil, ym 1.000.000 TL, sınır değer ne olur")
+    c = r["cevap"]
+    assert r.get("kural") and "468.000" in c and "780.000" in c and ("tahmini" in c or "yazarsanız" in c), c
+    assert "Sınır değer:" not in c, c
+    # mal / danışmanlık: formül yok, rakam yok
+    r = sc("mal alımında sınır değer nasıl hesaplanır")
+    assert r.get("kural") and "formül" in r["cevap"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    assert "Mal Alımı İhaleleri Uygulama Yönetmeliği" in etiketler(r), etiketler(r)
+    r = sc("danışmanlık hizmet alımında sınır değer nasıl hesaplanır")
+    assert r.get("kural") and "formül" in r["cevap"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    r = sc("mal alımı ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne")
+    assert r.get("kural") and "formül" in r["cevap"] and "Sınır değer:" not in r["cevap"], r["cevap"]
+    # eşik yarısı üstü: açıklama istenmesi zorunlu
+    r = sc("yapım işi bina inşaatı ym 500 milyon, teklifler 400 milyon, 420 milyon, 450 milyon, 480 milyon. sınır değer ne")
+    c = r["cevap"]
+    assert D(500000000) >= D(E["esik_yapim"]) / 2, E["esik_yapim"]
+    assert r.get("kural") and "açıklama istenmesi zorunlu" in c and "olup olmadığını" in c and "kontrol edin" in c, c
+    assert "N 1,00" in c and "kontrol edin" in c, c                 # N iş türünden varsayıldı: yazılır
+    # iş türü yok / personel belirsiz: soru, rakam yok
+    r = sc("ym 100 bin teklifler 44 bin 48 bin 55 bin sınır değer ne")
+    assert r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    r = sc("temizlik ihalesi ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne")
+    assert r["soru_sor"] and "personel" in r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    # ilan tarihi R döneminden önce: R yok, rakam yok
+    r = sc("hizmet alımı diğer hizmetler personele dayalı değil, ilan 15.01.2026, ym 1 milyon teklifler 700 bin 800 bin "
+           "900 bin sınır değer ne")
+    c = r["cevap"]
+    assert r.get("kural") and "663.000" not in c and "yüklü değil" in c and not RAKAM.search(c), c
+    # takip: önce soru, sonra liste (12 kelimeyi aşsa bile)
+    r = sc("yapım işi sınır değer hesapla N 1,00")
+    assert r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]   # YM yok: sorulur
+    s4 = sinir.yapim_sd(D(100000), [D(44000), D(48000), D(55000), D(62000)], D(1))
+    r = sc("ym 100 bin teklifler 44 bin 48 bin 55 bin 62 bin", "yapım işi sınır değer hesapla N 1,00")
+    assert r.get("kural") and kurallar.tl(s4["sd"]) in r["cevap"], (kurallar.tl(s4["sd"]), r["cevap"])
+    uzun = "ym 100 bin teklifler 44 bin, 48 bin, 55 bin, 62 bin, 64 bin, 66 bin, 70 bin, 75 bin, 80 bin"
+    s9 = sinir.yapim_sd(D(100000), [D(x * 1000) for x in (44, 48, 55, 62, 64, 66, 70, 75, 80)], D(1))
+    r = sc(uzun, "yapım işi sınır değer hesapla N 1,00")
+    assert len(uzun.split()) > 12 and r.get("kural") and kurallar.tl(s9["sd"]) in r["cevap"], r["cevap"]
+    # ilgisiz eski mesajdaki YM kullanılmaz (zincir dışı)
+    r = sc("yapım işi N 1,00 teklifler 44 bin 48 bin 55 bin sınır değer ne", "ym 5 milyon itirazen şikayet bedeli ne kadar")
+    assert r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    # aynı mesajda sınır değer + kesin teminat: iki cevap, son not bir kez
+    r = sc("yapım işi bina, ym 100 bin, teklifler 44 bin 48 bin 55 bin 62 bin, teklifim 48 bin. sınır değer ne çıkar ve "
+           "kesin teminat ne kadar")
+    c = r["cevap"]
+    assert r.get("kural") and kurallar.tl(s4["sd"]) in c and "teminat" in c.lower() and c.count(mevzuat.SON_NOT) == 1, c
+    assert "---" in c, c                                            # _birlestir ayırıcısı
+    # yanlış öncül
+    r = sc("hizmet alımında sınır değer yaklaşık maliyetin %80'i değil mi")
+    assert "Dikkat" in r["cevap"], r["cevap"]
+    r = sc("hizmet alımı diğer hizmetler personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin R 0,80 değil mi "
+           "sınır değer ne")
+    assert "Dikkat" in r["cevap"] and "0,78" in r["cevap"] and "663.000,00" in r["cevap"], r["cevap"]
+    # şartname istemez
+    assert mevzuat.kural_konusu_mu("bu ihalede teklifler 4,1 4,3 milyon ym 5 milyon sınır değer ne")
+    # varsayımlar: elenen, eklenen teklif görünür
+    r = sc("yapım işi bina ym 100 bin teklifler 44 bin 48 bin 55 bin 62 bin, 70 bin teklif veren firma elendi, teklifim 50 bin "
+           "sınır değer ne")
+    c = r["cevap"]
+    assert r.get("kural") and "70.000,00 TL" in c and "Elendiği" in c and "eklendi" in c, c
+    # şüpheli teklif: sonuç değişirse sorulur, değişmezse varsayım yazılır
+    m_ = "yapım işi bina ym 100 bin, teklifler 44 bin 70 bin 75 bin 80 bin, 44 bin elenmiş olabilir, teklifim 72 bin sınır değer ne"
+    assert sinir.girdiler([m_], B)["supheli"] == [D(44000)], sinir.girdiler([m_], B)   # gerçekten şüpheli yolu
+    a1 = sinir.yapim_sd(D(100000), [D(x * 1000) for x in (44, 70, 75, 80, 72)], D(1))
+    a2 = sinir.yapim_sd(D(100000), [D(x * 1000) for x in (70, 75, 80, 72)], D(1))
+    assert a1["sd"] != a2["sd"]                                     # bu örnekte sonuç değişiyor
+    r = sc(m_)
+    assert r["soru_sor"] and "44.000,00 TL" in r["soru_sor"] and not RAKAM.search(r["cevap"].split("Varsayımlar")[0].replace(
+        "44.000,00 TL", "")), r["cevap"]
+    m_ = "yapım işi bina ym 100 bin, teklifler 30 bin 48 bin 55 bin 62 bin, 30 bin elenmiş olabilir, teklifim 50 bin sınır değer ne"
+    s_ = sinir.yapim_sd(D(100000), [D(x * 1000) for x in (30, 48, 55, 62, 50)], D(1))   # 30 bin aralık dışı: sonuç aynı
+    r = sc(m_)
+    assert r.get("kural") and not r["soru_sor"] and kurallar.tl(s_["sd"]) in r["cevap"] and "dahil ve hariç" in r["cevap"], r["cevap"]
+    # geçmiş yıl: model yolu
+    r = sc("2023 yılında yapım işinde sınır değer hesaplama nasıldı ym 100 bin teklifler 44 bin 48 bin")
+    assert not r.get("kural"), r["cevap"]
+    # hesap hatası çökertmez: rakam yok
+    eski_yapim = sinir.yapim_sd
+    sinir.yapim_sd = lambda *a, **k: (_ for _ in ()).throw(ValueError("test"))
+    try:
+        r = sc("yapım işi N 1,00 ym 100 bin teklifler 44 bin 48 bin 55 bin sınır değer ne")
+        assert not RAKAM.search(r["cevap"].split("Varsayımlar")[0]), r["cevap"]
+    finally:
+        sinir.yapim_sd = eski_yapim
+    eski_girdi = sinir.girdiler                                     # girdi okuyucusu beklenmedik hata verirse de çökmez
+    sinir.girdiler = lambda *a, **k: (_ for _ in ()).throw(KeyError("test"))
+    try:
+        r = sc("yapım işi N 1,00 ym 100 bin teklifler 44 bin 48 bin 55 bin sınır değer ne")
+        assert not RAKAM.search(r["cevap"]) and mevzuat.KURAL_NOTU in r["cevap"], r["cevap"]
+    finally:
+        sinir.girdiler = eski_girdi
+    # kural kapalı: rakam yok, not
+    et = kurallar.etkin_kurallar(db)
+    et["sd_yapim_formul"] = False
+    try:
+        r = sc("yapım işi N 1,00 ym 100 bin teklifler 44 bin 48 bin 55 bin sınır değer ne")
+        assert "52.281" not in r["cevap"] and mevzuat.KURAL_NOTU in r["cevap"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    finally:
+        et["sd_yapim_formul"] = True
+    # R tablosu sorusu
+    r = sc("R katsayısı kaç")
+    assert r.get("kural") and "0,87" in r["cevap"] and "Bilgisayar" in r["cevap"] and "2026/DK.D-25" in r["cevap"], r["cevap"]
+    # sınır değer yolu dışındaki mesaj eskisi gibi (teminat: sınır değeri sorar)
+    r = sc("yapım işi teklifim 2 milyon ym 2,5 milyon sınır değerin altındayız kesin teminat ne kadar")
+    assert "Sınır değer:" not in r["cevap"], r["cevap"]
+    # teminat sorusunun parçası / takip cevabı sınır değer yoluna gitmez (eski davranış korunur)
+    for m_, gecmis_ in [("sınır değerin altındayız", ["hizmet alımı teklifimiz 2 milyon ym 2,5 milyon kesin teminat ne kadar"]),
+                        ("yapim isi teklif 2 milyon ym 2,5 milyon sinir degerin altinda mi kaliriz bilmiyoruz kesin teminat "
+                         "ne kadar olur", []),
+                        ("sınır değerin altındayız", []),
+                        ("Yapım işlerinde aşırı düşük teklifler nasıl değerlendirilir?", []),   # mevzuat_testi sorusu: model
+                        ("ym 2 milyon", ["sınır değerin altındayız"])]:   # önceki mesaj sınır değer sorusu değildi
+        assert mevzuat.sinir_sorusu([m_, *gecmis_], B) == (None, []), m_
+    # takip: personel sorusuna cevap, önceki soruyla birleşir
+    r = sc("personele dayalı değil", "temizlik ihalesi ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne")
+    assert r.get("kural") and "663.000,00" in r["cevap"] and "Diğer Hizmetler" in r["cevap"], r["cevap"]
+    # yemek: malzemeli mi belli değil, R farklı (0,77 / 0,78): sorulur
+    r = sc("yemek hizmeti personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne")
+    assert r["soru_sor"] and "Malzemeli" in r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]
+    mevzuat._model_cevabi = eski_model
     print("sinir: hepsi geçti")

@@ -309,11 +309,11 @@ def r_grubu(k):
 
 
 N_ACIK = re.compile(r"(?:\bn\b|sinir deger katsayi\w*|katsayi\w*\s*\(n\))\s*(?:\(n\))?\s*(?:katsayi\w*|deger\w*)?\s*"
-                    r"(?:=|:|olarak)?\s*(\d)(?:[.,](\d{1,2}))?(?![\d.,])")   # "N 1,2" / "sınır değer katsayısı (N) 1,00"
+                    r"(?:=|:|olarak)?\s*(\d)(?:[.,](\d{1,2}))?(?!\d|[.,]\d)")   # "N 1,2" / "sınır değer katsayısı (N) 1,00" ("1,20." cümle sonu olur)
 N_ALT, N_UST = Decimal("0.90"), Decimal("1.20")                     # 45.1.1.1/45.1.1.2: 0,90–1,20 dışı N yok
 
 
-N_DEGIL = re.compile(r"\s*,?\s*degil\w*\s*,?\s*(?:(\d)(?:[.,](\d{1,2}))?(?![\d.,]))?")   # "N 1,20 değil 1,00"
+N_DEGIL = re.compile(r"\s*,?\s*degil\w*\s*,?\s*(?:(\d)(?:[.,](\d{1,2}))?(?!\d|[.,]\d))?")   # "N 1,20 değil 1,00"
 
 
 def _n(m1, m2):
@@ -456,6 +456,8 @@ DIGER_ET = re.compile(r"sinir deger\w*|esik\w*|teminat\w*|basvuru bedel\w*|kik p
                       r"hakedis\w*|fiyat fark\w*|ihale bedel\w*|sozlesme bedel\w*")   # tutarı teklif listesine girmez
 BELIRSIZ_ET = re.compile(r"ihale bedel\w*|sozlesme bedel\w*")       # kazananın bedeli mi teklif mi: sorulur
 DIGER_SON = re.compile(r"\s*(?:kesin|gecici|ek|toplam)?\s*(?:" + DIGER_ET.pattern + r")")   # "300 bin kesin teminat"
+SD_SORU_SON = re.compile(r"\s*sinir deger\w*\s*(?:ne\b|nedir|kac\b|hesap\w*|olur\w*|cikar\w*|bul\w*|alt\w*|ust\w*|"
+                         r"uzer\w*|mi\b|mu\b|\?)")                  # "…900 bin sınır değer ne": soru başı, tutarın etiketi değil
 LIK = re.compile(r"(?:l[iu]k|l[iu]g)\w*\s*$")                     # "5 milyonluk iş": tanımlayıcı tutar, teklif değil
 NUMARA_ONCE = re.compile(r"(?:\bno|numara\w*|\bikn|\btel\w*|telefon\w*|vergi\w*|dosya\w*|sicil\w*|kayit\w*|\btc\b|"
                          r"kimlik\w*|iban|hesap|\bref\w*|ihale kayit)\W*$")   # numara: tutar değil
@@ -666,7 +668,8 @@ def _mesaj_oku(metin):
         elif kip == "yok" or REF_GECERLI.match(k, s):
             if not roller:
                 roller.add("ref")                                   # "44 bin geçersiz değil", "48 bin ise geçerli": durum
-        elif DIGER_SON.match(k, s) and DIGER_SON.match(k, s).end() <= sonraki and not roller:
+        elif DIGER_SON.match(k, s) and DIGER_SON.match(k, s).end() <= sonraki and not roller \
+                and not SD_SORU_SON.match(k, s):                    # ardından sınır değer SORUSU geliyorsa tutar listede kalır
             roller.add("diger")                                     # "2 milyonluk teminat", "300 bin kesin teminat"
         elif REF_VEREN.match(k, s) and not roller:
             if YENI_ISTEKLI.search(k[max(0, b - 25):b]) or re.match(r"[^,.;]*\bbir\b[^,.;]*\bdaha\b", k[s:]):
