@@ -3,3 +3,4 @@ from .taban import *                                                  # noqa: F4
 
 DEBUG = True                                                          # ayrıntılı hata sayfası
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"      # e-postalar terminale yazılır
+MIDDLEWARE = [m for m in MIDDLEWARE if "whitenoise" not in m]                # statik dosyaları Django sunar (derleme yok)
