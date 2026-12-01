@@ -1004,14 +1004,14 @@ def _r_alintisi(gruplar, db):
     return None
 
 
-def _sinir_sonuc(ad, cevap, kaynaklar, soru=None, varsayimlar=(), dikkat=None):
-    """Ortak cevap biçimi: [Dikkat] + gövde + Varsayımlar + soru + kapsam + son not."""
+def _sinir_sonuc(ad, cevap, kaynaklar, soru=None, varsayimlar=(), dikkat=None, hesap=True):
+    """Ortak cevap biçimi: [Dikkat] + gövde + Varsayımlar + soru + kapsam (sadece hesap yapıldıysa) + son not."""
     parcalar_ = ([dikkat] if dikkat else []) + [cevap]
     if varsayimlar:
         parcalar_.append("Varsayımlar: " + " ".join(varsayimlar))
     if soru:
         parcalar_.append(soru)
-    parcalar_ += [SINIR_KAPSAM, SON_NOT]
+    parcalar_ += ([SINIR_KAPSAM] if hesap else []) + [SON_NOT]    # hesap notu yalnız hesap yapılan cevapta
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": ad, "kaynaklar": kaynaklar, "soru_sor": soru,
             "kural": True}
 
@@ -1094,11 +1094,15 @@ def _formul_yok(is_turu, db):
                  "sonra diğer tekliflere veya yaklaşık maliyete göre aşırı düşük olanları kendisi tespit eder ve bu teklifleri "
                  "reddetmeden önce teklif sahibinden yazılı açıklama ister (Mal Alımı İhaleleri Uygulama Yönetmeliği Madde "
                  "58). Bu yüzden mal alımında sınır değer hesaplanamaz.")
-        return _sinir_sonuc(None, metin, kaynaklar)
-    metin = ("Danışmanlık hizmet alımlarında sınır değer formülü yok: Kamu İhale Genel Tebliği'ndeki sınır değer formülleri "
-             "yalnızca yapım işleri (45.1) ve personele dayalı olmayan hizmet alımları (79.1) içindir; yüklü danışmanlık "
-             "mevzuatında sınır değer hesabı hükmü bulunmuyor. Bu yüzden danışmanlıkta sınır değer hesaplanamaz.")
-    return _sinir_sonuc(None, metin, [])
+        return _sinir_sonuc(None, metin, kaynaklar, hesap=False)
+    kaynaklar = _kural_kaynaklari(["sd_yapim_formul", "sd_hizmet_formul"], db)   # formüllerin yeri: 45.1 ve 79.1
+    if kaynaklar is None:
+        return {"kural_notu": KURAL_NOTU}
+    metin = ("Bu sistemde yüklü mevzuat metinlerinde danışmanlık hizmet alımları için bir sınır değer formülü bulunmuyor; "
+             "Kamu İhale Genel Tebliği'ndeki sınır değer formülleri yapım işleri (45.1) ve hizmet alımları (79.1) içindir "
+             "(aşağıdaki alıntılar). Bu yüzden danışmanlık için sınır değer hesaplamıyorum; kesin bilgi için idareye / "
+             "Kamu İhale Kurumu'na danışın.")
+    return _sinir_sonuc(None, metin, kaynaklar, hesap=False)
 
 
 def _r_tablosu(kullanilan, bugun, db):
@@ -1107,7 +1111,7 @@ def _r_tablosu(kullanilan, bugun, db):
     r = sinir.r_degerleri(db, ilan or bugun)
     if "_hata" in r:
         return _sinir_sonuc(None, f"R katsayısı verilemiyor: {r['_hata']}. Güncel kararı Kamu İhale Kurumu'ndan "
-                                  "doğrulayın.", [])
+                                  "doğrulayın.", [], hesap=False)
     kaynaklar = _kural_kaynaklari(["sd_r"], db)
     satir = _r_alintisi(sinir.GRUPLAR, db)
     if kaynaklar is None or not satir:
@@ -1118,7 +1122,7 @@ def _r_tablosu(kullanilan, bugun, db):
              f"için:\n{tablo}\n\nPersonel çalıştırılmasına dayalı hizmette R kullanılmaz (sınır değer kâr hariç yaklaşık "
              "maliyettir); yapım işlerinde R yerine N katsayısı kullanılır. R her yıl 1 Şubat'tan geçerli yeni kararla "
              "belirlenir.")
-    return _sinir_sonuc(None, metin, kaynaklar + satir)
+    return _sinir_sonuc(None, metin, kaynaklar + satir, hesap=False)
 
 
 def _yapim_satiri(s, n):
@@ -1252,7 +1256,7 @@ def _sinir_cevabi(metinler, bugun, db):
                         "değil. Bu yüzden sınır değeri hesaplayamıyorum.")
             else:
                 yazi = f"R katsayısı okunamadı ({rd['_hata']}); bu yüzden sınır değeri hesaplayamıyorum."
-            return _sinir_sonuc(None, yazi, [], None, varsayimlar, dikkat)
+            return _sinir_sonuc(None, yazi, [], None, varsayimlar, dikkat, hesap=False)
         if not gruplar:
             secenek = ", ".join(f"{g_} ({_ondalik(rd[g_])})" for g_ in sinir.GRUPLAR)
             return _sinir_soru(f"İşiniz R katsayısı tablosunda hangi gruba giriyor? {secenek}. R grubuna göre sınır değer "
@@ -1279,7 +1283,8 @@ def _sinir_cevabi(metinler, bugun, db):
         gruplar = None
         if ilan and ilan < YAPIM_FORMUL_BAS:
             return _sinir_sonuc(None, f"İlan tarihi ({ilan:%d.%m.%Y}) yüklü formül metninden önceki döneme giriyor; o "
-                                "dönemin sınır değer formülü yüklü değil, hesaplayamıyorum.", [], None, varsayimlar, dikkat)
+                                "dönemin sınır değer formülü yüklü değil, hesaplayamıyorum.", [], None, varsayimlar, dikkat,
+                                hesap=False)
         n_acik = sinir.n_bul(k)
         if n_acik is not None:
             katsayilar = [n_acik]
@@ -1408,6 +1413,8 @@ def _teklifli_cevap(is_turu, ym, katsayilar, g, kaynaklar, ne, ne_soru, varsayim
         ek = f" (N {_ondalik(x)})" if len(asil) > 1 else ""
         if alti:
             govde.append(f"Sınır değerin altında kalan teklifler{ek}: {_tl_liste(alti)}.")
+        elif len(asil) > 1:                                         # iki N: boş sonuç da açıkça söylenir
+            govde.append(f"N {_ondalik(x)} ile sınır değerin altında kalan teklif yok.")
         if yakin:
             govde.append(f"Sınır değere eşit ya da çok yakın teklifler{ek} (eşit olan altında sayılmaz; çok yakın olanda "
                          f"ihale komisyonunun hesabına bakın): {_tl_liste(yakin)}.")

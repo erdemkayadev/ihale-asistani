@@ -386,6 +386,8 @@ BENIM_SON = re.compile(r"\s*(?:'?\w*\s+)?(?:teklif\w*\s+)?(?:verdik|verdim|verec
 LISTE_ET = re.compile(r"teklifler\w*|gelen teklif\w*|diger teklif\w*|digerleri\w*|rakip\w*|istekli\w*|firmalar\w*|"
                       r"gecerli teklif\w*|teklif\w*\s*:|teklif verdi\w*|teklif listesi\w*")   # çok değerli: ardından gelenler teklif
 REF_ET = re.compile(r"en (?:dusuk|yuksek|iyi|avantajli) teklif\w*|ikinci teklif\w*")   # tek tutara atıf (önek)
+GECERLI_SUPHE = re.compile(r"\s*(?:ise\s+)?gecerli\w*(?:\s*\?|\s+(?:\w+\s+){0,2}?(?:mi|mu)\w*\b|"
+                           r"\s+(?:olmayabil|olabil|sayilmayabil|sayilabil)\w*|.{0,30}?(?:bilmiyor|emin degil))")   # "geçerli mi", "geçerli olmayabilir"
 REF_GECERLI = re.compile(r"\s*(?:ise\s+)?gecerli\w*(?!\s+(?:degil|sayilma))|\s*ise\b")   # "48 bin ise geçerli": listedekinin durumu
 REF_VEREN = re.compile(r"\s*(?:'?\w*\s+)?(?:teklif\w*\s+)?(?:sahib\w*|veren\w*)")   # "44 bin teklif sahibi", "44 bin veren"
 GERI_ATIF = re.compile(r"(?:\bbu|\bo|listedeki|yukaridaki|ayni|soz konusu)\s+$")   # "bu 44 bin": listedekine kesin atıf
@@ -667,6 +669,8 @@ def _mesaj_oku(metin):
                                             "istekli mi?")
                 continue
             roller.add("supheli"); roller.discard("diger")          # "reddedildi mi bilmiyoruz", "geçersiz sayılır": iki sonuç
+        elif GECERLI_SUPHE.match(k, s):                             # "800 bin geçerli mi bilmiyoruz": geçerliliği belirsiz
+            roller.add("supheli"); roller.discard("diger")          # iki sonuç (dahil / hariç); benim ise sorulur
         elif kip == "yok" or REF_GECERLI.match(k, s):
             if not roller:
                 roller.add("ref")                                   # "44 bin geçersiz değil", "48 bin ise geçerli": durum

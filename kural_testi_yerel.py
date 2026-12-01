@@ -1260,6 +1260,13 @@ if kos("sinir"):
         assert sinir.n_bul(m_) == D("1.20"), m_
     assert sinir.n_bul("N 1,205 teklifler") is None and sinir.n_bul("N 1.200.000") is None   # sayının devamı N değil
     assert sinir.n_bul("N 1,20 değil 1,00.") == D("1.00")
+    # Geçerliliği belirsiz teklif ("geçerli mi", "geçerli olmayabilir") geçerli sayılmaz: şüpheli (iki hesap)
+    for son_ in ["800 bin geçerli mi bilmiyoruz", "800 bin geçerli olmayabilir", "800 bin geçerli sayılır mı",
+                 "800 bin geçerli mi değil mi", "800 bin geçerli mi?", "800 bin geçerli mi emin değiliz"]:
+        g = G([f"ym 1 milyon teklifler 700 bin 800 bin 900 bin, {son_}, sınır değer ne"], B)
+        assert g["_soru"] or g["supheli"] == [D(800000)], (son_, g)
+    g = G(["ym 1 milyon teklifler 700 bin 800 bin 900 bin, 800 bin ise geçerli"], B)   # açık geçerlilik: şüpheli değil
+    assert g["supheli"] == [] and g["teklifler"] == [D(700000), D(800000), D(900000)], g
     # ---- Task 6: mevzuat.sinir_cevabi ve yönlendirme (sahte model: model yoluna düşen cevap "MODEL_YOLU") ----
     import re, esik, mevzuat                                        # cevap yolu
     mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None, "dayanaklar": [],
@@ -1398,6 +1405,23 @@ if kos("sinir"):
         assert "52.281" not in r["cevap"] and mevzuat.KURAL_NOTU in r["cevap"] and not RAKAM.search(r["cevap"]), r["cevap"]
     finally:
         et["sd_yapim_formul"] = True
+    # inceleme düzeltmeleri: geçerliliği belirsiz teklif sonucu değiştiriyorsa sorulur (karar 3)
+    for son_ in ["800 bin geçerli mi bilmiyoruz", "800 bin geçerli olmayabilir"]:
+        r = sc(f"hizmet alımı diğer hizmetler personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin, {son_}, "
+               "sınır değer ne")
+        assert r["soru_sor"] and "663.000" not in r["cevap"] and "676.000" not in r["cevap"], r["cevap"]
+    # danışmanlık: sistem kapsamlı, temkinli ifade + 45.1 / 79.1 kanıt alıntıları; hesap notu yok
+    r = sc("danışmanlık hizmet alımında sınır değer nasıl hesaplanır")
+    assert "Bu sistemde yüklü" in r["cevap"] and "danışın" in r["cevap"], r["cevap"]
+    assert "Madde 45.1" in etiketler(r) and "Madde 79.1" in etiketler(r), etiketler(r)
+    for m_ in ["danışmanlık hizmet alımında sınır değer nasıl hesaplanır", "mal alımında sınır değer nasıl hesaplanır",
+               "R katsayısı kaç", "hizmet alımı diğer hizmetler personele dayalı değil, ilan 15.01.2026, ym 1 milyon teklifler "
+               "700 bin 800 bin 900 bin sınır değer ne"]:
+        assert mevzuat.SINIR_KAPSAM not in sc(m_)["cevap"], m_     # hesap yapılmadı: hesap notu yok
+    assert mevzuat.SINIR_KAPSAM in sc(f"yapım işi, yaklaşık maliyet 100.000 TL, N 1,20. teklifler: {T45} TL. sınır değer ne")["cevap"]
+    # iki N: altında kalan yoksa açıkça söylenir
+    r = sc("yapım işi ym 100 bin teklifler 44 bin 48 bin 55 bin 62 bin sınır değer ne")
+    assert "N 1,20 ile sınır değerin altında kalan teklif yok" in r["cevap"], r["cevap"]
     # R tablosu sorusu
     r = sc("R katsayısı kaç")
     assert r.get("kural") and "0,87" in r["cevap"] and "Bilgisayar" in r["cevap"] and "2026/DK.D-25" in r["cevap"], r["cevap"]
