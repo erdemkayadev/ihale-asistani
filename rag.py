@@ -10,6 +10,7 @@ from bisect import bisect_right                                     # bir konumu
 from collections import Counter                                     # her sayfada tekrar eden satırları saymak için
 from dotenv import load_dotenv                                      # .env dosyasını okuyacak araç
 from openai import OpenAI                                           # cevabı yazacak model
+import kullanim                                                     # model çağrısı token sayacı (API maliyet kaydı)
 
 load_dotenv()
 client = OpenAI()
@@ -517,6 +518,7 @@ def _json_iste(talimat, girdi, sema, ad, sabit="", model=None):
                                     text={"format": {"type": "json_schema", "name": ad, "schema": sema, "strict": True}},
                                     **model_ayarlari(model, effort))
     u = getattr(yanit, "usage", None)
+    kullanim.kaydet(ad, model, u)                                   # token sayısı (API sayacı açıksa)
     if os.getenv("GELISTIRICI") == "1" and u:                        # maliyeti ölçmek için: kaç token gitti, ne kadarı önbellekten
         onbellek = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
         print(f"  [{ad}] {model}: girdi {u.input_tokens} token (önbellekten {onbellek}), çıktı {u.output_tokens} token")

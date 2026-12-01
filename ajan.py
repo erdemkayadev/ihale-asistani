@@ -8,6 +8,7 @@ from dotenv import load_dotenv                                      # .env dosya
 import openai                                                       # API hata türleri (403, 429, bağlantı)
 from openai import OpenAI                                           # model
 import araclar                                                      # veritabanı araçları
+import kullanim                                                     # model çağrısı token sayacı (API maliyet kaydı)
 import veri                                                         # arama_metni: Türkçe küçük harf + noktalama temizliği
 
 load_dotenv()
@@ -577,6 +578,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
         yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat, input=girdi,
                                         tools=araclar_, tool_choice="required" if zorunlu and tur == 0 else "auto",
                                         **_model_ayari())
+        kullanim.kaydet("ajan", model or os.getenv("MODEL"), getattr(yanit, "usage", None))   # token sayısı (sayaç açıksa)
         cagrilar = [o for o in yanit.output if o.type == "function_call"]
         if not cagrilar:                                            # araç istemedi: cevap hazır
             break
@@ -648,6 +650,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                       "hiç yazma. Bu kontrolden, önceki taslaktan ya da düzeltmeden kullanıcıya hiç bahsetme."})
         yanit = client.responses.create(model=model or os.getenv("MODEL"), instructions=talimat, input=girdi,
                                         tools=araclar_, tool_choice="none", **_model_ayari())   # yeni araç çağrısı yaptırma
+        kullanim.kaydet("ajan", model or os.getenv("MODEL"), getattr(yanit, "usage", None))   # düzeltme çağrısı da sayılır
         cevap = yanit.output_text
         supheli = dogrulanmayan_sayilar(cevap, kaynaklar)
     if supheli:                                                     # hâlâ varsa kullanıcıya açıkça söyle
