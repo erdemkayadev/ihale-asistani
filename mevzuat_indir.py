@@ -8,6 +8,7 @@ Kesilirse kaldığı yerden devam eder (inmiş dosyayı tekrar indirmez). İstek
 Çıktı: belgeler/mevzuat/ (katalog.json, dosya/, acik/, metin/, rapor.txt). .doc (eski Word) metne çevrilmez, saklanır.
 Kullanım: python mevzuat_indir.py [--sinir 3] [--bekle 1.5]"""
 import argparse                                                     # komut satırı seçenekleri
+import hashlib                                                      # formül resminin parmak izi
 import io                                                           # zip'i bellekte açmak için
 import json                                                         # katalog ve servis cevabı
 import re                                                           # sayfadan başlık numaralarını çıkarmak için
@@ -142,20 +143,162 @@ def _zip_adi(bilgi):
         return bilgi.filename
 
 
-def _metin(veri, uzanti):
-    """Word (.docx) ya da PDF baytlarından düz metin. Tablolar da alınır. Desteklenmeyen biçimde None."""
+FORMUL_BASLIK = {"Kamu İhale Genel Tebliği"}                       # formülleri düz metne çevrilecek belgeler (mevzuat_belge.baslik)
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"   # Word ad alanı
+_M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"     # Word formül (OMML) ad alanı
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"   # ilişki (resim kimliği) ad alanı
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"          # çizim (a:blip) ad alanı
+_V = "{urn:schemas-microsoft-com:vml}"                                  # eski VML resim (v:imagedata) ad alanı
+_RUN_METNI = {"br", "cr", "noBreakHyphen", "ptab", "t", "tab"}          # python-docx'in run metnine kattığı ögeler (aynı sıra)
+
+
+def _ad(oge):
+    """XML ögesinin ad alanısız adı ("{...}oMath" -> "oMath")."""
+    return oge.tag.split("}")[-1] if isinstance(oge.tag, str) else ""   # yorum/işlem ögelerinde tag str değil
+
+
+def _parantez(s):
+    """Metni tek parantez içine alır; zaten baştan sona tek parantezle sarılıysa dokunmaz ("(C+1)" -> "(C+1)")."""
+    if s.startswith("(") and s.endswith(")"):                      # dıştaki "(" en sondaki ")" ile mi kapanıyor?
+        derinlik = 0                                                # açık parantez sayısı
+        for i, h in enumerate(s):
+            derinlik += (h == "(") - (h == ")")                     # aç/kapa say
+            if derinlik == 0:                                       # dış parantez burada kapandı
+                if i == len(s) - 1:                                 # en sonda kapandıysa zaten sarılı
+                    return s
+                break                                               # ortada kapandı: "(a)/(b)" gibi, sarmak gerek
+    return "(" + s + ")"                                            # sar
+
+
+def _omml(oge):
+    """Word formülünü (m:oMath) doğrusal metne çevirir: kesir (pay)/(payda), alt simge yan yana (Tort1),
+    üst simge ^, kök √(…), toplam Σ(…), ayraç (…); diğerlerinde çocukların metni."""
+    ad = _ad(oge)                                                   # öge türü
+    if ad == "t":                                                   # formül metni
+        return oge.text or ""
+    if ad.endswith("Pr"):                                           # biçim ögeleri (rPr, fPr, naryPr…) metin taşımaz
+        return ""
+    cocuk = {_ad(c): c for c in oge}                                # alt ögeler adla (num, den, e, sub, sup, deg…)
+    m = lambda a: _omml(cocuk[a]) if a in cocuk else ""             # alt ögenin metni (yoksa boş)
+    if ad == "f":                                                   # kesir
+        return _parantez(m("num")) + "/" + _parantez(m("den"))
+    if ad == "sSub":                                                # alt simge: T + n -> Tn
+        return m("e") + m("sub")
+    if ad == "sSup":                                                # üst simge: C + 2 -> C^2
+        return m("e") + "^" + m("sup")
+    if ad == "sSubSup":                                             # alt ve üst simge birlikte
+        return m("e") + m("sub") + "^" + m("sup")
+    if ad == "rad":                                                 # kök (derece yazılıysa başa)
+        return m("deg") + "√" + _parantez(m("e"))
+    if ad == "nary":                                                # toplam / integral
+        ozellik = cocuk.get("naryPr")                               # işaret ve sınır gizleme ayarları
+        isaret = ozellik.find(_M + "chr") if ozellik is not None else None   # işaret ögesi (yoksa OMML varsayılanı integral)
+        karakter = isaret.get(_M + "val") if isaret is not None else "∫"    # işaret karakteri
+        karakter = "Σ" if karakter == "∑" else karakter            # toplam işareti tek biçimde (Yunan Σ)
+        alt, ust = m("sub"), m("sup")                               # sınırlar (gizliyse boş)
+        return (karakter + (f"_({alt})" if alt else "") + (f"^({ust})" if ust else "")
+                + _parantez(m("e")))
+    if ad == "d":                                                   # ayraç (parantez, köşeli…)
+        ozellik = cocuk.get("dPr")                                  # ayraç karakterleri
+        bul = lambda a, v: (ozellik.find(_M + a).get(_M + "val")    # karakter ayarı (yoksa varsayılan)
+                            if ozellik is not None and ozellik.find(_M + a) is not None else v)
+        icler = [_omml(c) for c in oge if _ad(c) == "e"]            # ayraç içindeki ögeler
+        return bul("begChr", "(") + bul("sepChr", "|").join(icler) + bul("endChr", ")")
+    return "".join(_omml(c) for c in oge)                           # diğerleri: çocukların metni
+
+
+_KAPSAYICI = {"hyperlink", "sdt", "sdtContent", "ins", "moveTo", "smartTag", "fldSimple", "customXml", "dir", "bdo"}   # içine inilen paragraf ögeleri (silinmiş w:del / w:moveFrom hariç)
+
+
+def _secenek(ac):
+    """mc:AlternateContent'ten TEK dal: ilk Choice (Word'ün gösterdiği), yoksa Fallback (iki dal birden = çift iz)."""
+    dallar = {}                                                     # dal adı -> ilk öge
+    for c in ac:
+        dallar.setdefault(_ad(c), c)                                # aynı adlı ikinci dal yok sayılır
+    return dallar.get("Choice", dallar.get("Fallback"))             # Choice öncelikli
+
+
+def _resim_kimlikleri(oge):
+    """Öge altındaki resim ilişki kimlikleri (a:blip r:embed, v:imagedata r:id), sırayla; AlternateContent'te tek dal."""
+    for c in oge:
+        ad = _ad(c)                                                 # öge türü
+        if ad == "blip":                                            # yeni çizim resmi
+            yield c.get(_R + "embed")
+        elif ad == "imagedata":                                     # eski VML resmi
+            yield c.get(_R + "id")
+        elif ad == "AlternateContent":                              # seçenekli içerik: sadece bir dal
+            dal = _secenek(c)
+            if dal is not None:
+                yield from _resim_kimlikleri(dal)
+        else:                                                       # diğer ögelerin içine in
+            yield from _resim_kimlikleri(c)
+
+
+def _resim_izi(oge, parca):
+    """Öge içindeki resim(ler) için "[formül görseli sha256:<ilk 12 hex>]" (resim baytının parmak izi)."""
+    izler = []
+    for rid in _resim_kimlikleri(oge):
+        resim = parca.related_parts.get(rid) if rid else None       # ilişkiden resim parçası
+        if resim is not None:                                       # bağlantılı (dış) resim değilse
+            izler.append(f"[formül görseli sha256:{hashlib.sha256(resim.blob).hexdigest()[:12]}]")
+    return "".join(izler)
+
+
+def _run_metni(r, parca):
+    """Run metni python-docx ile aynı (t, tab, br…), ek olarak resimlerin parmak izi kendi yerinde."""
+    parcalar = []
+    for c in r:
+        ad = _ad(c)                                                 # öge türü
+        if ad in _RUN_METNI:                                        # python-docx'in de aldığı metin ögesi
+            parcalar.append(str(c))
+        elif ad in ("drawing", "pict", "object"):                   # resim / eski formül nesnesi
+            parcalar.append(_resim_izi(c, parca))
+        elif ad == "AlternateContent":                              # run içi seçenekli içerik (çizim/VML): tek dal
+            dal = _secenek(c)
+            if dal is not None:
+                parcalar.append(_run_metni(dal, parca))             # dalın çocukları run içeriği gibi okunur
+    return "".join(parcalar)
+
+
+def _paragraf_metni(p, parca):
+    """Formüllü paragraf metni: run/bağlantı metni + formüller (m:oMath) + resim izleri, sırayla. Bağlantı, içerik
+    denetimi (sdt), izlenen ekleme (ins), smartTag vb. içine de inilir: hiçbir formül/resim kaçmaz, her biri bir kez."""
+    parcalar = []
+    for c in p:
+        ad = _ad(c)                                                 # öge türü
+        if ad == "r":                                               # düz run
+            parcalar.append(_run_metni(c, parca))
+        elif ad == "oMath":                                         # satır içi formül
+            parcalar.append(_omml(c))
+        elif ad == "oMathPara":                                     # ayrı satır formül(ler)
+            parcalar.append(" ".join(_omml(o) for o in c if _ad(o) == "oMath"))
+        elif ad == "AlternateContent":                              # seçenekli içerik: tek dal
+            dal = _secenek(c)
+            if dal is not None:
+                parcalar.append(_paragraf_metni(dal, parca))
+        elif ad in _KAPSAYICI:                                      # kapsayıcı: içine in
+            parcalar.append(_paragraf_metni(c, parca))
+    return "".join(parcalar)
+
+
+def _metin(veri, uzanti, formul=False):
+    """Word (.docx) ya da PDF baytlarından düz metin. Tablolar da alınır. Desteklenmeyen biçimde None.
+    formul=True: Word formülleri doğrusal metne, resimler parmak izine çevrilir (formul=False çıktısı eskisiyle aynı)."""
     if uzanti == ".docx":
         belge = Document(io.BytesIO(veri))
+        parca = belge.part                                          # resim ilişkileri buradan
+        p_metni = (lambda p: _paragraf_metni(p, parca)) if formul else (lambda p: Paragraph(p, belge).text)   # paragraf okuyucu
         parcalar = []
         for oge in belge.element.body.iterchildren():               # BELGEDEKİ SIRAYLA: tablo ait olduğu maddenin içinde kalır
             if oge.tag.endswith("}p"):                              # paragraf
-                parcalar.append(Paragraph(oge, belge).text)
+                parcalar.append(p_metni(oge))
             elif oge.tag.endswith("}tbl"):                          # tablo: satır satır, hücreler " | " ile
                 for satir in Table(oge, belge).rows:
                     hucreler = []
                     for h in satir.cells:
-                        if not hucreler or h.text.strip() != hucreler[-1]:   # birleştirilmiş hücre tekrar yazılmasın
-                            hucreler.append(h.text.strip())
+                        metin = "\n".join(p_metni(p._p) for p in h.paragraphs).strip()   # hücre metni (_Cell.text ile aynı birleştirme)
+                        if not hucreler or metin != hucreler[-1]:   # birleştirilmiş hücre tekrar yazılmasın
+                            hucreler.append(metin)
                     parcalar.append(" | ".join(hucreler))
         return "\n".join(parcalar)
     if uzanti == ".pdf":
@@ -188,7 +331,7 @@ def ac_ve_oku(belge, yol):
             sayim["doc"] += 1
             continue
         try:
-            metin = _metin(veri, uzanti)
+            metin = _metin(veri, uzanti, formul=belge["baslik"] in FORMUL_BASLIK)   # formüllü belgede formül metni
         except Exception as hata:                                   # bozuk / şifreli dosya: atla, rapora yaz
             gunluk(f"  okunamadı {belge['id']}/{ad}: {type(hata).__name__}")
             sayim["hata"] += 1
@@ -215,7 +358,8 @@ def metinleri_yenile():
         kaynak = ACIK / yol.stem.split("__")[0] / Path(dosya).with_suffix(".docx").name   # .doc ise Word ile çevrilmiş hâli
         if not ayirici or Path(dosya).suffix.lower() not in (".docx", ".doc") or not kaynak.exists():
             continue
-        yeni = _metin(kaynak.read_bytes(), ".docx")
+        baslik = next((s[8:].strip() for s in ust.splitlines() if s.startswith("BAŞLIK: ")), "")   # belge başlığı (formül kararı)
+        yeni = _metin(kaynak.read_bytes(), ".docx", formul=baslik in FORMUL_BASLIK)
         yenilenen += 1
         if yeni != eski:
             yol.write_text(ust + ayirici + yeni, encoding="utf-8")

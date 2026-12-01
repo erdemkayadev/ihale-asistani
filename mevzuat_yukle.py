@@ -8,7 +8,7 @@ import argparse                                                     # komut sat�
 import json                                                         # katalog
 import os                                                           # model adı
 import time                                                         # hata sonrası bekleme
-from datetime import date                                           # kapsam A: bugün yürürlükte olanlar
+from datetime import date, timedelta                                           # kapsam A: bugün yürürlükte olanlar
 
 import openai                                                       # embedding
 from dotenv import load_dotenv                                      # .env
@@ -30,10 +30,20 @@ def _tarih(metin):
         return None
 
 
+def eski_surumleri_kapat(db, d):
+    """Yerel belgenin (R kararı) aynı zincirdeki ÖNCEKİ yıllarını kapatır: guncel = FALSE, yururluk_son = yeni başlangıç - 1 gün."""
+    db.execute("""UPDATE mevzuat_belge SET guncel = FALSE, yururluk_son = %s
+                  WHERE baslik = %s AND id <> %s AND guncel""",
+               (d["yururluk"] - timedelta(days=1), d["zincir"], d["id"]))
+
+
 def belgeleri_yaz(db, sinir=None):
     """Kapsam A belgelerini ve parçalarını yazar (varsa dokunmaz). Döner: (yeni belge, yeni parça)."""
     katalog = json.load(open("belgeler/mevzuat/katalog.json", encoding="utf-8"))
     dokler = [d for b in mh.guncel_belgeler(katalog) for d in mh.dokumanlar(b)]
+    yerel = mh.yerel_belgeler()                                     # elle konan R katsayısı kararı
+    yerel_idler = {d["id"] for d in yerel}                          # eski yıl kapatması sadece bunlara
+    dokler += yerel
     yeni_b = yeni_p = 0
     for d in dokler[:sinir] if sinir else dokler:
         parcalar = mh.parcala(d["metin"], d)
@@ -42,6 +52,8 @@ def belgeleri_yaz(db, sinir=None):
         if eski and [tuple(r[:4]) for r in eski] == [(x["madde"], x["fikra"], x["bolum"], x["metin"]) for x in parcalar]:
             db.execute("UPDATE mevzuat_belge SET baslik = %s, kik_id = %s, ad = %s WHERE id = %s",   # zincir ve ekran adı güncel
                        (d["zincir"], d["ust_id"], d["ad"], d["id"]))
+            if d["id"] in yerel_idler:
+                eski_surumleri_kapat(db, d)                         # önceki çalışma yarıda kaldıysa tamamla
             continue                                                # parçalar değişmemiş: dokunma
         vektor = {r[3]: r[4] for r in eski if r[4] is not None}     # metni aynı kalan parçanın vektörü korunur (iki kez ödeme yok)
         with db.transaction():                                      # belge ve parçaları ya hep birlikte ya hiç
@@ -56,6 +68,8 @@ def belgeleri_yaz(db, sinir=None):
                                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                               [(d["id"], i, x["madde"], x["fikra"], x["bolum"], x["metin"], x["atiflar"],
                                 vektor.get(x["metin"])) for i, x in enumerate(parcalar)])
+            if d["id"] in yerel_idler:
+                eski_surumleri_kapat(db, d)                         # aynı işlemde: iki yıl birden güncel kalmaz
         yeni_b += 1
         yeni_p += sum(1 for x in parcalar if x["metin"] not in vektor)
     return yeni_b, yeni_p

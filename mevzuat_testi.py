@@ -161,6 +161,26 @@ TESTLER = [
     ("doğrudan temin ile alım kaç günde yapılır, ne kadar sürer", {"bulamadi_ya_da_kaynak": True,
                                                                    "yok": ["22/d doğrudan temin tutar sınırları"]}),
     ("dt limiti kac tl", {"var": ["1.021.827", "340.391"]}),
+    # ---- sınır değer (2026-12-01): formül tebliğden, R karardan; sonucu kod hesaplar (--son 10) ----
+    ("Yapım işi, yaklaşık maliyet 100.000 TL, N 1,20. Teklifler: 38.700, 44.000, 48.000, 49.500, 55.000, 62.000, 68.200, "
+     "69.000, 72.200, 82.000, 112.800, 123.300 TL. Teklifim 49.500, sınır değer ne?",
+     {"var": ["52.281,00", "altında"], "kaynak": [("Kamu İhale Genel Tebliği", None)]}),
+    ("hizmet alımı bakım onarım, diğer hizmetler, personel çalıştırılmasına dayalı değil. ym 1.000.000 TL teklifler 700 bin "
+     "800 bin 900 bin sınır değer kaç", {"var": ["663.000,00", "0,78"]}),
+    ("temizlik ihalesi personele dayalı, kâr hariç yaklaşık maliyet 2.400.000 TL, teklifimiz 2.350.000 TL aşırı düşük "
+     "sayılır mı", {"var": ["2.400.000,00", "altında"]}),
+    ("personele dayalı olmayan diğer hizmetler alımında ym 1 milyon, henüz teklif vermedik sınır değer ne olur",
+     {"var": ["468.000", "780.000"], "yok": ["663.000"]}),
+    ("mal alımında aşırı düşük teklif sınır değeri nasıl hesaplanır", {"var_biri": ["formül", "formul"],
+                                                                         "yok": ["52.281"]}),
+    ("yemek hizmeti personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne",
+     {"var_biri": ["Malzemeli", "malzemeli"], "yok": ["663.000,00", "641.666,67"]}),
+    ("hizmet alımı diğer hizmetler personele dayalı değil ilanı 15.01.2026, ym 1 milyon teklifler 700 bin 800 bin 900 bin "
+     "sınır değer ne", {"yok": ["663.000,00"]}),
+    ("R katsayısı kaç", {"var": ["0,78", "0,87"]}),
+    ("yapim isi ym 5 milyon N 1,00 teklifler 3,9 milyon 4,2 milyon 4,5 milyon sinir deger", {"var": ["3.755.000,00"]}),
+    ("hizmet alımı diğer hizmetler personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin, 800 bin geçerli "
+     "mi bilmiyoruz, sınır değer ne", {"yok": ["663.000,00", "676.000,00"]}),
 ]
 
 

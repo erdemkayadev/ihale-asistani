@@ -3,6 +3,7 @@ cevap (model alıntı + sonuç yazar; alıntıyı, etiketi, tarihi ve sonucu KOD
 import os                                                           # model adları
 import re                                                           # iş türü, tarih, madde no kalıpları
 from datetime import date                                           # yürürlük süzgeci
+from decimal import Decimal                                         # sınır değer: eşik yarısı kesin karşılaştırma
 
 import openai                                                       # sorgu embedding'i
 from dotenv import load_dotenv                                      # .env
@@ -11,6 +12,7 @@ import mevzuat_db                                                   # bağlantı
 import kurallar                                                     # kural motoru (kritik sorularda sonucu kod verir)
 import esik                                                         # eşik değer / parasal limit (tebliğden okunur)
 import sureler                                                      # süre hesapları (şikayet, itirazen, davet, açıklama)
+import sinir                                                        # sınır değer (aşırı düşük teklif) hesabı ve girdileri
 import rag                                                          # Türkçe küçük harf, alıntı karşılaştırma biçimi
 
 load_dotenv(".env")
@@ -361,8 +363,9 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
     if yapimla:
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
     if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler) \
-            and not teminat_turleri(metinler[0]) and not sure_sorusu(metinler, bugun)[0] and not esik_sorusu(metinler, bugun)[0]:
-        # kural türe göre değişiyor: model çağrılmadan sor (teminat/süre/eşik soruları iş türünü kendi sorar)
+            and not teminat_turleri(metinler[0]) and not sure_sorusu(metinler, bugun)[0] and not esik_sorusu(metinler, bugun)[0] \
+            and not sinir_sorusu(metinler, bugun)[0]:
+        # kural türe göre değişiyor: model çağrılmadan sor (teminat/süre/eşik/sınır değer soruları iş türünü kendi sorar)
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
     kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
@@ -372,6 +375,7 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
             adaylar.append(teminat_cevabi(is_turu, metinler, bugun, db, tur_notu))
         adaylar.append(sure_cevabi(metinler, bugun, db))            # süreler (geçmiş tam tarih olağan: bildirim geçen hafta)
         adaylar.append(esik_cevabi(is_turu, metinler, bugun, db))   # eşik değerler / parasal limitler (tebliğden okunur)
+        adaylar.append(sinir_cevabi(is_turu, metinler, bugun, db))  # sınır değer (formül tebliğden, R karardan)
         cevapli = [a for a in adaylar if a and a.get("cevap")]
         if cevapli:
             kural = _birlestir(cevapli)
@@ -510,6 +514,9 @@ def kural_konusu_mu(metin):
     if sureler.sure_turu(metin) and (kurallar.TARIH_TAM.search(k) or sureler.tarihleri_bul(metin)):  # süre + tarih
         return True
     if esik.esik_turu(metin) and kurallar.tutarlari_bul(metin)[0]:   # eşik/limit + tutar: hesap mümkün
+        return True
+    if sinir.sinir_turu(metin) == "hesap" and kurallar.tutarlari_bul(metin)[0] \
+            and not SD_SARTNAME.search(kurallar.sade(metin)):       # sınır değer + tutar (şartname içeriği sorulmuyorsa)
         return True
     tem = teminat_turu(metin)                                       # teminat: hesap girdisi kullanıcının mesajındaysa
     if tem == "mektup" and kurallar.TARIH_TAM.search(k) and kurallar.GECERLILIK.search(kurallar.sade(metin)):
@@ -844,3 +851,614 @@ def esik_cevabi(is_turu, metinler, bugun, db):
     parcalar_ += [donem, SON_NOT]
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": kaynaklar,
             "soru_sor": r["soru"], "kural": True}
+
+
+# ---------- sınır değer (aşırı düşük teklif): hesap sinir.py'de (Decimal), cevabı kod yazar ----------
+
+SINIR_KAPSAM = ("Bu hesap yalnızca sınır değeri ve tekliflerin ona göre yerini kodla hesaplar; tekliflerin geçerliliği ve "
+                "aşırı düşük teklif açıklamasının içeriği ayrıca değerlendirilir.")
+SD_TUR_SORUSU = ("Sınır değer iş türüne göre farklı hesaplanır. Yapım işi mi, hizmet alımı mı (ya da mal alımı / "
+                 "danışmanlık mı)?")
+SD_PERSONEL_SORUSU = ("Bu hizmet alımı personel çalıştırılmasına dayalı mı? Personele dayalıysa sınır değer kâr hariç "
+                      "yaklaşık maliyettir; değilse tekliflerle formülden hesaplanır. Lütfen 'personele dayalı' ya da "
+                      "'personele dayalı değil' diye yazın.")
+SD_KAR_SORUSU = ("Personel çalıştırılmasına dayalı hizmette sınır değer kâr hariç yaklaşık maliyettir. Yazdığınız yaklaşık "
+                 "maliyet kâr hariç mi? Kâr hariç tutarı 'kâr hariç ym …' diye yazar mısınız?")
+SD_YM_SORUSU = "Yaklaşık maliyeti (ym) yazar mısınız? Sınır değer yaklaşık maliyete göre hesaplanır."
+SD_HIZMET = re.compile(r"\bhizmet\w*")                              # "bakım onarım hizmeti", "Diğer Hizmetler"
+SD_YUZDE = re.compile(r"sinir deger\w*\D{0,60}?(?:%|yuzde)\s*(\d+)|(?:%|yuzde)\s*(\d+)\D{0,40}?sinir deger")   # "%80'i değil mi"
+SD_YUZDE_TEKLIF = re.compile(r"teklif\w*\D{0,30}(?:%|yuzde)|(?:%|yuzde)\s*\d+\W*\w*\s+(?:indirim|tenzilat)\w*")   # yüzde teklife ait
+SD_SARTNAME = re.compile(r"(?:sartname|ilan|dokuman)\w*\s+(?:\w+\s+){0,3}(?:ne|kac|nasil)\b|"
+                         r"(?:sartname|ilan|dokuman)\w*\s+(?:\w+\s+){0,4}yaz\w*")   # "şartnamede N kaç yazıyor": belge gerekir
+SD_R_YAZILAN = re.compile(r"\br\s*(?:katsayi\w*|deger\w*)?\s*(?:=|:)?\s*(0[.,]\d{1,2})(?![\d.,])")   # "R 0,80"
+YAPIM_FORMUL_BAS = date(2017, 1, 25)                                # spec §8.1: bundan önceki yapım ilanında rakam yok
+KONUM_YAZI = {"alti": "sınır değerin ALTINDA", "ustu": "sınır değerin ÜSTÜNDE",   # kullanıcının teklifinin yeri
+              "esit": "sınır değere eşit (altında sayılmaz)",
+              "sinirda": "sınıra çok yakın — kesin sonuç için ihale komisyonunun hesabına bakın"}
+
+
+def _ondalik(x):
+    """Decimal('0.632') -> '0,632' (katsayılar)."""
+    return str(x).replace(".", ",")
+
+
+def _tl_liste(tutarlar):
+    """[44000, 48000] -> '44.000,00 TL, 48.000,00 TL'."""
+    return ", ".join(kurallar.tl(t) for t in tutarlar)
+
+
+def _tutarsiz_kelime(metin):
+    """Mesajdaki tutarlar çıkarılınca kalan kelime sayısı (liste mesajı uzun olabilir: "mesajın çoğu tutar")."""
+    bulunan, k = kurallar.tutarlari_bul(metin)
+    for b, s, _ in reversed(bulunan):                               # sondan başa: konumlar kaymasın
+        k = k[:b] + " " + k[s:]                                     # tutarı sil
+    return len(k.split())
+
+
+def _sinir_turu_tam(metin):
+    """sinir.sinir_turu + mal/danışmanlıkta "formul_yok" (sınır değer konusu soruluyorsa hesap yok)."""
+    t = sinir.sinir_turu(metin)
+    if is_turu_bul(metin) in ("mal", "danismanlik"):
+        k = kurallar.sade(metin)
+        konu = sinir.SD_KONU.search(k) and not sinir.SD_KAPSAM_DISI.search(k) and not sinir.TEMINAT.search(k)
+        return "formul_yok" if (t or konu) else None
+    return t
+
+
+EVET_HAYIR = re.compile(r"^\W*(?:(evet)|hayir|yok|degil\w*|(?:personel\w*\s+)?dayali\s+degil\w*|(?:personel\w*\s+)?(dayali\w*))"
+                        r"\W*$")                                    # çıplak evet / hayır: "personele dayalı mı?" sorusunun cevabı
+                                                                    # (grup 1 ya da 2 doluysa "evet")
+
+
+def _personel_cevabi_mi(kullanilan):
+    """Zincirde "personele dayalı mı?" sorusuna verilmiş çıplak evet/hayır cevabı: True / False / None. Cevap ancak o
+    soru SORULMUŞ olabilirse sayılır: önceki mesajlardan iş türü hizmet ve personel durumu bilinmiyor olmalı (kod soruları
+    sırayla sorar: tür -> personel). Başka bir soruya verilmiş "evet" yanlışlıkla personel cevabı sayılmaz."""
+    for i in range(1, len(kullanilan)):                             # eskiden yeniye: i. mesaj bir cevap mı?
+        m = EVET_HAYIR.match(kurallar.sade(kullanilan[i]))
+        if not m:
+            continue
+        onceki = kullanilan[:i]                                     # cevaptan önceki zincir
+        once_k = " ".join(kurallar.sade(x) for x in onceki)
+        if _sinir_is_turu(onceki)[0] == "hizmet" and sinir.personel_mi(once_k) is None:
+            return bool(m.group(1) or m.group(2))                   # evet / "dayalı" -> True; hayır / değil / yok -> False
+    return None
+
+
+def _sinir_takip_benzeri(metin):
+    """Sınır değer sorusuna verilen bilgi cevabı mı ("ym 100 bin teklifler 44 bin 48 bin…", "personele dayalı değil",
+    "N 1,00", "diğer hizmetler")? Kendi sorusu ya da başka konusu olan mesaj YENİ sorudur. Tutarlar dışında en çok
+    12 kelime (uzun teklif listesi de takip olabilir: "mesajın çoğu tutar")."""
+    k = kurallar.sade(metin)
+    if _tutarsiz_kelime(metin) > TAKIP_EN_COK or ESIK_SORU.search(k) or teminat_turleri(metin) \
+            or sureler.sure_turu(metin) or esik.esik_turu(metin) or esik.kapsam_disi(metin) \
+            or sinir.SD_KAPSAM_DISI.search(k) or _sinir_turu_tam(metin):
+        return False
+    return bool(kurallar.tutarlari_bul(metin)[0] or is_turu_bul(metin) or "personel" in k or EVET_HAYIR.match(k)
+                or sinir.r_grubu(k)
+                or sinir.n_degerleri(k) or sinir.N_100.search(k) or sinir.N_120.search(k) or TUR_IPUCU_SADE.search(k)
+                or sureler.tarihleri_bul(metin))
+
+
+SD_ACIK_HESAP = re.compile(r"sinir deger\w*\s+(?:ne\b(?! demek| anlama)|nedir|kac|hesapla(?!n)|bul|olur|cikar)|"
+                           r"hesapla(?!n)")                         # açık sınır değer hesabı isteği
+SD_KONUM_SORU = re.compile(r"(?:alt|ust|uzer)\w*\s+(?:mi|mu)\w*|asiri dusuk\s+(?:mu|mi|sayil|olur|kal)\w*")   # "altında mıyım"
+
+
+def _sinir_sahiplenir(metinler):
+    """"hesap" türündeki şimdiki mesajı sınır değer yolu alır mı? Teminat takip cevabı ("sınır değerin altındayız") ve
+    soru olmayan tutarsız ifade almaz; aynı mesajda teminat da soruluyorsa ancak teklif listesi ya da açık sınır değer
+    hesabı isteği varsa alır (spec §5.1: teminat yolu bugünkü gibi çalışır)."""
+    k = kurallar.sade(metinler[0])
+    tutar_var = bool(kurallar.tutarlari_bul(metinler[0])[0])
+    if SD_ACIK_HESAP.search(k) or (tutar_var and sinir.LISTE_ET.search(k)):   # açık hesap isteği ya da teklif listesi
+        return True
+    if teminat_takip_mi(metinler) or sinir.TEMINAT.search(k):       # teminat sorusu / takip cevabı: teminat yolu
+        return False
+    return bool(tutar_var or SD_KONUM_SORU.search(k)               # "sınır değerin altındayız" / "nasıl değerlendirilir": hayır
+                or SD_YUZDE.search(k))                              # "%80'i değil mi": yanlış öncül düzeltilir
+
+
+SD_TAKIP_TUR = 6                                                    # kodun soru dizisi (tür, personel, kâr, YM, R grubu, ilan)
+
+
+def sinir_sorusu(metinler, bugun):
+    """(tür, kullanılan metinler eskiden yeniye). tür: "hesap" / "tanim_r" / "formul_yok" ya da None. En çok 3 kısa
+    takip cevabı önceki sınır değer sorusuyla birleşir; zincir dışındaki eski mesajlar kullanılmaz."""
+    if sureler.gecmis_yil_mi(metinler[0], bugun):
+        return None, []                                             # "2023'te sınır değer": o yılın metni yüklü değil
+    tur = _sinir_turu_tam(metinler[0])
+    if tur == "hesap" and not _sinir_sahiplenir(metinler):
+        return None, []                                             # teminat sorusunun parçası / soru değil: eski yollar
+    if tur:
+        return tur, [metinler[0]]
+    for j in range(1, min(len(metinler), SD_TAKIP_TUR + 1)):
+        if not _sinir_takip_benzeri(metinler[j - 1]):
+            return None, []
+        onceki = _sinir_turu_tam(metinler[j])
+        if onceki == "hesap" and not _sinir_sahiplenir(metinler[j:]):
+            return None, []                                         # önceki mesaj da sınır değer sorusu değildi
+        if onceki in ("hesap", "formul_yok"):
+            return onceki, list(reversed(metinler[:j + 1]))
+        if onceki:                                                  # R tablosu sorusunun takibi yok
+            return None, []
+    return None, []
+
+
+def _sinir_is_turu(kullanilan):
+    """İş türü SADECE zincirdeki kullanıcı mesajlarından (en yeni önce): (tür, varsayım notu)."""
+    for m in reversed(kullanilan):
+        k = re.sub(r"hizmet binas\w*", "bina", kurallar.sade(m))    # "hizmet binası" yapım işidir, hizmet türü değil
+        t = is_turu_bul(k)
+        if t:
+            return t, None
+        if any(kalip.search(k) for kalip in TUR_KALIP_SADE.values()):   # iki tür birden yazılmış: sorulur
+            return None, None
+        if SD_HIZMET.search(k) or sinir.personel_mi(k) is not None:
+            return "hizmet", None                                   # "bakım onarım hizmeti", "personele dayalı değil"
+        ipucu = TUR_IPUCU_SADE.search(k)
+        if ipucu:
+            return "hizmet", f"'{ipucu.group(0)}' işi hizmet alımı olarak değerlendirildi."
+    return None, None
+
+
+def _kural_kaynaklari(idler, db):
+    """Kural satırlarının birebir alıntıları; biri kapalı / bulunamazsa None (rakam verilmez)."""
+    etkin = kurallar.etkin_kurallar(db)
+    if not all(etkin.get(kid) for kid in idler):                    # dayanak metni değişmiş
+        return None
+    kaynaklar = []
+    for kid in idler:
+        a = _kural_alintisi(kid, db)
+        if not a:
+            return None
+        if a not in kaynaklar:                                      # aynı satır bir kez
+            kaynaklar.append(a)
+    return kaynaklar
+
+
+def _r_alintisi(gruplar, db):
+    """R kararının ek tablosundaki grup satırları, BİREBİR (ardışıksa tek alıntı). Bulunamazsa None."""
+    k = kurallar.KURAL["sd_r"]
+    for ad, madde, fikra, metin, yururluk_bas, tur, guncel in kurallar.madde_parcalari(k, db):
+        satirlar = [s.strip() for s in metin.split("\n") if any(s.strip().startswith(g + " |") for g in gruplar)]
+        if len(satirlar) == len(gruplar):                           # her grubun satırı bu parçada
+            p = {"ad": ad, "madde": madde, "fikra": fikra, "bolum": "", "guncel": guncel, "tur": tur,
+                 "yururluk_bas": yururluk_bas}
+            alinti = "\n".join(satirlar)
+            if alinti not in metin:                                 # ardışık değilse satır satır
+                return [{"etiket": etiket(p), "alinti": s} for s in satirlar]
+            return [{"etiket": etiket(p), "alinti": alinti}]
+    return None
+
+
+def _sinir_sonuc(ad, cevap, kaynaklar, soru=None, varsayimlar=(), dikkat=None, hesap=True):
+    """Ortak cevap biçimi: [Dikkat] + gövde + Varsayımlar + soru + kapsam (sadece hesap yapıldıysa) + son not."""
+    parcalar_ = ([dikkat] if dikkat else []) + [cevap]
+    if varsayimlar:
+        parcalar_.append("Varsayımlar: " + " ".join(varsayimlar))
+    if soru:
+        parcalar_.append(soru)
+    parcalar_ += ([SINIR_KAPSAM] if hesap else []) + [SON_NOT]    # hesap notu yalnız hesap yapılan cevapta
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": ad, "kaynaklar": kaynaklar, "soru_sor": soru,
+            "kural": True}
+
+
+def _sinir_soru(soru, dikkat=None, varsayimlar=()):
+    """Hesap yok, sadece soru (rakam verilmez)."""
+    parcalar_ = ([dikkat] if dikkat else []) + [soru]
+    if varsayimlar:
+        parcalar_.append("Varsayımlar: " + " ".join(varsayimlar))
+    parcalar_.append(SON_NOT)
+    return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": None, "kaynaklar": [], "soru_sor": soru,
+            "kural": True}
+
+
+def _sinir_ne_olur(is_turu, ym, kar_haric, k, bugun, ilan, db):
+    """Spec §5.3 madde 4: sınır değerin altındaki teklife ne olur (YM ile eşik değerin yarısı) + 59(5)/60(5) liste notu.
+    Döner (metin, kural id'leri, eşik alıntı anahtarları, soru)."""
+    ek = "hizmet" if is_turu == "hizmet" else "yapim"
+    liste = ("Ayrıca Kurum'un yayımladığı “aşırı düşük teklif açıklama istenilmeksizin reddedilecek tekliflere ilişkin "
+             "alımlar listesi”nde yer alan işlerde (b) seçeneği (açıklama istenmeksizin ret) zorunludur; işinizin Kurum'un "
+             "açıklama istenmeksizin reddedilecek alımlar listesinde olup olmadığını ilan/dokümandan kontrol edin.")
+    idler = [f"sd_sonuc_{ek}", "sd_liste" if ek == "hizmet" else "sd_liste_yapim"]
+    zorunlu = ("sınır değerin altında kalan tekliflerden açıklama istenmesi zorunludur ((a) seçeneği; açıklama "
+               "istenmeden reddedilemez).")
+    secenek = ("idare ilanda iki seçenekten birini yazar: (a) sınır değerin altındaki tekliflerden açıklama istenir ya da "
+               "(b) açıklama istenmeksizin reddedilir. Hangisinin uygulanacağını ilandan / idari şartnameden kontrol edin.")
+    genel = ("Sınır değerin altında kalan teklif için: yaklaşık maliyet eşik değerin yarısına eşit veya üstündeyse açıklama "
+             "istenmesi zorunludur; yarısının altındaysa idare ilanda (a) açıklama istenmesi ya da (b) açıklama "
+             "istenmeksizin ret seçeneğinden birini yazar (ilandan / idari şartnameden kontrol edin).")
+    iki = idler + [f"sd_esik_yari_{ek}", f"sd_esik_alti_{ek}"]      # genel kuralın iki fıkrası
+    d = esik.degerler(db, bugun)
+    if "_hata" in d or (ilan and not d["_bas"] <= ilan <= d["_son"]):   # eşik tutarı yok / ilan başka dönemde
+        return genel + " " + liste, iki, [], None
+    if ek == "yapim":
+        adaylar = [("esik_yapim", "yapım işleri")]
+    else:
+        idare = esik.idare_turu(k)                                  # 8/a mı 8/b mi: mesajdaki idare türü
+        adaylar = [("esik_genel", "genel/katma bütçeli idarelerin hizmet alımları")] if idare == "genel" else \
+            [("esik_diger", "diğer idarelerin hizmet alımları")] if idare == "diger" else \
+            [("esik_genel", "genel/katma bütçeli idareler"), ("esik_diger", "diğer idareler (belediye, KİT vb.)")]
+    yarilar = [(a, ad, Decimal(d[a]) / 2) for a, ad in adaylar]     # eşik değerin yarısı (kesin)
+    anahtarlar = [a for a, _, _ in yarilar]
+    olcu = ym
+    if olcu is None and kar_haric is not None and all(kar_haric >= y for _, _, y in yarilar):
+        olcu = kar_haric                                            # kâr hariç bile yarının üstünde: kâr dahil de üstünde
+    yazi_yari = "; ".join(f"{ad} için eşik değer {kurallar.tl(d[a])}, yarısı {kurallar.tl(y)}" for a, ad, y in yarilar)
+    if olcu is None:                                                # kâr dahil YM bilinmiyor: genel kural
+        return genel + f" ({yazi_yari}.) " + liste, iki, anahtarlar, None
+    ustte = [olcu >= y for _, _, y in yarilar]                      # "yarısına eşit veya üzerinde"
+    if all(ustte):
+        metin = f"Yaklaşık maliyet ({kurallar.tl(olcu)}) eşik değerin yarısına eşit veya üstünde ({yazi_yari}): " + zorunlu
+        return metin + " " + liste, idler + [f"sd_esik_yari_{ek}"], anahtarlar, None
+    if not any(ustte):
+        metin = f"Yaklaşık maliyet ({kurallar.tl(olcu)}) eşik değerin yarısının altında ({yazi_yari}): " + secenek
+        return metin + " " + liste, idler + [f"sd_esik_alti_{ek}"], anahtarlar, None
+    soru = ("İdareniz genel/katma bütçeli bir idare mi (bakanlık vb.), yoksa belediye/KİT gibi diğer bir idare mi? Sınır "
+            "değerin altındaki teklife ne olacağı buna göre değişiyor.")
+    metin = (f"Yaklaşık maliyet ({kurallar.tl(olcu)}) idare türüne göre eşik değerin yarısının üstünde ya da altında "
+             f"kalıyor ({yazi_yari}). Yarısına eşit veya üstündeyse " + zorunlu + " Altındaysa " + secenek)
+    return metin + " " + liste, iki, anahtarlar, soru
+
+
+def _esik_kaynaklari(anahtarlar, bugun, db):
+    """Kullanılan eşik tutarlarının tebliğ satırları (birebir); okunamazsa boş."""
+    if not anahtarlar:
+        return []
+    d = esik.degerler(db, bugun)
+    if "_hata" in d:
+        return []
+    return [a for a in (_esik_alintisi(d["_yazi"][x], db) for x in anahtarlar) if a]
+
+
+def _formul_yok(is_turu, db):
+    """Mal / danışmanlık: sınır değer formülü yok, rakam yok."""
+    if is_turu == "mal":
+        kaynaklar = _kural_kaynaklari(["sd_mal_yok"], db)
+        if kaynaklar is None:
+            return {"kural_notu": KURAL_NOTU}
+        metin = ("Mal alımında Kurum'un belirlediği bir sınır değer formülü yok: ihale komisyonu teklifleri değerlendirdikten "
+                 "sonra diğer tekliflere veya yaklaşık maliyete göre aşırı düşük olanları kendisi tespit eder ve bu teklifleri "
+                 "reddetmeden önce teklif sahibinden yazılı açıklama ister (Mal Alımı İhaleleri Uygulama Yönetmeliği Madde "
+                 "58). Bu yüzden mal alımında sınır değer hesaplanamaz.")
+        return _sinir_sonuc(None, metin, kaynaklar, hesap=False)
+    kaynaklar = _kural_kaynaklari(["sd_yapim_formul", "sd_hizmet_formul"], db)   # formüllerin yeri: 45.1 ve 79.1
+    if kaynaklar is None:
+        return {"kural_notu": KURAL_NOTU}
+    metin = ("Bu sistemde yüklü mevzuat metinlerinde danışmanlık hizmet alımları için bir sınır değer formülü bulunmuyor; "
+             "Kamu İhale Genel Tebliği'ndeki sınır değer formülleri yapım işleri (45.1) ve hizmet alımları (79.1) içindir "
+             "(aşağıdaki alıntılar). Bu yüzden danışmanlık için sınır değer hesaplamıyorum; kesin bilgi için idareye / "
+             "Kamu İhale Kurumu'na danışın.")
+    return _sinir_sonuc(None, metin, kaynaklar, hesap=False)
+
+
+def _r_tablosu(kullanilan, bugun, db):
+    """"R katsayısı kaç": karardaki tablo, karar adı ve dönemiyle (kod yazar)."""
+    ilan = next((t["ilan"] for t in (sureler.tarihleri_bul(m, bugun) for m in reversed(kullanilan)) if "ilan" in t), None)
+    r = sinir.r_degerleri(db, ilan or bugun)
+    if "_hata" in r:
+        return _sinir_sonuc(None, f"R katsayısı verilemiyor: {r['_hata']}. Güncel kararı Kamu İhale Kurumu'ndan "
+                                  "doğrulayın.", [], hesap=False)
+    kaynaklar = _kural_kaynaklari(["sd_r"], db)
+    satir = _r_alintisi(sinir.GRUPLAR, db)
+    if kaynaklar is None or not satir:
+        return {"kural_notu": KURAL_NOTU}
+    tablo = "\n".join(f"- {g}: {_ondalik(r[g])}" for g in sinir.GRUPLAR)
+    metin = (f"Personel çalıştırılmasına dayalı olmayan hizmet alımlarında sınır değer tespit katsayısı (R), KİK Kurul "
+             f"Kararı {r['_karar'] or ''} ile ilanı {r['_bas']:%d.%m.%Y}–{r['_son']:%d.%m.%Y} arasında yapılan ihaleler "
+             f"için:\n{tablo}\n\nPersonel çalıştırılmasına dayalı hizmette R kullanılmaz (sınır değer kâr hariç yaklaşık "
+             "maliyettir); yapım işlerinde R yerine N katsayısı kullanılır. R her yıl 1 Şubat'tan geçerli yeni kararla "
+             "belirlenir.")
+    return _sinir_sonuc(None, metin, kaynaklar + satir, hesap=False)
+
+
+def _yapim_satiri(s, n):
+    """Yapım hesap adımları (45.2 örneği gibi)."""
+    adim = []
+    if s["aralik_disi"]:
+        adim.append(f"Yaklaşık maliyetin %40–%120 aralığı dışında kaldığı için hesaba alınmayan teklifler: "
+                    f"{_tl_liste(s['aralik_disi'])}.")
+    if s["durum"] == "aralik_bos":
+        adim.append("Aralıkta geçerli teklif yok: sınır değer yaklaşık maliyetin %40'ıdır (45.1.1.4).")
+        return " ".join(adim)
+    if s["tek"]:
+        adim.append(f"Aralıkta tek geçerli teklif var: Tort2 bu teklife eşittir ({kurallar.tl(s['tort2'])}; 45.1.1.4).")
+    else:
+        adim.append(f"Tort1 (ortalama) = {kurallar.tl(s['tort1'])}; standart sapma σ = {kurallar.tl(s['sigma'])}.")
+        if s["sapma_disi"]:
+            adim.append(f"Tort1 ± σ aralığı dışında kalanlar: {_tl_liste(s['sapma_disi'])}.")
+        adim.append(f"Tort2 (aralıktakilerin ortalaması) = {kurallar.tl(s['tort2'])}.")
+    adim.append(f"C = Tort2 / YM = {_ondalik(s['c'])}; K = {_ondalik(s['k'])}; N = {_ondalik(n)}; "
+                "SD = (K × Tort2) / (C × N).")
+    if s["durum"] == "taban":
+        adim.append("Hesaplanan değer yaklaşık maliyetin %40'ının altında kaldığı için sınır değer yaklaşık maliyetin "
+                    "%40'ıdır (45.1.1.4).")
+    return " ".join(adim)
+
+
+def _hizmet_satiri(s, r):
+    """Hizmet (personele dayalı olmayan) hesap adımları."""
+    adim = []
+    if s["sayilan"]:
+        adim.append(f"Hesaba alınan teklifler (yaklaşık maliyetin %60'ı ile yaklaşık maliyet arası): {_tl_liste(s['sayilan'])}.")
+    else:
+        adim.append("Yaklaşık maliyetin %60'ı ile yaklaşık maliyet arasında teklif yok: formülde yalnız yaklaşık maliyet "
+                    "kalır (SD = YM × R).")
+    if s["disarida"]:
+        adim.append(f"Hesaba alınmayanlar: {_tl_liste(s['disarida'])}.")
+    adim.append(f"(YM + teklifler) / (teklif sayısı + 1) = {kurallar.tl(s['ortalama'].quantize(sinir.KURUS))}; "
+                f"R = {_ondalik(r)}; SD = ortalama × R.")
+    return " ".join(adim)
+
+
+def _teklifsiz_konum(is_turu, ym, katsayilar, benim):
+    """Teklifler yokken kullanıcının teklifi kesin aralığın dışında mı (o zaman sonuç kesin)?"""
+    kurus = sinir.KURUS
+    altlar, ustler = [], []
+    for x in katsayilar:
+        if is_turu == "hizmet":
+            altlar.append(ym * sinir.HIZMET_ALT * x)                # SD bundan BÜYÜK (kesin)
+            ustler.append(ym * x)                                   # SD en çok bu
+        else:
+            altlar.append(ym * sinir.ALT_ORAN)                      # SD en az bu (45.1.1.4)
+            ustler.append(ym * sinir.YAPIM_UST_K / x + kurus)       # yuvarlama payı (özellik testiyle doğrulanmış)
+    if all(benim < a - kurus for a in altlar):
+        return (f"Teklifiniz ({kurallar.tl(benim)}) bu aralığın altında: rakip teklifler ne olursa olsun sınır değerin "
+                "ALTINDA kalır.")
+    if all(benim > u + kurus for u in ustler):
+        return (f"Teklifiniz ({kurallar.tl(benim)}) bu aralığın üstünde: rakip teklifler ne olursa olsun sınır değerin "
+                "ÜSTÜNDE kalır.")
+    return (f"Teklifiniz ({kurallar.tl(benim)}) bu aralığın içinde: sınır değerin altında mı üstünde mi olduğu rakip "
+            "tekliflere bağlı.")
+
+
+def _dikkat_yuzde(k, is_turu):
+    """Yanlış öncül: "sınır değer YM'nin %80'i değil mi" -> Dikkat cümlesi ya da None."""
+    y = SD_YUZDE.search(k)
+    if not y:
+        return None
+    if SD_YUZDE_TEKLIF.search(k, max(0, y.start() - 35), y.end() + 25):   # "teklifimiz YM'nin %35'i", "%20 indirimle": teklif
+        return None
+    yuzde = y.group(1) or y.group(2)
+    if is_turu == "yapim" and yuzde == "40":                        # doğru ama eksik: %40 sadece taban
+        return ("Dikkat: yapım işlerinde %40 sınır değerin olabileceği EN DÜŞÜK değerdir (45.1.1.4); sınır değer "
+                "tekliflere göre formülle hesaplanır.")
+    return (f"Dikkat: sınır değer yaklaşık maliyetin sabit bir yüzdesi (%{yuzde}) değildir; yapımda tekliflerden standart "
+            "sapmalı formülle, personele dayalı olmayan hizmette (YM + teklifler) ortalaması × R ile, personele dayalı "
+            "hizmette kâr hariç yaklaşık maliyet olarak belirlenir.")
+
+
+def sinir_cevabi(is_turu, metinler, bugun, db):
+    """Sınır değer sorusunda cevabı kod yazar. Konu dışı -> None; kural devre dışı -> {"kural_notu"}.
+    is_turu parametresi kullanılmaz: iş türü sadece sınır değer zincirindeki kullanıcı mesajlarından okunur.
+    Beklenmeyen hata mevzuat_cevapla'yı çökertmez: rakam verilmez, kural notu döner."""
+    try:
+        return _sinir_cevabi(metinler, bugun, db)
+    except Exception as e:                                          # noqa: BLE001  # hiçbir hata sessiz rakama dönüşmez
+        print(f"[kural] sınır değer yolu hatası: {e!r}")            # terminale kayıt
+        return {"kural_notu": KURAL_NOTU}
+
+
+def _sinir_cevabi(metinler, bugun, db):
+    """sinir_cevabi'nin gövdesi."""
+    tur, kullanilan = sinir_sorusu(metinler, bugun)
+    if not tur:
+        return None
+    if tur == "tanim_r":
+        return _r_tablosu(kullanilan, bugun, db)
+    is_turu, tur_notu = _sinir_is_turu(kullanilan)
+    k = " ".join(kurallar.sade(m) for m in kullanilan)              # zincirin sade metni (eskiden yeniye)
+    if tur == "formul_yok" or is_turu in ("mal", "danismanlik"):
+        return _formul_yok(is_turu if is_turu in ("mal", "danismanlik") else "mal", db)
+    varsayimlar = [tur_notu] if tur_notu else []
+    dikkat = _dikkat_yuzde(k, is_turu)
+    if is_turu is None:
+        return _sinir_soru(SD_TUR_SORUSU, dikkat)
+    personel = sinir.personel_mi(k) if is_turu == "hizmet" else None
+    if is_turu == "hizmet" and personel is None:                    # çıplak "evet / hayır" personel sorusunun cevabı mı?
+        personel = _personel_cevabi_mi(kullanilan)
+    if is_turu == "hizmet" and personel is None:
+        return _sinir_soru(SD_PERSONEL_SORUSU, dikkat, varsayimlar)
+    g = sinir.girdiler(list(reversed(kullanilan)), bugun)           # tutarlar SADECE zincirdeki kullanıcı mesajlarından
+    if g["_soru"]:                                                  # okuma belirsiz: hiçbir değer kullanılmaz
+        return _sinir_soru(g["_soru"], dikkat, varsayimlar)
+    ilan = g["ilan"]
+    if g["teklifler"]:
+        varsayimlar.append("Verilen tekliflerin hepsi geçerli (ilk oturumda teklif mektubu ve geçici teminatı usulüne "
+                           "uygun) kabul edildi.")
+    if g["gecersiz"]:
+        varsayimlar.append(f"Elendiği / geçersiz olduğu yazıldığı için hesaba katılmayan teklifler: {_tl_liste(g['gecersiz'])}.")
+    if g["benim_eklendi"]:
+        varsayimlar.append(f"Teklifiniz ({kurallar.tl(g['benim'])}) listede yoktu; teklifiniz listeye eklendi (geçerli sayıldı).")
+    if is_turu == "hizmet" and personel:                            # personele dayalı: SD = kâr hariç YM
+        return _personel_cevabi(g, k, bugun, ilan, db, varsayimlar, dikkat)
+    if g["ym"] is None:
+        return _sinir_soru(SD_YM_SORUSU, dikkat, varsayimlar)
+    ym = g["ym"]
+    if is_turu == "hizmet":                                         # katsayı: hizmette R (karardan, ilan dönemi)
+        gruplar = sinir.r_grubu(k)
+        rd = sinir.r_degerleri(db, ilan or bugun)
+        ipucu = g.get("ilan_ipucu") or {}                           # yılsız ay, "geçen yıl", başka yıl: dönem belirsiz
+        donem_yil = rd["_bas"].year if "_bas" in rd else bugun.year
+        ay_disi = "_bas" in rd and any(not (rd["_bas"].replace(day=1) <= date(y, a, 1) <= rd["_son"])
+                                        for y, a in ipucu.get("ay_yil", set()))   # "Ocak 2026": dönem başlamadan
+        if ipucu.get("ay") or ipucu.get("gecmis") or ay_disi or (ipucu.get("yillar", set()) - {donem_yil}):
+            return _sinir_soru("İhalenin ilan tarihini gün.ay.yıl olarak yazar mısınız? R katsayısı ilan tarihine göre "
+                               "belirlenir (yüklü karar 1 Şubat'tan itibaren yapılan ilanlar için); mesajınızdan ilanın "
+                               "hangi döneme girdiği kesin anlaşılmıyor.", dikkat, varsayimlar)
+        if "_hata" in rd:
+            if ilan and "önceki" in rd["_hata"]:
+                yazi = (f"İlan tarihi ({ilan:%d.%m.%Y}) için geçerli olan R katsayısı yüklü değil (o dönemin R katsayısı "
+                        "kararı yüklenmedi); bu yüzden sınır değeri hesaplayamıyorum.")
+            elif "yeni dönem" in rd["_hata"]:
+                yazi = ("R katsayısı her yıl 1 Şubat'ta yeni kararla ilan edilir; bu dönem için yeni R katsayısı henüz yüklü "
+                        "değil. Bu yüzden sınır değeri hesaplayamıyorum.")
+            else:
+                yazi = f"R katsayısı okunamadı ({rd['_hata']}); bu yüzden sınır değeri hesaplayamıyorum."
+            return _sinir_sonuc(None, yazi, [], None, varsayimlar, dikkat, hesap=False)
+        if not gruplar:
+            secenek = ", ".join(f"{g_} ({_ondalik(rd[g_])})" for g_ in sinir.GRUPLAR)
+            return _sinir_soru(f"İşiniz R katsayısı tablosunda hangi gruba giriyor? {secenek}. R grubuna göre sınır değer "
+                               "değişir.", dikkat, varsayimlar)
+        rler = {rd[g_] for g_ in gruplar}
+        if len(rler) > 1:                                           # R grubu sonucu değiştiriyor: sor
+            return _sinir_soru(f"İşiniz hangi gruba giriyor: {', '.join(gruplar)}? Bu grupların R katsayısı farklı "
+                               f"({', '.join(_ondalik(rd[g_]) for g_ in gruplar)}), sınır değer buna göre değişir.",
+                               dikkat, varsayimlar)
+        r = rler.pop()
+        varsayimlar.append(f"R = {_ondalik(r)} ({' / '.join(gruplar)}; mesajınızdaki iş tanımından, KİK Kurul Kararı "
+                           f"{rd['_karar'] or ''}).")
+        if not ilan:
+            varsayimlar.append(f"İlan tarihi yazılmadığı için ilanın {rd['_bas']:%d.%m.%Y} ve sonrasında yapıldığı "
+                               "varsayıldı (R katsayısı kararı bu ilanlar için).")
+        yazilan = {Decimal(x.replace(",", ".")) for x in SD_R_YAZILAN.findall(k)} - {r}
+        if yazilan:                                                 # yanlış öncül: eski / başka R
+            dikkat = ((dikkat + "\n\n") if dikkat else "") + (
+                f"Dikkat: yazdığınız R ({', '.join(_ondalik(x) for x in sorted(yazilan))}) bu dönemin yüklü kararındaki "
+                f"değer değil; {' / '.join(gruplar)} için R = {_ondalik(r)} kullanıldı.")
+        varsayimlar.append("Tebliğde ara yuvarlama yazmadığı için sınır değer kuruşa yuvarlanarak gösterildi.")
+        katsayilar, idler = [r], ["sd_hizmet_formul", "sd_r"]
+    else:                                                           # yapım: N
+        gruplar = None
+        if ilan and ilan < YAPIM_FORMUL_BAS:
+            return _sinir_sonuc(None, f"İlan tarihi ({ilan:%d.%m.%Y}) yüklü formül metninden önceki döneme giriyor; o "
+                                "dönemin sınır değer formülü yüklü değil, hesaplayamıyorum.", [], None, varsayimlar, dikkat,
+                                hesap=False)
+        n_acik = sinir.n_bul(k)
+        if n_acik is not None:
+            katsayilar = [n_acik]
+            varsayimlar.append(f"N {_ondalik(n_acik)} (sizin yazdığınız).")
+        elif sinir.n_degerleri(k) or re.search(r"\bn\b\s*(?:katsayi\w*)?\s*[:=]?\s*\d", k):   # yazılmış ama belirsiz
+            katsayilar = [sinir.N_100_D, sinir.N_120_D]
+        else:
+            katsayilar = sinir.n_tahmin(k)
+            if len(katsayilar) == 1:
+                neden = "bina/tesisat/elektrik grubu" if katsayilar[0] == sinir.N_100_D else "yol/köprü/altyapı gibi"
+                varsayimlar.append(f"N {_ondalik(katsayilar[0])} varsayıldı (işin tanımından: {neden} işi); uygulanacak N "
+                                   "ilanda / idari şartnamede yazar, kontrol edin.")
+        varsayimlar.append("Hesap tebliğin 45.2 örneğindeki gibi ara yuvarlamalarla yapıldı (ortalama ve sapma 2, C ve K 3 "
+                           "ondalık); kesin hesapla ayrışan sonuç 'sınırda' diye belirtilir.")
+        idler = ["sd_yapim_aralik", "sd_yapim_ort", "sd_yapim_k", "sd_yapim_formul", "sd_yapim_n", "sd_yapim_tek"]
+    ne, ek_idler, anahtarlar, ne_soru = _sinir_ne_olur(is_turu, ym, None, k, bugun, ilan, db)
+    kaynaklar = _kural_kaynaklari(idler + ek_idler, db)
+    if kaynaklar is None:
+        return {"kural_notu": KURAL_NOTU}
+    if gruplar:
+        r_satir = _r_alintisi(gruplar, db)
+        if not r_satir:
+            return {"kural_notu": KURAL_NOTU}
+        kaynaklar += r_satir
+    kaynaklar += _esik_kaynaklari(anahtarlar, bugun, db)
+    if len(katsayilar) > 1:
+        ne_soru = ((ne_soru + " ") if ne_soru else "") + "İlanda / idari şartnamede N katsayısı 1,00 mı, 1,20 mi?"
+    if not g["teklifler"]:                                          # teklif öncesi: kesin aralık
+        govde = _teklifsiz_govde(is_turu, ym, katsayilar, g["benim"])
+        if govde is None:
+            return _sinir_soru(SD_YM_SORUSU, dikkat, varsayimlar)
+        return _sinir_sonuc(None, "\n\n".join(govde + [ne]), kaynaklar, ne_soru, varsayimlar, dikkat)
+    return _teklifli_cevap(is_turu, ym, katsayilar, g, kaynaklar, ne, ne_soru, varsayimlar, dikkat)
+
+
+def _personel_cevabi(g, k, bugun, ilan, db, varsayimlar, dikkat):
+    """Personel çalıştırılmasına dayalı hizmet: SD = kâr hariç YM (79.1.1). Kâr hariç yazılmadıysa sorulur."""
+    if g["kar_haric_ym"] is None:
+        return _sinir_soru(SD_KAR_SORUSU, dikkat, varsayimlar)
+    sd = g["kar_haric_ym"]
+    s = {"sd": sd, "sd_tam": sd}                                    # yuvarlama yok: kullanıcının yazdığı tutar
+    ne, ek_idler, anahtarlar, soru = _sinir_ne_olur("hizmet", g["ym"], sd, k, bugun, ilan, db)
+    kaynaklar = _kural_kaynaklari(["sd_hizmet_personel"] + ek_idler, db)
+    if kaynaklar is None:
+        return {"kural_notu": KURAL_NOTU}
+    govde = [f"**Sınır değer: {kurallar.tl(sd)}** (personel çalıştırılmasına dayalı hizmette sınır değer kâr hariç "
+             "yaklaşık maliyettir; Genel Tebliğ 79.1.1)."]
+    if g["benim"] is not None:
+        govde.append(f"Teklifiniz ({kurallar.tl(g['benim'])}) {KONUM_YAZI[sinir.konum(g['benim'], s)]}.")
+    alti = [t for t in g["teklifler"] if sinir.konum(t, s) == "alti"]
+    if alti:
+        govde.append(f"Sınır değerin altında kalan teklifler: {_tl_liste(alti)}.")
+    govde.append(ne)
+    return _sinir_sonuc("personel", "\n\n".join(govde), kaynaklar + _esik_kaynaklari(anahtarlar, bugun, db), soru,
+                        varsayimlar, dikkat)
+
+
+def _teklifsiz_govde(is_turu, ym, katsayilar, benim):
+    """Teklif öncesi: formülden kesin aralık (tek SD yok). Hesap hatasında None."""
+    ad_k = "R" if is_turu == "hizmet" else "N"
+    satirlar = []
+    for x in katsayilar:
+        try:
+            s = sinir.sinirlar_teklifsiz(is_turu, ym, r=x if is_turu == "hizmet" else None,
+                                         n=x if is_turu == "yapim" else None)
+        except ValueError:
+            return None
+        on = f"{ad_k} {_ondalik(x)} ise " if len(katsayilar) > 1 else ""
+        if is_turu == "hizmet":
+            satirlar.append(f"{on}sınır değer {kurallar.tl(s['alt'])}'den büyük olur ve {kurallar.tl(s['ust'])}'yi geçemez.")
+        else:
+            satirlar.append(f"{on}sınır değer {kurallar.tl(s['alt'])}'den (yaklaşık maliyetin %40'ı) az olamaz ve "
+                            f"{kurallar.tl(s['ust'])}'yi geçemez.")
+    govde = ["Teklifler bilinmeden tek bir sınır değer hesaplanamaz; formülden çıkan kesin aralık: " + " ".join(satirlar),
+             "Bu aralık tebliğde yazmaz, formülden kodla çıkarılmıştır (hizmette hesaba giren teklifler yaklaşık maliyetin "
+             "%60'ı ile yaklaşık maliyet arasında olduğundan; yapımda C en çok 1,20 olabildiğinden)."]
+    if benim is not None:
+        govde.append(_teklifsiz_konum(is_turu, ym, katsayilar, benim))
+    govde.append("Rakiplerin tahmini tekliflerini yazarsanız sınır değeri hesaplarım (sonuç TAHMİNİ olur; gerçek teklifler "
+                 "açıklanınca değişir).")
+    return govde
+
+
+def _teklifli_cevap(is_turu, ym, katsayilar, g, kaynaklar, ne, ne_soru, varsayimlar, dikkat):
+    """Oturum sonrası (teklifler belli): SD, kullanıcının teklifinin yeri, hesap adımları, altında kalanlar."""
+    supheli = [t for t in g["supheli"] if t in g["teklifler"]]
+    kumeler = [g["teklifler"]] + ([[t for t in g["teklifler"] if t not in supheli]] if supheli else [])
+    sonuclar = []                                                   # (katsayı, küme sırası, hesap)
+    try:
+        for x in katsayilar:
+            for i, kume in enumerate(kumeler):
+                s = sinir.yapim_sd(ym, kume, x) if is_turu == "yapim" else sinir.hizmet_sd(ym, kume, x)
+                sonuclar.append((x, i, s))
+    except (ValueError, ArithmeticError) as e:                      # beklenmeyen hesap hatası: rakam yok, çökme yok
+        print(f"[kural] sınır değer hesap hatası: {e}")
+        return _sinir_soru("Verdiğiniz tutarlarla sınır değeri güvenle hesaplayamadım. Yaklaşık maliyeti ve teklifleri "
+                           "tek tek tutarıyla yeniden yazar mısınız?", dikkat, varsayimlar)
+    benim = g["benim"]
+    if supheli:                                                     # şüpheli teklif sonucu değiştiriyor mu?
+        for x in katsayilar:
+            ikisi = [s for x_, _, s in sonuclar if x_ == x]
+            if ikisi[0]["sd"] != ikisi[1]["sd"] or (benim is not None and
+                                                    sinir.konum(benim, ikisi[0]) != sinir.konum(benim, ikisi[1])):
+                return _sinir_soru(f"Durumu belirsiz teklif(ler) ({_tl_liste(supheli)}) geçerli mi, elendi mi? Sonuç buna "
+                                   "göre değişiyor; netleştirirseniz hesaplarım.", dikkat, varsayimlar)
+        varsayimlar.append(f"Durumu belirsiz teklif(ler) ({_tl_liste(supheli)}) dahil ve hariç hesaplandı; sonuç değişmiyor.")
+    asil = [(x, s) for x, i, s in sonuclar if i == 0]               # bütün tekliflerle hesap
+    govde = []
+    if len(asil) == 1:
+        s = asil[0][1]
+        govde.append(f"**Sınır değer: {kurallar.tl(s['sd'])}**")
+        if benim is not None:
+            govde.append(f"Teklifiniz ({kurallar.tl(benim)}) {KONUM_YAZI[sinir.konum(benim, s)]}.")
+    else:                                                           # N belirsiz: iki sonuç + soru
+        govde.append("N katsayısı mesajdan kesin anlaşılmadığı için iki sonuç: " + "; ".join(
+            f"N {_ondalik(x)} ise sınır değer {kurallar.tl(s['sd'])}" for x, s in asil) + ".")
+        if benim is not None:
+            konumlar = {sinir.konum(benim, s) for _, s in asil}
+            govde.append(f"Teklifiniz ({kurallar.tl(benim)}) iki durumda da {KONUM_YAZI[konumlar.pop()]}." if len(konumlar) == 1
+                         else f"Teklifinizin ({kurallar.tl(benim)}) sınır değere göre yeri N katsayısına göre değişiyor.")
+    for x, s in asil:
+        on = f"N {_ondalik(x)} için hesap: " if len(asil) > 1 else "Hesap: "
+        govde.append(on + (_yapim_satiri(s, x) if is_turu == "yapim" else _hizmet_satiri(s, x)))
+        alti = [t for t in g["teklifler"] if sinir.konum(t, s) == "alti"]
+        yakin = [t for t in g["teklifler"] if sinir.konum(t, s) in ("sinirda", "esit")]
+        ek = f" (N {_ondalik(x)})" if len(asil) > 1 else ""
+        if alti:
+            govde.append(f"Sınır değerin altında kalan teklifler{ek}: {_tl_liste(alti)}.")
+        elif len(asil) > 1:                                         # iki N: boş sonuç da açıkça söylenir
+            govde.append(f"N {_ondalik(x)} ile sınır değerin altında kalan teklif yok.")
+        if yakin:
+            govde.append(f"Sınır değere eşit ya da çok yakın teklifler{ek} (eşit olan altında sayılmaz; çok yakın olanda "
+                         f"ihale komisyonunun hesabına bakın): {_tl_liste(yakin)}.")
+    if is_turu == "hizmet" and asil[0][1]["durum"] == "sayilan_yok":
+        varsayimlar.append("Hesaba alınacak teklif kalmadığı için formül yalnız yaklaşık maliyetle uygulandı (SD = YM × R).")
+    govde.append(ne)
+    return _sinir_sonuc(None, "\n\n".join(govde), kaynaklar, ne_soru, varsayimlar, dikkat)

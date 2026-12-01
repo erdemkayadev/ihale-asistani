@@ -6,6 +6,7 @@ import re                                                           # tarih ayı
 from datetime import date, timedelta                                # pencere hesabı
 
 import rag                                                          # _duz / alinti_belgede_mi (alıntı doğrulamasıyla aynı)
+from mevzuat_hazirla import R_ZINCIR                                # R katsayısı kararının sürüm zinciri adı
 
 MAL = "Mal Alımı İhaleleri Uygulama Yönetmeliği"                    # sürüm zinciri adları (mevzuat_belge.baslik)
 HIZMET = "Hizmet Alımı İhaleleri Uygulama Yönetmeliği"
@@ -185,6 +186,107 @@ KURALLAR += [
     _esik("esik_62h_deneyimli", KANUN, "62", "Bu süre iş deneyimi bulunan mimar ve mühendisler için uygulanmaz",
           "62/h iş deneyimi olanlara uygulanmaz."),
 ]
+
+# ---------- sınır değer / aşırı düşük teklif (konu 5): formüller sinir.py'de, her sabit burada kanıta bağlı ----------
+# Formül satırlarında "kanit" (rag._duz ile, operatörsüz) çevre cümleyi, "ham" ise formülün doğrusal metnini BİREBİR
+# (işleç ve parantezleriyle; sadece boşluklar teke indirilir) bağlar: tek işleç değişse kural kapanır.
+GENEL_TEBLIG = "Kamu İhale Genel Tebliği"
+
+
+def _sd(id_, zincir, madde, fikra, kanit, aciklama, ham=None, is_turu=None, deger=None):
+    """Sınır değer kuralı satırı (konu "sinir"); ham: formülün işleçli metni (str ya da hepsi geçmesi gereken tuple)."""
+    k = {"id": id_, "konu": "sinir", "is_turu": is_turu, "deger": deger, "birim": "", "kabul_turu": "",
+         "zincir": zincir, "madde": madde, "fikra": fikra, "kanit": kanit, "aciklama": aciklama}
+    if ham is not None:                                             # sadece formül satırlarında
+        k["ham"] = ham
+    return k
+
+
+KURALLAR += [
+    _sd("sd_yapim_aralik", GENEL_TEBLIG, "45.1", "45.1.1",
+        "Yaklaşık maliyetin % 120’sinin üzerindeki ve % 40’ının altındaki teklifler dikkate alınmaksızın",
+        "Yapımda YM'nin %40'ının altındaki ve %120'sinin üzerindeki teklifler ortalamaya girmez (sinir.ALT_ORAN 0,40, "
+        "sinir.UST_ORAN 1,20; uçlar dahil sayılır).", is_turu="yapim", deger="%40–%120"),
+    _sd("sd_yapim_ort", GENEL_TEBLIG, "45.1", "45.1.1",
+        "Geçerli tekliflerin standart sapması (σ = √((Σ((Tn-Tort1)^2))/(n-1)))",
+        "Tort1 = aralıktaki tekliflerin ortalaması; σ = örneklem standart sapması (bölen n−1); Tort2 = Tort1 ± σ "
+        "içindekilerin ortalaması; C = Tort2/YM.", is_turu="yapim",
+        ham=("(Tort1 = (Σ(Tn))/(n)) σ : Geçerli tekliflerin standart sapması (σ = √((Σ((Tn-Tort1)^2))/(n-1)))",
+             "{ Ti: (Tort1- σ ≤ Ti ≤ Tort1+ σ)} Tort2 : Standart sapma aralığında kalan tekliflerin (Ti) aritmetik "
+             "ortalaması (Tort2= (Σ(Ti))/(n))",
+             "C : Tort2/YM")),
+    _sd("sd_yapim_k", GENEL_TEBLIG, "45.1", "45.1.1",
+        "0,60 ≤ C ≤ 1,00 → K=(3,2 C-C^2-0,6)/(C+1)",
+        "K: C < 0,60 → K = C; 0,60 ≤ C ≤ 1,00 → (3,2C − C² − 0,6)/(C + 1); C > 1,00 → (C² − 0,8C + 1,4)/(C + 1). "
+        "Teklif öncesi üst sınırdaki 0,855 (sinir.YAPIM_UST_K) tebliğde yazmaz: C ≤ 1,20 iken bu K formülünün en büyük "
+        "değerinden (0,8545…) kodun çıkardığı matematiksel sınırdır.", is_turu="yapim",
+        ham="C < 0,60 → K=C 0,60 ≤ C ≤ 1,00 → K=(3,2 C-C^2-0,6)/(C+1) C > 1,00 → K=(C^2 -0,8 C+1,4)/(C+1)"),
+    _sd("sd_yapim_formul", GENEL_TEBLIG, "45.1", "45.1.1", "SD (Sınır değer) = (K×Tort2)/(C×N)",
+        "Yapım sınır değeri SD = (K × Tort2) / (C × N).", is_turu="yapim", ham="(K×Tort2)/(C×N)"),
+    _sd("sd_yapim_n", GENEL_TEBLIG, "45.1", "45.1.1.1",
+        "ile bu işlerle ilgili tamamlama, onarım, sondaj, yıkma, güçlendirme ve montaj işlerinde (1,00), diğer yapım "
+        "işlerinde (1,20)’dir",
+        "N: B (bina), C (sıhhi/mekanik tesisat), D (elektrik), E (elektronik/iletişim) grubu işler ve ilgili tamamlama, "
+        "onarım vb. 1,00; diğer yapım işleri 1,20. Uygulanacak N ilan ve idari şartnamede yazar.", is_turu="yapim",
+        ham="işlerinde (1,00), diğer yapım işlerinde (1,20)’dir", deger="1,00 / 1,20"),
+    _sd("sd_yapim_tek", GENEL_TEBLIG, "45.1", "45.1.1.4",
+        "tek geçerli teklif bulunması durumunda; “Tort2” değeri tek geçerli teklife eşittir … Yaklaşık maliyetin % 40-% "
+        "120 aralığında geçerli teklif bulunmaması durumunda; sınır değer yaklaşık maliyetin % 40’ıdır … sınır değerin "
+        "yaklaşık maliyetin % 40’ının altında çıkması durumunda sınır değer yaklaşık maliyetin % 40’ı olarak belirlenir",
+        "Aralıkta tek teklif → Tort2 o teklif; aralıkta teklif yok → SD = YM × %40; hesap %40'ın altına düşerse SD = "
+        "YM × %40.", is_turu="yapim"),
+    _sd("sd_hizmet_personel", GENEL_TEBLIG, "79.1", "79.1.1",
+        "Personel çalıştırılmasına dayalı hizmet alımı ihalelerinde kar hariç yaklaşık maliyet tutarı sınır değer olarak "
+        "kabul edilir", "Personel çalıştırılmasına dayalı hizmette sınır değer = kâr hariç yaklaşık maliyet.",
+        is_turu="hizmet"),
+    _sd("sd_hizmet_formul", GENEL_TEBLIG, "79.1", "79.1.2",
+        "teklif tutarı yaklaşık maliyetin yüzde 60’ından düşük ve yaklaşık maliyetten yüksek olanlar dışındaki "
+        "isteklilerin teklif bedellerini",
+        "Personele dayalı olmayan hizmet: SD = ((YM + T1 + … + Tn) / (n + 1)) × R; sayılan teklifler YM × 0,60 ile YM "
+        "arası (sinir.HIZMET_ALT 0,60). Formül tebliğde resim; resmin parmak izi kanıta bağlı (resim değişirse kapanır).",
+        is_turu="hizmet", ham="R: Sınır Değer Tespit Katsayısını [formül görseli sha256:bc06300b9e6d]"),
+    _sd("sd_r", R_ZINCIR, "", "",
+        "personel çalıştırılmasına dayalı olmayan hizmet alımı ihalelerinde sınır değer tespitinde ekte yer verilen R "
+        "katsayılarının kullanılmasına",
+        "R katsayıları KİK kararının ekindeki tablodan okunur (sinir.r_degerleri; yıl dönemi 1 Şubat–31 Ocak).",
+        is_turu="hizmet"),
+    _sd("sd_sonuc_hizmet", HIZMET, "59", "(2)",
+        "Aşırı düşük teklif sınır değerinin altında teklif sunan isteklilerin teklifi açıklama istenmeksizin reddedilir",
+        "Sınır değerin altındaki teklif: ilanda yazan seçeneğe göre (a) açıklama istenir ya da (b) açıklama istenmeden "
+        "reddedilir.", is_turu="hizmet"),
+    _sd("sd_sonuc_yapim", YAPIM, "60", "(2)",
+        "Aşırı düşük teklif sınır değerinin altında teklif sunan isteklilerin teklifi açıklama istenmeksizin reddedilir",
+        "Sınır değerin altındaki teklif: ilanda yazan seçeneğe göre (a) açıklama istenir ya da (b) açıklama istenmeden "
+        "reddedilir.", is_turu="yapim"),
+    _sd("sd_esik_yari_hizmet", HIZMET, "59", "(3)",
+        "eşik değerin yarısına eşit veya bu değerin üzerinde olan ihalelerde, ikinci fıkranın (a) bendinin kullanılması "
+        "zorunludur", "YM, eşik değerin yarısına eşit ya da üstündeyse açıklama istenmesi (a) zorunlu.",
+        is_turu="hizmet"),
+    _sd("sd_esik_yari_yapim", YAPIM, "60", "(3)",
+        "yarısına eşit veya bu değerin üzerinde olan ihalelerde, ikinci fıkranın (a) bendinin kullanılması zorunludur",
+        "YM, eşik değerin yarısına eşit ya da üstündeyse açıklama istenmesi (a) zorunlu.", is_turu="yapim"),
+    _sd("sd_esik_alti_hizmet", HIZMET, "59", "(4)",
+        "eşik değerin yarısına kadar olan ihalelerde ikinci fıkranın (a) veya (b) bendindeki seçeneklerden birisinin "
+        "kullanılması zorunludur", "YM eşik değerin yarısının altındaysa ilanda yazan seçenek (a ya da b) uygulanır.",
+        is_turu="hizmet"),
+    _sd("sd_esik_alti_yapim", YAPIM, "60", "(4)",
+        "yarısına kadar olan ihalelerde ikinci fıkranın (a) veya (b) bendindeki seçeneklerden birisinin kullanılması "
+        "zorunludur", "YM eşik değerin yarısının altındaysa ilanda yazan seçenek (a ya da b) uygulanır.", is_turu="yapim"),
+    _sd("sd_liste", HIZMET, "59", "(5)",
+        "aşırı düşük teklif açıklama istenilmeksizin reddedilecek tekliflere ilişkin alımlar listesinde yer alan işlerin "
+        "ihalelerinde ikinci fıkranın (b) bendinin kullanılması zorunludur",
+        "Kurum listesindeki işlerde açıklama istenmeden ret (b) zorunlu; liste veritabanında yok, iş kontrol edilmeli.",
+        is_turu="hizmet"),
+    _sd("sd_liste_yapim", YAPIM, "60", "(5)",
+        "aşırı düşük teklif açıklama istenilmeksizin reddedilecek tekliflere ilişkin alımlar listesinde yer alan işlerin "
+        "ihalelerinde ikinci fıkranın (b) bendinin kullanılması zorunludur",
+        "Kurum listesindeki işlerde açıklama istenmeden ret (b) zorunlu; liste veritabanında yok, iş kontrol edilmeli.",
+        is_turu="yapim"),
+    _sd("sd_mal_yok", MAL, "58", "(1)",
+        "diğer tekliflere veya yaklaşık maliyete göre teklif fiyatı aşırı düşük olanları tespit eder",
+        "Mal alımında sınır değer formülü yok: komisyon aşırı düşük teklifleri diğer tekliflere / YM'ye göre tespit eder.",
+        is_turu="mal"),
+]
 KURAL = {k["id"]: k for k in KURALLAR}                              # id -> kural
 
 _etkin = None                                                       # süreç başına önbellek: id -> bool
@@ -198,9 +300,26 @@ def madde_parcalari(kural, db):
                       (kural["zincir"], kural["madde"])).fetchall()
 
 
+def _bosluk(metin):
+    """Boşluk dizilerini (satır sonu, sekme dahil) teke indirir; işleç ve parantezlere DOKUNMAZ (ham formül karşılaştırması)."""
+    return re.sub(r"\s+", " ", metin or "").strip()
+
+
+def _ham_var(kural, metin):
+    """Kuralın "ham" formül metni (yoksa koşul yok) parçanın ham metninde birebir geçiyor mu? tuple ise hepsi geçmeli."""
+    ham = kural.get("ham")
+    if ham is None:                                                 # eski satırlar: sadece kanıt kontrolü
+        return True
+    hamlar = ham if isinstance(ham, tuple) else (ham,)
+    govde = _bosluk(metin)
+    return all(_bosluk(h) and _bosluk(h) in govde for h in hamlar)  # boş ham hiçbir şeyi kanıtlamaz
+
+
 def kural_durumu(kural, db):
-    """Kanıt ifadesi güncel madde metninde birebir geçiyor mu? Geçmiyorsa (metin değişti / madde yok) False."""
-    return any(rag.alinti_belgede_mi(kural["kanit"], {"duz": rag._duz(r[3])}) for r in madde_parcalari(kural, db))
+    """Kanıt ifadesi güncel madde metninde birebir geçiyor mu (ve "ham" varsa aynı parçada işleçleriyle birebir)?
+    Geçmiyorsa (metin değişti / madde yok) False."""
+    return any(rag.alinti_belgede_mi(kural["kanit"], {"duz": rag._duz(r[3])}) and _ham_var(kural, r[3])
+               for r in madde_parcalari(kural, db))
 
 
 def etkin_kurallar(db, yenile=False):
@@ -218,11 +337,15 @@ def uzman_sayfasi():
     """İhale uzmanının okuyup onaylayacağı tablo (Markdown)."""
     satir = ["# Kural motoru — kural tablosu", "", "Her kural, dayandığı maddenin güncel metninde 'kanıt' ifadesi "
              "birebir geçtiği sürece çalışır; geçmezse kendiliğinden devre dışı kalır.", "",
-             "| Kural | İş türü | Değer | Dayanak | Kanıt ifadesi (metinde birebir) | Açıklama |", "|---|---|---|---|---|---|"]
+             "| Kural | İş türü | Değer | Dayanak | Kanıt ifadesi (metinde birebir) | Formül (işleçleriyle birebir) | Açıklama |",
+             "|---|---|---|---|---|---|---|"]
     for k in KURALLAR:
         deger = f"{k['deger']} {k['birim']}".strip() if k["deger"] is not None else "-"
-        satir.append(f"| {k['id']} | {k['is_turu'] or 'hepsi'} | {deger} | {k['zincir']}, Madde {k['madde']} {k['fikra']} | "
-                     f"{k['kanit']} | {k['aciklama']} |")
+        ham = k.get("ham")                                          # formül satırları
+        ham = " ; ".join(ham) if isinstance(ham, tuple) else (ham or "-")
+        dayanak = f"{k['zincir']}, Madde {k['madde']} {k['fikra']}" if k["madde"] else f"{k['zincir']} {k['fikra']}"
+        satir.append(f"| {k['id']} | {k['is_turu'] or 'hepsi'} | {deger} | {dayanak.strip()} | "
+                     f"{k['kanit']} | {ham.replace('|', '¦')} | {k['aciklama']} |")
     return "\n".join(satir) + "\n"
 
 

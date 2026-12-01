@@ -187,6 +187,39 @@ def dokumanlar(belge):
     return sonuc
 
 
+R_ZINCIR = "Sınır Değer Tespit Katsayısı Kararı"                    # R katsayısı kararlarının sürüm zinciri anahtarı
+R_KLASOR = Path("belgeler/mevzuat/r_katsayisi")                     # yıl klasörleri: <yıl>/karar.docx + bilgi.json
+
+
+def yerel_belgeler(bugun=None):
+    """KİK kataloğunda olmayan, elle konan belgeler (R katsayısı kararı): bugün geçerli olan EN YENİ yıl, tek belge.
+    Döner: dokumanlar() ile aynı anahtarlı sözlüklerin listesi (geçerli karar yoksa boş)."""
+    import mevzuat_indir                                            # metin çıkarıcı (geç içe aktarma)
+    bugun = bugun or date.today()                                   # verilmediyse bugün
+    adaylar = []                                                    # (geçerlilik başı, yıl klasörü, bilgi, metin)
+    for bilgi_yolu in sorted(R_KLASOR.glob("*/bilgi.json")):        # her yıl klasöründeki bilgi dosyası
+        try:                                                        # bozuk bir yıl tüm yüklemeyi durdurmasın
+            bilgi = json.loads(bilgi_yolu.read_text(encoding="utf-8"))   # ad, karar_tarihi, gecerli_bas, kaynak_url
+            bas = date.fromisoformat(bilgi["gecerli_bas"])          # kararın uygulanmaya başladığı gün
+            bilgi["ad"], bilgi["kaynak_url"]                        # zorunlu anahtarlar var mı
+            if bas > bugun:                                         # henüz geçerli değil
+                continue
+            metin = mevzuat_indir._metin((bilgi_yolu.parent / "karar.docx").read_bytes(), ".docx")   # tablo "satır | hücre"
+            metin = OZEL_BOSLUK.sub(" ", metin)                     # bölünmez boşluk temizliği (dokumanlar ile aynı)
+            if len(metin.strip()) < EN_KISA_DOSYA:                  # boş / bozuk dosya
+                raise ValueError("karar metni çok kısa")
+            adaylar.append((bas, bilgi_yolu.parent, bilgi, metin))
+        except Exception as e:                                      # bu yıl atlanır, eski geçerli yıl kazanır
+            print(f"[yerel] {bilgi_yolu.parent.name} atlandı: {e!r}")
+    if not adaylar:
+        return []
+    bas, klasor, bilgi, metin = max(adaylar, key=lambda x: x[0])    # en yeni geçerli karar
+    return [{"id": f"r_katsayisi_{klasor.name}", "ust_id": f"r_katsayisi_{klasor.name}", "zincir": R_ZINCIR,
+             "dosya": "karar.docx", "ek": False, "ad": bilgi["ad"], "metin_adi": bilgi["ad"], "tur": "karar",
+             "is_turu": "hizmet", "yururluk": bas, "rg_tarih": None, "rg_sayi": None,
+             "kaynak_url": bilgi["kaynak_url"], "metin": metin}]
+
+
 def atiflar(metin):
     """Metindeki madde atıfları: '4734 sayılı Kanunun 38 inci maddesi' -> '4734:38'; 'bu Yönetmeliğin 63 üncü
     maddesi' -> '@:63' (aynı belge). Sıra korunur, tekrar yok."""
