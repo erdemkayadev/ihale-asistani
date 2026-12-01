@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "ninja",                                                          # API çatısı
     "ortak",                                                          # ortak taban model, yetki yardımcıları
     "hesaplar",                                                       # kullanıcı modeli
+    "tuketim",                                                        # model kullanımı, maliyet, kota
 ]
 
 MIDDLEWARE = [
@@ -109,3 +110,5 @@ ACCOUNT_PREVENT_ENUMERATION = True                                    # "bu e-po
 ALLAUTH_USER_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}   # "482913" biçimi
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "[İhale Asistanı] "                    # e-posta konusu
 USERSESSIONS_TRACK_ACTIVITY = True                                    # oturum son kullanım zamanı
+
+VARSAYILAN_KOTA = (300, 30, None)                                     # aylık soru, belge, maliyet USD (None = sınırsız)
