@@ -34,6 +34,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "allauth",                                                        # kimlik: kayıt, giriş, doğrulama
+    "allauth.account",
+    "allauth.headless",                                               # arayüzsüz (API) kimlik uçları
+    "allauth.usersessions",                                           # oturum kaydı (token iptali)
+    "ninja",                                                          # API çatısı
     "ortak",                                                          # ortak taban model, yetki yardımcıları
     "hesaplar",                                                       # kullanıcı modeli
 ]
@@ -46,6 +51,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "allauth.account.middleware.AccountMiddleware",                   # allauth akış durumu
 ]
 
 ROOT_URLCONF = "ayarlar.urls"                                         # adres tablosu
@@ -82,3 +88,24 @@ USE_TZ = True                                                         # veritaba
 STATIC_URL = "statik/"                                                # yönetim paneli dosyaları
 STATIC_ROOT = SUNUCU / "statik"
 MEDIA_ROOT = Path(env("API_MEDYA_KLASORU", default=str(SUNUCU / "medya")))   # yüklenen şartnameler (web'den sunulmaz)
+
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",                      # yönetim paneli girişi
+    "allauth.account.auth_backends.AuthenticationBackend",            # e-posta + şifre girişi
+]
+
+# ---------- allauth: sadece API (headless), e-posta ile giriş, 6 haneli KOD ile doğrulama ve şifre sıfırlama ----------
+HEADLESS_ONLY = True                                                  # allauth'un kendi HTML sayfaları yok
+HEADLESS_CLIENTS = ("app",)                                           # web ve mobil aynı: X-Session-Token başlığı
+ACCOUNT_LOGIN_METHODS = {"email"}                                     # kullanıcı adı yok
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*"]                      # kayıtta sadece e-posta + şifre
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None                              # modelde username alanı yok
+ACCOUNT_UNIQUE_EMAIL = True                                           # bir e-postaya bir hesap
+ACCOUNT_EMAIL_VERIFICATION = "mandatory"                              # doğrulamadan giriş yok
+ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = True                     # bağlantı değil kod
+ACCOUNT_PASSWORD_RESET_BY_CODE_ENABLED = True                         # şifre sıfırlama da kodla
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True                            # doğrulayınca giriş yapılmış olur
+ACCOUNT_PREVENT_ENUMERATION = True                                    # "bu e-posta kayıtlı mı" sızdırılmaz
+ALLAUTH_USER_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}   # "482913" biçimi
+ACCOUNT_EMAIL_SUBJECT_PREFIX = "[İhale Asistanı] "                    # e-posta konusu
+USERSESSIONS_TRACK_ACTIVITY = True                                    # oturum son kullanım zamanı

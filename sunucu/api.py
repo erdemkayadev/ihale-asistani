@@ -1,0 +1,27 @@
+"""API kökü: /api/v1. Bütün uçlar varsayılan olarak giriş ister."""
+from ninja import NinjaAPI                                            # API çatısı
+from ninja.errors import AuthenticationError, ValidationError         # 401 ve 422 hataları
+
+from ortak.yetki import ApiHatasi, hata, oturum                       # kimlik + hata biçimi
+
+api = NinjaAPI(title="İhale Asistanı API", version="1", urls_namespace="api", auth=oturum)
+
+
+@api.exception_handler(ApiHatasi)
+def _api_hatasi(request, e):
+    return hata(e.kod, e.mesaj, e.durum)                              # uçların fırlattığı hatalar
+
+
+@api.exception_handler(AuthenticationError)
+def _giris_gerekli(request, e):
+    return hata("giris_gerekli", "Giriş yapmanız gerekiyor.", 401)    # token yok / geçersiz / doğrulanmamış
+
+
+@api.exception_handler(ValidationError)
+def _gecersiz(request, e):
+    return hata("gecersiz_istek", "İstek eksik ya da hatalı.", 422)   # şema dışı istek (ayrıntı loga değil kullanıcıya gerekmez)
+
+
+from hesaplar.api import yonlendirici as hesap_yonlendirici           # noqa: E402  hesap uçları
+
+api.add_router("/", hesap_yonlendirici)
