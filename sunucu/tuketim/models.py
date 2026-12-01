@@ -29,6 +29,8 @@ class Kullanim(TabanModel):
                                   related_name="kullanimlar")
     mesaj = models.ForeignKey("sohbet.Mesaj", null=True, blank=True, on_delete=models.SET_NULL,
                               related_name="kullanimlar")                 # hangi cevap için
+    icerik = models.ForeignKey("belgeler.BelgeIcerik", null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name="kullanimlar")                # hangi şartname işlemesi için
     tur = models.CharField("iş türü", max_length=20, choices=IS_TURLERI)   # hangi iş için
     ad = models.CharField(max_length=60)                               # çağrının adı (ajan, kart, mevzuat_vektor...)
     model = models.CharField(max_length=100)

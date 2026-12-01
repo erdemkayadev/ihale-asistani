@@ -14,3 +14,10 @@ def secim_isi(mesaj_id: str, anahtar: str):
     """Firma adayı düğmesi: profil modelsiz hazırlanır."""
     from sohbet import kopru
     kopru.secim_isle(mesaj_id, anahtar)
+
+
+@app.task(queue="belge", name="belge_isi")
+def belge_isi(icerik_id: str):
+    """Şartnameyi okur, büyükse vektörlerini yazar, ihale kartını çıkarır."""
+    from belgeler import isleme
+    isleme.belge_isle(icerik_id)

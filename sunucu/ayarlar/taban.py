@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "hesaplar",                                                       # kullanıcı modeli
     "tuketim",                                                        # model kullanımı, maliyet, kota
     "sohbet",                                                         # sohbetler ve mesajlar
+    "belgeler",                                                       # şartnameler (ortak önbellek)
 ]
 
 MIDDLEWARE = [
