@@ -8,3 +8,4 @@ argon2-cffi==25.1.0
 django-cors-headers==4.9.0
 gunicorn==27.0.1
 pytest-django==4.14.0
+whitenoise==6.12.0

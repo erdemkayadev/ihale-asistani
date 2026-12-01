@@ -125,6 +125,7 @@ from django.conf import settings                                      # noqa: E4
 from django.contrib.auth import get_user_model                        # noqa: E402  kullanıcı satır kilidi
 from django.db import transaction                                     # noqa: E402  tek işlem
 
+from ortak.hiz import soru_siniri                                     # noqa: E402  hız sınırı
 from ortak.yetki import ApiHatasi                                     # noqa: E402
 from tuketim import servis                                            # noqa: E402  kota
 
@@ -160,7 +161,7 @@ def _mesaj_baslat(request, sohbet_id, metin):
     return s, soru, cevap
 
 
-@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/mesajlar", response={202: dict})
+@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/mesajlar", response={202: dict}, throttle=soru_siniri())
 def soru_gonder(request, sohbet_id: uuid.UUID, girdi: SoruGirdi):
     import isler                                                      # iş kuyruğu görevleri
     with transaction.atomic():
@@ -169,7 +170,7 @@ def soru_gonder(request, sohbet_id: uuid.UUID, girdi: SoruGirdi):
     return Status(202, {"kullanici_mesaji": mesaj_cikti(soru), "asistan_mesaji": mesaj_cikti(cevap)})
 
 
-@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/secim", response={202: dict})
+@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/secim", response={202: dict}, throttle=soru_siniri())
 def firma_secimi(request, sohbet_id: uuid.UUID, girdi: SecimGirdi):
     import isler
     with transaction.atomic():

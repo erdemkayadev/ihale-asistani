@@ -1,0 +1,20 @@
+# Docker imajına GİRMEYECEKLER: gizli değerler, veritabanları, büyük PDF arşivleri, sanal ortam
+.env
+*.db
+*.db-*
+.venv/
+.git/
+.superpowers/
+belgeler/
+sunucu/medya/
+sunucu/medya_test/
+sunucu/statik/
+**/__pycache__/
+*.log
+*_sonuc.txt
+*.jsonl
+.gstack/
+.vscode/
+.pytest_cache/
+.streamlit/secrets.toml
+ciktilar/

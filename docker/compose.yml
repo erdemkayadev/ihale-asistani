@@ -1,0 +1,44 @@
+# Sunucu kurulumu: docker compose -f docker/compose.yml --env-file .env up -d
+# .env (proje kökünde) gerekli alanlar: docker/README.md
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ihale
+      POSTGRES_PASSWORD: ${PG_SIFRE:?PG_SIFRE .env'de olmalı}
+      POSTGRES_DB: ihale
+    volumes: ["ihale_pgdata:/var/lib/postgresql"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U ihale"], interval: 10s, retries: 5}
+
+  web:
+    build: {context: .., dockerfile: docker/Dockerfile, args: {CEKIRDEK_SURUM: "${CEKIRDEK_SURUM:-bilinmiyor}"}}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      PG_URL: postgresql://ihale:${PG_SIFRE}@db:5432/ihale
+      API_VERITABANI_URL: postgres://ihale:${PG_SIFRE}@db:5432/ihale_api
+      API_MEDYA_KLASORU: /veri/medya
+    volumes:
+      - ../ihaleler.db:/uygulama/ihaleler.db:ro          # bülten verisi: salt okunur
+      - medya:/veri/medya                                # yüklenen şartnameler
+    ports: ["127.0.0.1:8000:8000"]                       # önünde nginx (HTTPS) olmalı
+    depends_on: {db: {condition: service_healthy}}
+
+  isci:
+    build: {context: .., dockerfile: docker/Dockerfile, args: {CEKIRDEK_SURUM: "${CEKIRDEK_SURUM:-bilinmiyor}"}}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      PG_URL: postgresql://ihale:${PG_SIFRE}@db:5432/ihale
+      API_VERITABANI_URL: postgres://ihale:${PG_SIFRE}@db:5432/ihale_api
+      API_MEDYA_KLASORU: /veri/medya
+    volumes:
+      - ../ihaleler.db:/uygulama/ihaleler.db:ro
+      - medya:/veri/medya
+    command: sh -c "python sunucu/manage.py isci_kontrol && python sunucu/manage.py procrastinate worker"
+    depends_on: {db: {condition: service_healthy}}
+
+volumes:
+  ihale_pgdata:
+  medya:

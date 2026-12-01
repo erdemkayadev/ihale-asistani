@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "allauth.headless",                                               # arayüzsüz (API) kimlik uçları
     "allauth.usersessions",                                           # oturum kaydı (token iptali)
     "ninja",                                                          # API çatısı
+    "corsheaders",                                                    # web sitesinden (başka alan adı) istek izni
     "procrastinate.contrib.django",                                   # iş kuyruğu (PostgreSQL üzerinde)
     "ortak",                                                          # ortak taban model, yetki yardımcıları
     "hesaplar",                                                       # kullanıcı modeli
@@ -49,7 +50,10 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "ortak.izleme.IstekKaydi",                                        # istek kimliği + kayıt (gövdesiz)
     "django.middleware.security.SecurityMiddleware",                  # güvenlik başlıkları
+    "whitenoise.middleware.WhiteNoiseMiddleware",                     # panel CSS/JS dosyaları (nginx gerekmeden)
+    "corsheaders.middleware.CorsMiddleware",                          # CORS (CommonMiddleware'den önce)
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -124,3 +128,22 @@ SORU_UZUNLUGU = 500                                                   # soru en 
 
 TAKILI_DAKIKA = 10                                                    # bu kadar dakika bekleyen cevap hata sayılır
 KALICI_SILME_GUN = 30                                                 # silinen kayıtlar bu kadar gün sonra kalıcı silinir
+
+HIZ_SORU = "10/m"                                                     # kullanıcı başına dakikada en çok 10 soru
+HIZ_BELGE = "10/m"                                                    # kullanıcı başına dakikada en çok 10 yükleme
+CORS_ALLOWED_ORIGINS = env.list("CORS_IZINLI", default=[])            # web sitesi adresleri (üretimde .env)
+CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS                           # yönetim paneli formları için
+CORS_ALLOW_HEADERS = ("accept", "content-type", "x-session-token")    # API başlıkları
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"duz": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"konsol": {"class": "logging.StreamHandler", "formatter": "duz"}},
+    "loggers": {
+        "istek": {"handlers": ["konsol"], "level": "INFO", "propagate": True},       # istek satırları
+        "sohbet": {"handlers": ["konsol"], "level": "INFO", "propagate": True},      # işçi hataları
+        "belgeler": {"handlers": ["konsol"], "level": "INFO", "propagate": True},
+    },
+    "root": {"handlers": ["konsol"], "level": "WARNING"},
+}

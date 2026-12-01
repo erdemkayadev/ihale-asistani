@@ -5,6 +5,7 @@ from django.utils import timezone                                     # yumuşak
 from ninja import File, Router, Status                                # dosya yükleme
 from ninja.files import UploadedFile
 
+from ortak.hiz import belge_siniri                                    # hız sınırı
 from ortak.yetki import ApiHatasi, bulunamadi                         # hatalar
 
 from . import isleme
@@ -29,7 +30,7 @@ def yukleme_al(request, belge_id):
     return y
 
 
-@yonlendirici.post("/belgeler", response={200: dict, 202: dict})
+@yonlendirici.post("/belgeler", response={200: dict, 202: dict}, throttle=belge_siniri())
 def belge_yukle(request, dosya: UploadedFile = File(...)):
     if dosya.size and dosya.size > isleme.MAKS_BAYT:                 # okumadan önce boyut
         raise ApiHatasi("dosya_gecersiz", "Dosya 10 MB'tan büyük.", 422)

@@ -1,6 +1,6 @@
 """API kökü: /api/v1. Bütün uçlar varsayılan olarak giriş ister."""
 from ninja import NinjaAPI                                            # API çatısı
-from ninja.errors import AuthenticationError, ValidationError         # 401 ve 422 hataları
+from ninja.errors import AuthenticationError, Throttled, ValidationError   # 401, 429 ve 422 hataları
 
 from ortak.yetki import ApiHatasi, hata, oturum                       # kimlik + hata biçimi
 
@@ -15,6 +15,11 @@ def _api_hatasi(request, e):
 @api.exception_handler(AuthenticationError)
 def _giris_gerekli(request, e):
     return hata("giris_gerekli", "Giriş yapmanız gerekiyor.", 401)    # token yok / geçersiz / doğrulanmamış
+
+
+@api.exception_handler(Throttled)
+def _cok_istek(request, e):
+    return hata("cok_istek", "Çok sık istek gönderildi, biraz bekleyip tekrar deneyin.", 429)
 
 
 @api.exception_handler(ValidationError)
