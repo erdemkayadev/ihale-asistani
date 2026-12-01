@@ -16,12 +16,14 @@ MESAJ_SAYFA = 50                                                      # mesaj li
 class SohbetCikti(Schema):
     id: uuid.UUID
     baslik: str
+    belge: str | None                                                 # bağlı şartname (BelgeYukleme id)
     olusturma: str
     guncelleme: str
 
 
 class SohbetGirdi(Schema):
     baslik: str | None = None
+    belge: uuid.UUID | None = None                                    # gönderilmezse değişmez; null gönderilirse kaldırılır
 
 
 class MesajCikti(Schema):
@@ -35,7 +37,7 @@ class MesajCikti(Schema):
 
 
 def sohbet_cikti(s):
-    return {"id": s.id, "baslik": s.baslik, "olusturma": s.olusturma.isoformat(), "guncelleme": s.guncelleme.isoformat()}
+    return {"id": s.id, "baslik": s.baslik, "belge": str(s.belge_id) if s.belge_id else None, "olusturma": s.olusturma.isoformat(), "guncelleme": s.guncelleme.isoformat()}
 
 
 def mesaj_cikti(m):
@@ -79,7 +81,14 @@ def sohbet_guncelle(request, sohbet_id: uuid.UUID, girdi: SohbetGirdi):
     s = sohbet_al(request, sohbet_id)
     if girdi.baslik is not None:
         s.baslik = girdi.baslik.strip()[:120]
-        s.save(update_fields=["baslik", "guncelleme"])
+    if "belge" in girdi.model_fields_set:                             # belge alanı gönderildiyse (null = kaldır)
+        s.belge = None
+        if girdi.belge is not None:
+            from belgeler.models import BelgeYukleme                  # sadece kendi, silinmemiş yüklemesi
+            s.belge = BelgeYukleme.objects.filter(id=girdi.belge, kullanici=request.auth).first()
+            if s.belge is None:
+                raise bulunamadi()
+    s.save(update_fields=["baslik", "belge", "guncelleme"])
     return sohbet_cikti(s)
 
 
@@ -140,6 +149,8 @@ def _mesaj_baslat(request, sohbet_id, metin):
         raise ApiHatasi("kota_doldu", "Bu ayki soru hakkınız doldu.", 429)
     if s.mesajlar.filter(rol="assistant", durum__in=("bekliyor", "isleniyor")).exists():
         raise ApiHatasi("mesaj_bekliyor", "Önceki sorunun cevabı hazırlanıyor, lütfen bekleyin.", 409)
+    if s.belge_id and s.belge.silindi is None and s.belge.icerik.durum != "hazir":
+        raise ApiHatasi("belge_hazir_degil", "Şartname henüz hazır değil ya da okunamadı.", 409)
     metin = metin[:settings.SORU_UZUNLUGU]                            # çok uzun soruyu kes
     soru = Mesaj.objects.create(sohbet=s, rol="user", metin=metin)
     cevap = Mesaj.objects.create(sohbet=s, rol="assistant", durum="bekliyor")

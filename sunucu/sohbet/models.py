@@ -15,6 +15,8 @@ class GorunurSohbetler(models.Manager):
 class Sohbet(TabanModel):
     kullanici = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="sohbetler")
     baslik = models.CharField(max_length=120, blank=True)             # ilk sorudan kısaltılır, değiştirilebilir
+    belge = models.ForeignKey("belgeler.BelgeYukleme", null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="sohbetler")                   # sohbete bağlı şartname
     silindi = models.DateTimeField(null=True, blank=True, db_index=True)   # yumuşak silme zamanı
 
     objects = GorunurSohbetler()                                      # uçlar bunu kullanır

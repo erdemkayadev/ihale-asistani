@@ -53,7 +53,8 @@ def gecmis(sohbet, haric):
 def _al(mesaj_id):
     """İşlenecek asistan mesajını kilitleyip 'isleniyor' yapar. Yoksa ya da bitmişse None (idempotent)."""
     with transaction.atomic():
-        m = Mesaj.objects.select_for_update().select_related("sohbet").filter(id=mesaj_id, rol="assistant").first()
+        m = (Mesaj.objects.select_for_update(of=("self",)).select_related("sohbet__belge__icerik", "sohbet__kullanici")
+             .filter(id=mesaj_id, rol="assistant").first())
         if m is None or m.durum not in ("bekliyor", "isleniyor"):
             return None                                               # hesap silinmiş ya da iş zaten bitmiş
         m.durum = "isleniyor"
@@ -66,7 +67,7 @@ def _soru_mesaji(m):
     return m.sohbet.mesajlar.filter(rol="user", olusturma__lte=m.olusturma).order_by("-olusturma").first()
 
 
-def _isle(mesaj_id, cagir, belge_sha=None):
+def _isle(mesaj_id, cagir):
     """Ortak işleyiş: mesajı al, çekirdeği sayaçla çağır, sonucu ve kullanımı yaz."""
     m = _al(mesaj_id)
     if m is None:
@@ -80,7 +81,7 @@ def _isle(mesaj_id, cagir, belge_sha=None):
         m.veri = sonuc
         m.metin = sonuc.get("cevap", "")
         m.iz = {"araclar": sonuc.get("araclar", []), "model": os.getenv("MODEL"), "cekirdek": cekirdek_surumu(),
-                "son_bulten": son_bulten(), "belge_sha256": belge_sha}
+                "son_bulten": son_bulten(), "belge_sha256": getattr(m, "iz_belge", None)}
         if sonuc.get("hata"):                                         # OpenAI hatası: sade mesaj + hak iadesi
             m.durum, m.hata_kodu, m.hak_iade = "hata", str(sonuc["hata"])[:40], True
         else:
@@ -95,11 +96,40 @@ def _isle(mesaj_id, cagir, belge_sha=None):
         servis.yaz(cagrilar, kullanici, "soru", mesaj=m)              # token ve maliyet
 
 
+_belgeler = {}                                                        # süreç içi belge önbelleği: (içerik id, güncelleme) -> belge
+BELGE_ONBELLEK = 8                                                    # en çok kaç şartname bellekte
+
+
+def belge_onbellegi_temizle():
+    _belgeler.clear()
+
+
+def belge_getir(sohbet):
+    """Sohbetin şartnamesi (çekirdeğin beklediği sözlük) ya da None. Ad = kullanıcının kendi dosya adı."""
+    y = sohbet.belge
+    if y is None or y.silindi is not None or y.icerik.durum != "hazir":
+        return None
+    ic = y.icerik
+    anahtar = (ic.id, ic.guncelleme)                                  # içerik değişince (kart yenilendi) yeniden kur
+    if anahtar not in _belgeler:
+        import rag                                                    # çekirdek
+        from belgeler.arama import PgArama
+        if len(_belgeler) >= BELGE_ONBELLEK:
+            _belgeler.pop(next(iter(_belgeler)))                      # en eskiyi at
+        _belgeler[anahtar] = rag.belge_yukle(ic.kayit, None if ic.tam else PgArama(ic.id))
+    belge = dict(_belgeler[anahtar])                                  # sığ kopya: ad hesaba göre
+    belge["ad"] = y.ad
+    return belge
+
+
 def soru_isle(mesaj_id):
-    """Kullanıcı sorusunu ajan.sor ile cevaplar."""
+    """Kullanıcı sorusunu ajan.sor ile cevaplar (sohbete bağlı şartname varsa onunla)."""
     def cagir(m):
         soru = _soru_mesaji(m)
-        return ajan.sor(soru.metin, gecmis(m.sohbet, haric=[m.id, soru.id]), None)
+        belge = belge_getir(m.sohbet)
+        if belge is not None:
+            m.iz_belge = m.sohbet.belge.icerik.sha256                 # güven izine yazılacak
+        return ajan.sor(soru.metin, gecmis(m.sohbet, haric=[m.id, soru.id]), belge)
     _isle(mesaj_id, cagir)
 
 
