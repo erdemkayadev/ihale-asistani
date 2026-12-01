@@ -31,7 +31,7 @@
 
 ---
 
-### Görev 1: Kullanım sayacı (`kullanim.py`) ve çekirdek bağlantıları
+### Task 1: Kullanım sayacı (`kullanim.py`) ve çekirdek bağlantıları
 
 **Files:**
 - Create: `kullanim.py`, `testler/__init__.py`, `testler/test_kullanim.py`, `pytest.ini` (kök; `testpaths = testler`), `gelistirme_gereksinimleri.txt` (`pytest`)
@@ -70,7 +70,7 @@ def test_embedding_al_gruplar(monkeypatch):    # 250 metin -> 3 istek, 3 Cagri, 
 - [ ] **Adım 4:** testler PASS; ardından çekirdek gerileme: `kural_testi_yerel.py`, `mevzuat_testi_yerel.py`, `firma_testi.py` geçer.
 - [ ] **Adım 5:** Commit: `git add kullanim.py testler pytest.ini gelistirme_gereksinimleri.txt ajan.py rag.py mevzuat.py && git commit -m "Çekirdek: kullanım sayacı (kullanim.py)"`
 
-### Görev 2: Belgenin saklanabilir hâli (`rag.py`)
+### Task 2: Belgenin saklanabilir hâli (`rag.py`)
 
 **Files:**
 - Modify: `rag.py` (`belge_hazirla`, yeni fonksiyonlar)
@@ -99,7 +99,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 4:** PASS + `toplu_kontrol.py | grep "İş deneyim belgesi:"` çıktısı değişmedi (CLAUDE.md'deki beklenen listeyle aynı).
 - [ ] **Adım 5:** Commit: `Çekirdek: belge kaydı/yükleme (API için saklanabilir belge)`
 
-### Görev 3: Django iskeleti ve özel kullanıcı modeli
+### Task 3: Django iskeleti ve özel kullanıcı modeli
 
 **Files:**
 - Create: `sunucu/manage.py` (başta `os.chdir(PROJE_KOKU)` + `sys.path.insert(0, PROJE_KOKU)`), `sunucu/ayarlar/{__init__,taban,gelistirme,uretim,test}.py`, `sunucu/ayarlar/urls.py`, `sunucu/ayarlar/wsgi.py`, `sunucu/hesaplar/{models,admin,apps}.py`, `sunucu/requirements.txt` (sabit sürümler), `sunucu/pytest.ini` (`DJANGO_SETTINGS_MODULE = ayarlar.test`), `sunucu/testler/test_kullanici.py`, `sunucu/ortak/models.py` (`TabanModel`: `id` UUID, `olusturma`, `guncelleme`)
@@ -115,7 +115,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 5:** PASS; `../.venv/Scripts/python.exe manage.py check` temiz.
 - [ ] **Adım 6:** Commit: `API: Django iskeleti ve kullanıcı modeli`
 
-### Görev 4: Kimlik (allauth headless) + `/api/v1/ben`
+### Task 4: Kimlik (allauth headless) + `/api/v1/ben`
 
 **Files:**
 - Create: `sunucu/api.py` (Ninja `NinjaAPI(urls_namespace="api", version="1")`, ortak hata işleyici), `sunucu/ortak/yetki.py`, `sunucu/hesaplar/api.py`, `sunucu/testler/test_kimlik.py`
@@ -133,7 +133,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 2:** FAIL. **Adım 3:** Uygula. **Adım 4:** PASS + `manage.py check`.
 - [ ] **Adım 5:** Commit: `API: allauth headless kimlik (kodla doğrulama/sıfırlama) ve /ben`
 
-### Görev 5: Kullanım ve kota modelleri
+### Task 5: Kullanım ve kota modelleri
 
 **Files:**
 - Create: `sunucu/kullanim/{models,servis,admin,apps}.py`, `sunucu/testler/test_kullanim_servis.py`
@@ -149,7 +149,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 1: Başarısız testler:** `test_maliyet_onbellekli` (1000 girdi/800 önbellek/50 çıktı, fiyat 1/5/0.05 → `0.000490`), `test_maliyet_fiyatsiz_none`, `test_maliyet_token_yok_none`, `test_eski_fiyat_tarihe_gore`, `test_varsayilan_kota`, `test_ay_araligi_istanbul` (31 Aralık 23:30 İstanbul → Aralık), `test_eksik_fiyatlar`.
 - [ ] **Adım 2-4:** FAIL → uygula → PASS. **Adım 5:** Commit: `API: kullanım/kota modelleri ve maliyet hesabı`
 
-### Görev 6: Sohbet ve mesaj modelleri + sohbet uçları
+### Task 6: Sohbet ve mesaj modelleri + sohbet uçları
 
 **Files:**
 - Create: `sunucu/sohbet/{models,api,admin,apps}.py`, `sunucu/testler/test_sohbet.py`
@@ -162,7 +162,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 1: Başarısız testler:** CRUD akışı; `test_baska_hesap_404` — B kullanıcısı A'nın sohbeti için GET/PATCH/DELETE/mesajlar ve A'nın mesajı için `GET /mesajlar/{id}` → hepsi 404 (tek tek); `test_silinen_listede_yok`; `test_hesap_silinince_sohbetler_gider`; `test_iz_yanitta_yok`.
 - [ ] **Adım 2-4.** **Adım 5:** Commit: `API: sohbet ve mesaj`
 
-### Görev 7: İş kuyruğu + soru akışı + kota
+### Task 7: İş kuyruğu + soru akışı + kota
 
 **Files:**
 - Create: `sunucu/isler.py`, `sunucu/sohbet/kopru.py`, `sunucu/testler/test_soru_akisi.py`
@@ -185,7 +185,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 2-4.** Ayrıca: `../.venv/Scripts/python.exe manage.py procrastinate schema --apply` geliştirme DB'sinde çalışır.
 - [ ] **Adım 5:** Commit: `API: iş kuyruğu, soru akışı ve kota`
 
-### Görev 8: Şartname yükleme + ortak içerik
+### Task 8: Şartname yükleme + ortak içerik
 
 **Files:**
 - Create: `sunucu/belgeler/{models,api,admin,apps,isleme}.py`, `sunucu/testler/test_belgeler.py`
@@ -204,7 +204,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
   `test_yukle_isle_hazir`; `test_iki_hesap_tek_isleme` (A ve B aynı dosya → kart sahtesi 1 kez çağrıldı, iki `BelgeYukleme`, B'nin yanıt anahtarları A'nınkiyle aynı, `Kullanim` sadece A'da); `test_esz_ayni_dosya_tek_is` (`TransactionTestCase`, iki iş parçacığı); `test_ayni_hesap_tekrar_kota_dusmez`; `test_belge_kotasi`; `test_imza_yanlis_422` (`.pdf` uzantılı düz metin); `test_10mb_ustu_422`; `test_tarali_pdf_hata` (`rag.belge_hazirla` → None sahte); `test_hata_sonrasi_yeniden_dener`; `test_kucuk_belgede_embedding_yok` (`tam=True` → `embedding_al` çağrılmadı); `test_buyuk_belgede_parcalar` (`rag.TAM_SINIR` düşürülür → parça sayısı = bölüm sayısı); `test_baska_hesabin_belgesi_404`.
 - [ ] **Adım 2-4.** **Adım 5:** Commit: `API: şartname yükleme, ortak içerik önbelleği`
 
-### Görev 9: Sohbete belge bağlama ve pgvector araması
+### Task 9: Sohbete belge bağlama ve pgvector araması
 
 **Files:**
 - Create: `sunucu/belgeler/arama.py`, `sunucu/testler/test_belge_sohbet.py`
@@ -219,7 +219,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 1: Başarısız testler:** `test_baska_hesabin_belgesi_baglanamaz_404`; `test_hazir_olmayan_belge_409`; `test_sor_belgeyle_cagrilir` (sahte `ajan.sor` aldığı `belge["ad"]` ve `bolumler` sayısını kontrol eder); `test_pgarama_en_yakin` (3 parçaya elle vektör yaz, sahte `embedding_al` → beklenen sıra); `test_iz_belge_sha256`.
 - [ ] **Adım 2-4.** **Adım 5:** Commit: `API: sohbet-belge bağlantısı ve pgvector araması`
 
-### Görev 10: Bildirim modelleri, yönetim paneli, temizlik işleri
+### Task 10: Bildirim modelleri, yönetim paneli, temizlik işleri
 
 **Files:**
 - Create: `sunucu/bildirim/{models,admin,apps}.py`, `sunucu/testler/test_temizlik.py`
@@ -233,7 +233,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 1: Başarısız testler:** `test_takili_mesaj_hata_ve_iade`; `test_yeni_isleniyor_dokunulmaz`; `test_kalici_temizlik_30_gun`; `test_paylasilan_icerik_silinmez` (A sildi, B hâlâ kullanıyor); `test_olay_anahtar_benzersiz`; `test_bildirim_tekil`; `test_eksik_fiyat_isci_durur`; `test_admin_sayfalari_acilir` (superuser ile her admin listesi 200).
 - [ ] **Adım 2-4.** **Adım 5:** Commit: `API: bildirim modelleri, yönetim paneli, temizlik işleri`
 
-### Görev 11: Üretim ayarları, Docker, yedek
+### Task 11: Üretim ayarları, Docker, yedek
 
 **Files:**
 - Create: `docker/Dockerfile` (python:3.13-slim, WORKDIR = proje kökü kopyası), `docker/compose.yml` (`db` pgvector/pgvector:pg18 + birim, `web` gunicorn `ayarlar.wsgi`, `isci` `manage.py isci_kontrol && manage.py procrastinate worker`), `docker/yedek.sh` (`pg_dump -Fc` günlük, 14 gün sakla), `docker/README.md` (kurulum: .env alanları, `migrate`, `procrastinate schema --apply`, mevzuat tablolarının `pg_dump`/`pg_restore` ile taşınması, `ihaleler.db` salt okunur bağlama), `sunucu/testler/test_uretim.py`
@@ -244,7 +244,7 @@ for soru in ("iş deneyim belgesi", "geçici teminat", "teklif geçerlilik süre
 - [ ] **Adım 2-4.** Ayrıca yerelde: `docker compose -f docker/compose.yml build` başarılı.
 - [ ] **Adım 5:** Commit: `API: üretim ayarları, Docker, yedek betiği`
 
-### Görev 12: Bağımsız doğrulama (proje kuralı)
+### Task 12: Bağımsız doğrulama (proje kuralı)
 
 - [ ] **Adım 1:** Tüm testler: `.venv/Scripts/python.exe -m pytest testler -q`, `cd sunucu && ../.venv/Scripts/python.exe -m pytest -q`, `kural_testi_yerel.py`, `mevzuat_testi_yerel.py`, `firma_testi.py`, `toplu_kontrol.py`.
 - [ ] **Adım 2:** İki arka plan alt ajanı (opus): (a) zorlayıcı test — hesap izolasyonu (her uç nokta, UUID tahmini), eşzamanlılık, bozuk/kötü niyetli dosya (zip bombası, şifreli PDF, sahte uzantı), kota sınırları ve ay dönümü, token iptali, büyük/Türkçe/boş girdiler; OpenAI'ye istek YASAK, sahteler zorunlu; (b) kod inceleme — `git diff ab43abb..HEAD`.
