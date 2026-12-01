@@ -1141,8 +1141,9 @@ if kos("sinir"):
     # N1) ölçü/sayaç sözcüklü sayı tutar değil
     for m_ in ["ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 36500 öğün", "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 25000 metrekare",
                "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon ve 12000 kişilik yemek", "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 12345 adet",
-               "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 12 bin kişilik yemek"]:
+               ]:
         tam(m_, [4100000, 4300000])
+    assert G(["ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 12 bin kişilik yemek"], B)["_soru"]   # 3. tur: birimli tutar atılmaz, sorulur
     # N2) sorudaki eleme sözcüğü eleme bildirimi değil
     for m_ in ["ym 100 bin teklifler 44 bin 48 bin 55 bin. Aşırı düşük teklif reddedilir mi?",
                "ym 100 bin teklifler 44 bin 48 bin 55 bin, kaç teklif değerlendirme dışı kalır",
@@ -1164,7 +1165,41 @@ if kos("sinir"):
     tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, en düşük teklif 44 bin", [44000, 48000, 55000])
     tam("ym 5 milyon teklif listesi 4100000, 4300000", [4100000, 4300000])
     tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, yetersiz bilgi varsa sorun mu", [44000, 48000, 55000])   # koşul: bildirim değil
-    tam("ym 600 bin teklifler 450 bin 520 bin 530 bin, 450 bin teklif sahibi açıklama yapamazsa elenecek", [450000, 520000, 530000])   # atıf
+    assert G(["ym 600 bin teklifler 450 bin 520 bin 530 bin, 450 bin teklif sahibi açıklama yapamazsa elenecek"], B)["_soru"]   # 3. tur: geri atıfsız "teklif sahibi" sorulur
+    tam("ym 600 bin teklifler 450 bin 520 bin 530 bin, bu 450 bin teklif sahibi açıklama yapamazsa elenecek", [450000, 520000, 530000])   # "bu": atıf
     tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin elendi 48 bin ise geçerli", [48000, 55000], [44000])   # "ise" koşul değil
     tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, 70 bin teklif veren firma elendi", [44000, 48000, 55000], [70000])   # eleme atıftan önce
+    # ---- Task 5 inceleme 3. tur: sezgi hiçbir değeri sessizce atamaz / birleştiremez ----
+    L3 = "ym 100 bin teklifler 44 bin 48 bin 55 bin, "
+    # C1) resmî geçmiş / bildirme kipleri eleme bildirimidir
+    for son_ in ["bir teklif elenmiştir", "teklifin biri reddedilmiştir", "bir istekli yeterlik alamamıştır",
+                 "bir firmanın teminatı yetersizdir", "teklifin biri reddedildi", "bir teklif değerlendirme dışı bırakılmıştır"]:
+        assert G([L3 + son_], B)["_soru"], son_                    # bağlanmamış eleme bildirimi: hangisi?
+    for son_ in ["44 bin teklif elenmiştir", "44 bin teklif reddedilmiştir", "44 bin teklif değerlendirmeye alınmamıştır",
+                 "44 bin teklifin teminatı yetersizdir", "44 bin teklif elenecek", "44 bin teklif değerlendirme dışı bırakılacak",
+                 "44 bin teklif değerlendirme dışı kaldı", "44 bin teklif sahibinin teminatı eksikti"]:
+        tam(L3 + son_, [48000, 55000], [44000])
+    g = G([L3 + "44 bin teklif geçersiz sayılır"], B)              # geniş zaman + tutar: şüpheli ya da soru, asla sessiz geçerli
+    assert g["_soru"] or g["supheli"] == [D(44000)], g
+    tam(L3 + "aşırı düşük teklif reddedilir", [44000, 48000, 55000])   # genel kural cümlesi (tutarsız): bildirim değil
+    # C2) ölçü sözcüğü para birimli tutarı atamaz
+    tam("ym 5 milyon teklifler 4,1 milyon, 4,3 milyon, 4,5 milyon yıllık", [4100000, 4300000, 4500000])
+    tam("ym 5 milyon teklifler 4,1 milyon 4,3 milyon aylık bedel", [4100000, 4300000])
+    tam("ym 5 milyon, teklifler 4,1 milyon kalemler hariç 4,3 milyon", [4100000, 4300000])
+    g = G(["ym 5 milyon, teklifimiz 4,1 milyon personel giderleri dahil, teklifler 4,3 milyon 4,5 milyon"], B)
+    assert g["benim"] == D(4100000) and g["ym"] == D(5000000) and not g["_soru"], g
+    for m_ in ["ym 5 milyon personel hizmeti, teklifler 4,1 milyon 4,3 milyon", "ym 5 milyon araç kiralama, teklifler 4,1 milyon 4,3 milyon"]:
+        g = tam(m_, [4100000, 4300000]); assert g["ym"] == D(5000000), g
+    # I1) yeni istekli / geri atıfsız "veren": birleştirme yok
+    g = G(["ym 100 bin teklifler 44 bin 48 bin, ayrıca 44 bin veren bir firma daha vardı"], B)
+    assert g["_soru"] or g["teklifler"] == [D(44000), D(48000), D(44000)], g
+    assert G(["ym 100 bin teklifler 44 bin 48 bin 55 bin, ayrıca 47 bin veren bir firma daha vardı"], B)["teklifler"] == \
+        [D(44000), D(48000), D(55000), D(47000)]
+    assert G([L3 + "60 bin veren firma"], B)["_soru"]                 # listede yok: yeni mi?
+    assert G([L3 + "en düşük teklif 40 bin"], B)["_soru"]             # "en düşük" listede yok: çelişki
+    tam(L3 + "en düşük teklif 44 bin elendi", [48000, 55000], [44000])
+    # M1) gerekçe cümleciği ikinci eleme değil; "geçerli değil" eleme
+    tam(L3 + "44 bin teklif yeterlik alamadığı için elendi", [48000, 55000], [44000])
+    tam(L3 + "44 bin teklif geçerli değil", [48000, 55000], [44000])
+    tam(L3 + "44 bin teklif geçerli sayılmadı", [48000, 55000], [44000])
     print("sinir: hepsi geçti")
