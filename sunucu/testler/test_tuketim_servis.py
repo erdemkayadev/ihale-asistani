@@ -84,3 +84,11 @@ def test_kullanici_silinince_kullanim_kalir(terra):
     servis.yaz([Cagri("ajan", "gpt-6.1-terra", 10, 0, 1)], u, "soru")
     u.delete()
     assert Kullanim.objects.get().kullanici is None                   # istatistik kalır, kişi bağı kalkar
+
+
+def test_yaz_mesaja_bagli(terra):
+    from sohbet.models import Mesaj, Sohbet                           # mesaj bağı
+    u = get_user_model().objects.create_user(email="a@x.com", password="Guclu-sifre-2026")
+    m = Mesaj.objects.create(sohbet=Sohbet.objects.create(kullanici=u), rol="assistant")
+    servis.yaz([Cagri("ajan", "gpt-6.1-terra", 10, 0, 1)], u, "soru", mesaj=m)
+    assert Kullanim.objects.get().mesaj == m

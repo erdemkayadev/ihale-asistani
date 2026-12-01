@@ -25,3 +25,7 @@ def _gecersiz(request, e):
 from hesaplar.api import yonlendirici as hesap_yonlendirici           # noqa: E402  hesap uçları
 
 api.add_router("/", hesap_yonlendirici)
+
+from sohbet.api import yonlendirici as sohbet_yonlendirici          # noqa: E402  sohbet uçları
+
+api.add_router("/", sohbet_yonlendirici)

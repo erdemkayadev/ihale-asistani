@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "ortak",                                                          # ortak taban model, yetki yardımcıları
     "hesaplar",                                                       # kullanıcı modeli
     "tuketim",                                                        # model kullanımı, maliyet, kota
+    "sohbet",                                                         # sohbetler ve mesajlar
 ]
 
 MIDDLEWARE = [
