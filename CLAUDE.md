@@ -185,7 +185,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Ortak içerikte belge adı nötr ("belge"); modele her hesabın KENDİ dosya adı gider (sızıntı olmasın).
 - Durum (2026-12-02): 12 görev + alt ajan düzeltmeleri commit'li (dal `api-omurga`, son 802adde). API 129/129,
   çekirdek pytest 25/25, kural/mevzuat/firma/bağlantı yerel testleri geçti, Docker imajı derlendi (check --deploy temiz).
-  Terra ui_testi 10/10 (~$0,3). Dal GitHub'a gönderildi; PR tarayıcıdan açılacak / açıldı (main'e birleştirme Erdem'de).
+  Terra ui_testi 10/10 (~$0,3). PR #1 ile main'e BİRLEŞTİRİLDİ (2026-12-02, 523fdb2), push edildi.
   Gerçek modelle uçtan uca API denemesi (2026-12-02): kayıt -> şartname (s02) -> 2 soru, hepsi doğru, toplam ~$0,050
   (kart Terra $0,023; şartname sorusu ilk kez $0,025 [sartname_cevabi 2 çağrı: önbelleksiz + önbellekli], veri sorusu
   Luna ~$0,001). gh kuruldu (C:\Program Files\GitHub CLI\gh.exe), `gh auth login` Erdem yapacak.
