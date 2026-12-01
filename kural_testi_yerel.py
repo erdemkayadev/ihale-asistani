@@ -1444,3 +1444,96 @@ if kos("sinir"):
     assert r["soru_sor"] and "Malzemeli" in r["soru_sor"] and not RAKAM.search(r["cevap"]), r["cevap"]
     mevzuat._model_cevabi = eski_model
     print("sinir: hepsi geçti")
+
+
+# ---------- Sınır değer: alt ajan bulguları (zorlayıcı test + kod inceleme, 2026-12-01) ----------
+if kos("sinir_ajan"):
+    import re                                                       # rakam arama
+    from decimal import Decimal as D                                # kesin ondalık
+    import sinir, mevzuat, mevzuat_db, kurallar                     # test edilen modüller
+    db = mevzuat_db.baglan()                                        # mevzuat veritabanı
+    B = date(2026, 12, 1)                                           # sabit bugün
+    G = sinir.girdiler                                              # girdi okuyucu
+    mevzuat._json_iste = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None, "dayanaklar": [],
+                                          "eksik_bilgi": None}      # sahte model
+    eski_model = mevzuat._model_cevabi                              # model yolu (embedding ücretli) kesilir
+    mevzuat._model_cevabi = lambda *a, **k: {"bulundu": False, "cevap": "MODEL_YOLU", "sonuc": None, "kaynaklar": [],
+                                             "soru_sor": None}
+    RAKAM = re.compile(r"\d{1,3}(?:\.\d{3})+,\d{2} TL")             # cevapta TL tutarı
+
+    def sc(soru, *onceki):                                          # onceki: önceki kullanıcı mesajları, yeniden eskiye
+        return mevzuat.mevzuat_cevapla(soru, bugun=B, kullanici_metni=soru, kullanici_metinleri=[soru, *onceki], db=db)
+
+    # K1: mesaj "... <son tutar> sınır değer" diye bitince son teklif düşmemeli
+    for son in ["sınır değer", "sınır değeri", "sınır değer.", "sınır değer hesaplar mısın"]:
+        g = G([f"yapım işi bina ym 5 milyon N 1,00 teklifler 3,9 milyon 4,2 milyon 4,5 milyon {son}"], B)
+        assert g["teklifler"] == [D(3900000), D(4200000), D(4500000)] and not g["_soru"], (son, g)
+    g = G(["ym 1 milyon teklifler 700 bin 800 bin 900 bin, sınır değer 650 bin çıktı"], B)   # SD etiketi: teklif değil
+    assert D(650000) not in g["teklifler"], g
+    # K2: madde numarası teklif sayılmamalı
+    g = G(["yapım N 1,00 ym 100 bin teklifler 44 bin 48 bin madde 59 55 bin"], B)
+    assert D(59000) not in g["teklifler"] and (g["_soru"] or g["teklifler"] == [D(44000), D(48000), D(55000)]), g
+    # K3: personele dayalı olumsuzluğu cümle içinde de okunmalı; soru biçimi belirsiz
+    for m in ["personele dayalı bir ihale değil", "personel çalıştırılmasına dayalı hizmet alımı değildir",
+              "personel çalıştırılmasına dayalı sayılmaz", "personele dayalı olmayan bir iş"]:
+        assert sinir.personel_mi(kurallar.sade(m)) is False, m
+    for m in ["personele dayalı değil miydi", "personele dayalı, değil mi?", "personele dayalı mıydı"]:
+        assert sinir.personel_mi(kurallar.sade(m)) is None, m
+    assert sinir.personel_mi(kurallar.sade("personel çalıştırılmasına dayalı hizmet alımı")) is True
+    # K4: dönem dışı ilan ipucu varken 2026 R'si kullanılmamalı (rakam yok)
+    H = "hizmet alımı Diğer Hizmetler bakım onarım personele dayalı değil ym 1 milyon teklifler 700 bin 800 bin 900 bin "
+    for ek in ["ilanı 20 Ocak'ta yapıldı sınır değer ne", "2025 ihalesi sınır değer ne",
+               "geçen yıl ilan edilen ihale sınır değer ne", "ocak ayında ilan edildi sınır değer ne"]:
+        r = sc(H + ek)
+        assert "663.000,00" not in r["cevap"] and "641.666,67" not in r["cevap"], (ek, r["cevap"])
+    # K5: "temizliği / eğitimi" asıl işi gösterir; başka grubun adı geçiyor diye o R seçilmemeli
+    for m, yanlis in [("mühendislik fakültesi temizliği", "Mühendislik Hizmetleri"),
+                      ("bilgisayar dersi eğitimi", "Bilgisayar Sistemlerine Yönelik Hizmetler"),
+                      ("araç kiralama şirketinin binasının temizliği", "Araç Kiralama Hizmetleri")]:
+        assert sinir.r_grubu(kurallar.sade(m)) != [yanlis], (m, sinir.r_grubu(kurallar.sade(m)))
+    # Ö: sıra numarası, saat, madde numarası tutara yapışmamalı (gereksiz soru / yanlış zincir)
+    Y = "yapım bina N 1,00 "
+    for m, beklenen in [(Y + "ym 5 milyon 1. firma 4,1 milyon 2. firma 4,3 milyon 3. firma 4,6 milyon sınır değer ne",
+                         [D(4100000), D(4300000), D(4600000)]),
+                        (Y + "ym 100 bin teklifler 1) 44 bin 2) 48 bin 3) 55 bin sınır değer ne", [D(44000), D(48000), D(55000)]),
+                        (Y + "ym 100 bin saat 10.30'da açılan ihalede teklifler 44 bin 48 bin 55 bin sınır değer ne",
+                         [D(44000), D(48000), D(55000)]),
+                        (Y + "ym 100 bin ihale saat 14:00 teklifler 44 bin 48 bin 55 bin sınır değer ne", [D(44000), D(48000), D(55000)]),
+                        (Y + "ym 100 bin 45.1.1'e göre teklifler 44 bin 48 bin 55 bin sınır değer ne", [D(44000), D(48000), D(55000)]),
+                        (Y + "ym 1,5 milyon tek teklif geldi 1,4 milyon sınır değer ne", [D(1400000)])]:
+        g = G([m], B)
+        assert g["teklifler"] == beklenen and not g["_soru"] and g["ym"] in (D(5000000), D(100000), D(1500000)), (m, g)
+    g = G(["ym 5 milyon teklifler 4.1 milyon, 4,3 milyon"], B)       # "4.1 milyon" ondalık: sıra no değil
+    assert D(4100000) in g["teklifler"] or g["_soru"], g
+    # Ö: "personele dayalı mı?" sorusuna çıplak evet / hayır cevabı (sistem bu soruyu sorduktan sonra)
+    ilk = "temizlik hizmeti ym 1 milyon teklifler 700 bin 800 bin 900 bin sınır değer ne"
+    r = sc(ilk)
+    assert r["soru_sor"] and "personel" in r["soru_sor"], r["cevap"]  # önce personel sorusu
+    for cevap in ["hayır", "hayir", "dayalı değil", "değil", "yok"]:
+        r = sc(cevap, ilk)
+        assert r.get("kural") and "663.000,00" in r["cevap"], (cevap, r["cevap"])
+    r = sc("evet", ilk)                                             # personele dayalı: kâr hariç YM sorulur, 663.000 YOK
+    assert "663.000,00" not in r["cevap"] and r["soru_sor"] and "kâr" in r["soru_sor"].lower(), r["cevap"]
+    r = sc("evet", "yapım işi ym 100 bin teklifler 44 bin 48 bin 55 bin sınır değer ne")   # personel sorulmadı: bağlanmaz
+    assert "MODEL_YOLU" in r["cevap"] or not r.get("kural") or "personel" not in (r.get("soru_sor") or ""), r["cevap"]
+    # Ö1: kodun 4-5 adımlı soru dizisi takipte kopmamalı (tür -> personel -> YM -> R grubu)
+    z = ["sınır değer hesapla", "hizmet alımı", "personele dayalı değil", "ym 1 milyon teklifler 700 bin 800 bin 900 bin",
+         "diğer hizmetler"]
+    r = sc(z[4], *reversed(z[:4]))
+    assert r.get("kural") and "663.000,00" in r["cevap"], r["cevap"]
+    # Ö2: hukuki yol / kapsam dışı sorular sınır değer hesabına girmemeli
+    for m in ["ym 1 milyon teklifimiz 600 bin aşırı düşük açıklama istendi ne yapmalıyım",
+              "ym 1 milyon teklifimiz 600 bin sınır değer altında diye reddedildi itiraz edebilir miyiz",
+              "ym 1 milyon teklifimiz 600 bin sınır değerin altında ret kararı doğru mu"]:
+        assert sinir.sinir_turu(m) is None, m
+    assert not sinir.SD_KONU.search(kurallar.sade("sd kart 32 gb fiyatı"))
+    # Ö4: havalandırma/iklimlendirme C grubu: N 1,00 tahmini ("kanal" geçse bile 1,20 TEK başına değil)
+    assert D("1.20") not in sinir.n_tahmin("havalandırma tesisatı işi") and sinir.n_tahmin("havalandırma kanalı yapımı") != [D("1.20")]
+    # Ö5: teklife ait yüzde yanlış öncül uyarısı doğurmamalı; Ö6: şartname içeriği sorusu kural konusu değil
+    assert mevzuat._dikkat_yuzde(kurallar.sade("teklifimiz ym'nin %35'i sınır değerin altında mıyız"), "yapim") is None
+    assert mevzuat._dikkat_yuzde(kurallar.sade("%20 indirimle teklif verdik sınır değerin altında mıyız"), "hizmet") is None
+    assert mevzuat._dikkat_yuzde(kurallar.sade("sınır değer ym'nin %80'i değil mi"), "hizmet")   # gerçek yanlış öncül
+    assert not mevzuat.kural_konusu_mu("şartnamede N kaç yazıyor, ym 5 milyon teklifler 4,1 milyon 4,3 milyon sınır değer ne")
+    assert mevzuat.kural_konusu_mu("yapım ym 5 milyon teklifler 4,1 milyon 4,3 milyon sınır değer ne")
+    mevzuat._model_cevabi = eski_model
+    print("sinir_ajan: hepsi geçti")

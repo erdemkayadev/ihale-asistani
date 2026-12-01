@@ -515,7 +515,8 @@ def kural_konusu_mu(metin):
         return True
     if esik.esik_turu(metin) and kurallar.tutarlari_bul(metin)[0]:   # eşik/limit + tutar: hesap mümkün
         return True
-    if sinir.sinir_turu(metin) == "hesap" and kurallar.tutarlari_bul(metin)[0]:   # sınır değer + tutar: hesap mümkün
+    if sinir.sinir_turu(metin) == "hesap" and kurallar.tutarlari_bul(metin)[0] \
+            and not SD_SARTNAME.search(kurallar.sade(metin)):       # sınır değer + tutar (şartname içeriği sorulmuyorsa)
         return True
     tem = teminat_turu(metin)                                       # teminat: hesap girdisi kullanıcının mesajındaysa
     if tem == "mektup" and kurallar.TARIH_TAM.search(k) and kurallar.GECERLILIK.search(kurallar.sade(metin)):
@@ -866,6 +867,9 @@ SD_KAR_SORUSU = ("Personel çalıştırılmasına dayalı hizmette sınır değe
 SD_YM_SORUSU = "Yaklaşık maliyeti (ym) yazar mısınız? Sınır değer yaklaşık maliyete göre hesaplanır."
 SD_HIZMET = re.compile(r"\bhizmet\w*")                              # "bakım onarım hizmeti", "Diğer Hizmetler"
 SD_YUZDE = re.compile(r"sinir deger\w*\D{0,60}?(?:%|yuzde)\s*(\d+)|(?:%|yuzde)\s*(\d+)\D{0,40}?sinir deger")   # "%80'i değil mi"
+SD_YUZDE_TEKLIF = re.compile(r"teklif\w*\D{0,30}(?:%|yuzde)|(?:%|yuzde)\s*\d+\W*\w*\s+(?:indirim|tenzilat)\w*")   # yüzde teklife ait
+SD_SARTNAME = re.compile(r"(?:sartname|ilan|dokuman)\w*\s+(?:\w+\s+){0,3}(?:ne|kac|nasil)\b|"
+                         r"(?:sartname|ilan|dokuman)\w*\s+(?:\w+\s+){0,4}yaz\w*")   # "şartnamede N kaç yazıyor": belge gerekir
 SD_R_YAZILAN = re.compile(r"\br\s*(?:katsayi\w*|deger\w*)?\s*(?:=|:)?\s*(0[.,]\d{1,2})(?![\d.,])")   # "R 0,80"
 YAPIM_FORMUL_BAS = date(2017, 1, 25)                                # spec §8.1: bundan önceki yapım ilanında rakam yok
 KONUM_YAZI = {"alti": "sınır değerin ALTINDA", "ustu": "sınır değerin ÜSTÜNDE",   # kullanıcının teklifinin yeri
@@ -901,6 +905,26 @@ def _sinir_turu_tam(metin):
     return t
 
 
+EVET_HAYIR = re.compile(r"^\W*(?:(evet)|hayir|yok|degil\w*|(?:personel\w*\s+)?dayali\s+degil\w*|(?:personel\w*\s+)?(dayali\w*))"
+                        r"\W*$")                                    # çıplak evet / hayır: "personele dayalı mı?" sorusunun cevabı
+                                                                    # (grup 1 ya da 2 doluysa "evet")
+
+
+def _personel_cevabi_mi(kullanilan):
+    """Zincirde "personele dayalı mı?" sorusuna verilmiş çıplak evet/hayır cevabı: True / False / None. Cevap ancak o
+    soru SORULMUŞ olabilirse sayılır: önceki mesajlardan iş türü hizmet ve personel durumu bilinmiyor olmalı (kod soruları
+    sırayla sorar: tür -> personel). Başka bir soruya verilmiş "evet" yanlışlıkla personel cevabı sayılmaz."""
+    for i in range(1, len(kullanilan)):                             # eskiden yeniye: i. mesaj bir cevap mı?
+        m = EVET_HAYIR.match(kurallar.sade(kullanilan[i]))
+        if not m:
+            continue
+        onceki = kullanilan[:i]                                     # cevaptan önceki zincir
+        once_k = " ".join(kurallar.sade(x) for x in onceki)
+        if _sinir_is_turu(onceki)[0] == "hizmet" and sinir.personel_mi(once_k) is None:
+            return bool(m.group(1) or m.group(2))                   # evet / "dayalı" -> True; hayır / değil / yok -> False
+    return None
+
+
 def _sinir_takip_benzeri(metin):
     """Sınır değer sorusuna verilen bilgi cevabı mı ("ym 100 bin teklifler 44 bin 48 bin…", "personele dayalı değil",
     "N 1,00", "diğer hizmetler")? Kendi sorusu ya da başka konusu olan mesaj YENİ sorudur. Tutarlar dışında en çok
@@ -910,7 +934,8 @@ def _sinir_takip_benzeri(metin):
             or sureler.sure_turu(metin) or esik.esik_turu(metin) or esik.kapsam_disi(metin) \
             or sinir.SD_KAPSAM_DISI.search(k) or _sinir_turu_tam(metin):
         return False
-    return bool(kurallar.tutarlari_bul(metin)[0] or is_turu_bul(metin) or "personel" in k or sinir.r_grubu(k)
+    return bool(kurallar.tutarlari_bul(metin)[0] or is_turu_bul(metin) or "personel" in k or EVET_HAYIR.match(k)
+                or sinir.r_grubu(k)
                 or sinir.n_degerleri(k) or sinir.N_100.search(k) or sinir.N_120.search(k) or TUR_IPUCU_SADE.search(k)
                 or sureler.tarihleri_bul(metin))
 
@@ -934,6 +959,9 @@ def _sinir_sahiplenir(metinler):
                 or SD_YUZDE.search(k))                              # "%80'i değil mi": yanlış öncül düzeltilir
 
 
+SD_TAKIP_TUR = 6                                                    # kodun soru dizisi (tür, personel, kâr, YM, R grubu, ilan)
+
+
 def sinir_sorusu(metinler, bugun):
     """(tür, kullanılan metinler eskiden yeniye). tür: "hesap" / "tanim_r" / "formul_yok" ya da None. En çok 3 kısa
     takip cevabı önceki sınır değer sorusuyla birleşir; zincir dışındaki eski mesajlar kullanılmaz."""
@@ -944,7 +972,7 @@ def sinir_sorusu(metinler, bugun):
         return None, []                                             # teminat sorusunun parçası / soru değil: eski yollar
     if tur:
         return tur, [metinler[0]]
-    for j in range(1, min(len(metinler), 4)):
+    for j in range(1, min(len(metinler), SD_TAKIP_TUR + 1)):
         if not _sinir_takip_benzeri(metinler[j - 1]):
             return None, []
         onceki = _sinir_turu_tam(metinler[j])
@@ -1190,6 +1218,8 @@ def _dikkat_yuzde(k, is_turu):
     y = SD_YUZDE.search(k)
     if not y:
         return None
+    if SD_YUZDE_TEKLIF.search(k, max(0, y.start() - 35), y.end() + 25):   # "teklifimiz YM'nin %35'i", "%20 indirimle": teklif
+        return None
     yuzde = y.group(1) or y.group(2)
     if is_turu == "yapim" and yuzde == "40":                        # doğru ama eksik: %40 sadece taban
         return ("Dikkat: yapım işlerinde %40 sınır değerin olabileceği EN DÜŞÜK değerdir (45.1.1.4); sınır değer "
@@ -1226,6 +1256,8 @@ def _sinir_cevabi(metinler, bugun, db):
     if is_turu is None:
         return _sinir_soru(SD_TUR_SORUSU, dikkat)
     personel = sinir.personel_mi(k) if is_turu == "hizmet" else None
+    if is_turu == "hizmet" and personel is None:                    # çıplak "evet / hayır" personel sorusunun cevabı mı?
+        personel = _personel_cevabi_mi(kullanilan)
     if is_turu == "hizmet" and personel is None:
         return _sinir_soru(SD_PERSONEL_SORUSU, dikkat, varsayimlar)
     g = sinir.girdiler(list(reversed(kullanilan)), bugun)           # tutarlar SADECE zincirdeki kullanıcı mesajlarından
@@ -1247,6 +1279,12 @@ def _sinir_cevabi(metinler, bugun, db):
     if is_turu == "hizmet":                                         # katsayı: hizmette R (karardan, ilan dönemi)
         gruplar = sinir.r_grubu(k)
         rd = sinir.r_degerleri(db, ilan or bugun)
+        ipucu = g.get("ilan_ipucu") or {}                           # yılsız ay, "geçen yıl", başka yıl: dönem belirsiz
+        donem_yil = rd["_bas"].year if "_bas" in rd else bugun.year
+        if ipucu.get("ay") or ipucu.get("gecmis") or (ipucu.get("yillar", set()) - {donem_yil}):
+            return _sinir_soru("İhalenin ilan tarihini gün.ay.yıl olarak yazar mısınız? R katsayısı ilan tarihine göre "
+                               "belirlenir (yüklü karar 1 Şubat'tan itibaren yapılan ilanlar için); mesajınızdan ilanın "
+                               "hangi döneme girdiği kesin anlaşılmıyor.", dikkat, varsayimlar)
         if "_hata" in rd:
             if ilan and "önceki" in rd["_hata"]:
                 yazi = (f"İlan tarihi ({ilan:%d.%m.%Y}) için geçerli olan R katsayısı yüklü değil (o dönemin R katsayısı "
