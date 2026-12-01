@@ -183,6 +183,19 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Geliştirme: `cd sunucu && ../.venv/Scripts/python.exe manage.py runserver` (DB: PG_URL sunucusunda `ihale_api`),
   işçi `manage.py procrastinate worker`, panel `/yonetim/`, API belgesi `/api/v1/docs`. Kurulum: docker/README.md.
 - Ortak içerikte belge adı nötr ("belge"); modele her hesabın KENDİ dosya adı gider (sızıntı olmasın).
+- Durum (2026-12-02): 12 görev + alt ajan düzeltmeleri commit'li (dal `api-omurga`, son 802adde). API 129/129,
+  çekirdek pytest 25/25, kural/mevzuat/firma/bağlantı yerel testleri geçti, Docker imajı derlendi (check --deploy temiz).
+  main'e BİRLEŞTİRİLMEDİ, PUSH EDİLMEDİ (Erdem onayı + push öncesi Terra şartname testi ~$0,3). Gerçek modelle uçtan
+  uca deneme (~$0,05) yapılmadı (Erdem onayı). OpenAI harcaması bu işte $0.
+- Önemli kurallar: işçi işi sadece "bekliyor" mesajda alır, sonucu sadece "isleniyor" ise yazar (zaman aşımı iadesi
+  bozulmaz); şartname içeriği en çok 3 kez işlenir (para sınırı); kart yeniden denemesinde içerik "hazir" kalır ve
+  maliyet tetikleyen hesaba yazılır; geçmişe hata cevapları da girer (app.py gibi); panelde soru içeriği/başlık/dosya
+  adı/araç parametresi sadece `sohbet.metin_gor` izniyle; üretimde `GUVENILIR_PROXY`=1 (nginx X-Forwarded-For).
+- Ertelenen küçükler (API): form gövdesi / 3 MB gövde 400 yanıtı bizim biçimde değil; ayın 31'inde 03:00 temizliği
+  aynı ayın 1'inde silinen sohbetin hakkını sayımdan düşürür; maliyet sınırı eşzamanlı sorularla biraz aşılabilir,
+  belge yükleme maliyet sınırına bakmaz; mesaj listesi ?sonra= yoksa en eski 50 (sonraki bilgisi yok); silinmiş
+  şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
+  hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
 ## Durum (2026-12-01 sonu) — YENİ OTURUM BURADAN BAŞLASIN
 - Her şey commit'li ve PUSH EDİLDİ (2026-12-01, 05bc860; öncesinde Terra ui_testi 10/10).
