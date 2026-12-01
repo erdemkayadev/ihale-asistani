@@ -146,7 +146,7 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe firma_testi.py                                                         # ücretsiz firma profili testi (~30 sn)
 .venv/Scripts/python.exe mevzuat_testi_yerel.py                                                 # mevzuat, ücretsiz (Docker ihale-pg açık olmalı)
 .venv/Scripts/python.exe kural_testi_yerel.py                                                   # kural motoru, 12 bölüm, ücretsiz (~1 dk; Docker açık)
-.venv/Scripts/python.exe kural_testi_yerel.py esik                                              # tek bölüm (tablo hesap cevap zor genel sohbet teminat sure takvim esik ajan esik_ajan)
+.venv/Scripts/python.exe kural_testi_yerel.py esik                                              # tek bölüm (tablo hesap cevap zor genel sohbet teminat sure takvim esik ajan esik_ajan sinir sinir_ajan)
 .venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat + kural, 64 soru (Luna, ~$0,08)
 .venv/Scripts/python.exe -u mevzuat_testi.py --son 10 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # sadece son 10 soru (eşik), ~$0,01
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
@@ -362,6 +362,31 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   (22/f protez vb.), süre soruları ("kaç gün", "ne kadar sürer", ilan süresi), katılım/yabancı, teminat, "idareye
   şikayet bedeli" (53/j-2 sadece itirazen). "itiraz başvurusu için KİK'e ne kadar" -> bedel (KİK payı değil).
 
+### Konu 5: Sınır değer / aşırı düşük teklif (YAPILDI 2026-12-01) — `sinir.py`, spec 2026-12-01-sinir-deger-design.md
+- Formül KAYNAĞI: Kamu İhale Genel Tebliği 45.1.1 (yapım: %40–%120 aralığı, Tort1, σ (n−1), Tort2, C, K üç dal,
+  SD = K×Tort2/(C×N), %40 taban, tek teklif; yuvarlama 45.2 örneğinden: Tort/σ 2, C/K 3 ondalık) ve 79.1 (hizmet:
+  personele dayalı -> kâr hariç YM; değilse ((YM+ΣT)/(n+1))×R, sayılan YM×0,60..YM). Mal: formül yok (Mal Yön. 58);
+  danışmanlık: yüklü metinde yok. Tebliğ 45.2 örneği testte birebir (52.281,00).
+- Formüller DB metninde Word denklemi/resim olduğu için `mevzuat_indir._metin(formul=True)` SADECE `FORMUL_BASLIK`
+  (Genel Tebliğ) için denklemleri düz metne, resmi "[formül görseli sha256:…]" parmak izine çevirir. Kural satırlarında
+  `ham` alanı: formül HAM metinde birebir (operatörler dahil; rag._duz operatörleri siler). Formül değişirse kural kapanır.
+- R katsayısı: KİK kararı her yıl (2026: 21.01.2026, 2026/DK.D-25). YILLIK İŞ: Erdem kararı EKAP'tan indirir
+  (EKAP otomatik TARANMAZ) -> `belgeler/mevzuat/r_katsayisi/<yıl>/karar.doc` + Word ile karar.docx + `bilgi.json`
+  ({"ad","karar_tarihi","gecerli_bas":"YYYY-02-01","kaynak_url"}) -> `python mevzuat_yukle.py` (eski yıl guncel=FALSE
+  olur) -> `sinir.r_degerleri(db, bugun, yenile=True)` (uygulama yeniden başlatılmalı). Okuma 7 satır + tarih doğrular;
+  dönem dışında rakam yok.
+- Girdi okuma (`sinir.girdiler`) ilkesi: hiçbir sezgisel kural bir tutarı SESSİZCE atamaz/birleştiremez; belirsizse `_soru`
+  ve `_soru` doluysa cevap HİÇBİR rakamı kullanmaz. Güvenlik ağı: okunmadan kalan rakam grubu -> soru. Elenen/şüpheli/
+  eklenen teklif "Varsayımlar"da açıkça yazılır. konum: alti/ustu/esit (altında sayılmaz)/sinirda (1 kuruş ya da iki
+  hesap farklı tarafta -> "komisyon hesabına bakın").
+- Testler: `kural_testi_yerel.py sinir` ve `sinir_ajan`. Alt ajan sonuçları: zorlayıcı 92 soru 61 -> 84 geçti (kalan 8'de
+  yanlış rakam yok), kod incelemesi 3+2 kritik düzeltildi. Ajan betikleri scratchpad'de (ajan_sinir/zorla.py, ajan_inceleme/).
+- Ertelenen: "N 1,00 mı 1,20 mi" yazımı okunmaz (soru); yazıyla YM; SD+teminat aynı mesajda teminat hesaplanan SD'yi
+  kullanmaz; "açıklama istenmeksizin reddedilecek alımlar listesi" DB'de yok (sadece fıkra); geçmiş yıl R'leri yok;
+  `belgeleri_yaz` genel KİK belgelerinin eski sürümünü kapatmıyor (bugün sorun yok; günlük güncelleme hattında ele al).
+- Maliyet notu: sahte model `_json_iste` embedding'i KESMEZ; model yoluna düşen yerel denemede `_model_cevabi` ve
+  `_vektor` da sahtelenmeli (sinir bölümleri böyle).
+
 ### Bilinen eksikler (ertelendi; hiçbiri yanlış sayı vermiyor, sadece soru soruyor ya da model yoluna gidiyor)
 - Yazıyla tutar/yıl ("iki buçuk milyon", "on yıl"), "geçen cuma", teminat mektubunda ay adlı ihale tarihi
   (kurallar._ayikla ay adını okumaz) -> tekrar soruyor.
@@ -395,8 +420,7 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
 
 ## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
 1. (YAPILDI 2026-12-01) Push.
-2. Kural motoru konu 5: SINIR DEĞER / aşırı düşük teklif (formül KİK tebliğinden BİREBİR, N katsayısı, R hesabı;
-   alt ajanla zorlayıcı test şart). Erdem sırası: iş deneyimi -> teminat -> süreler -> eşik -> sınır değer (son).
+2. (YAPILDI 2026-12-01, dal sinir-deger) Kural motoru konu 5: sınır değer. Kalan: main'e birleştirme + push (Erdem onayı).
 3. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18) — geçmiş tarihli sorular ve geçmiş dönem eşik tutarları için.
 4. Günlük güncelleme hattı (Erdem'in "her gün güncel" şartı): bülten + mevzuat + tebliğ indir -> testler -> kural
    önbellekleri yenile -> kapanan kural varsa Erdem'e haber. Sunucu/API ile birlikte.

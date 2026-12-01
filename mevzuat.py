@@ -1281,7 +1281,9 @@ def _sinir_cevabi(metinler, bugun, db):
         rd = sinir.r_degerleri(db, ilan or bugun)
         ipucu = g.get("ilan_ipucu") or {}                           # yılsız ay, "geçen yıl", başka yıl: dönem belirsiz
         donem_yil = rd["_bas"].year if "_bas" in rd else bugun.year
-        if ipucu.get("ay") or ipucu.get("gecmis") or (ipucu.get("yillar", set()) - {donem_yil}):
+        ay_disi = "_bas" in rd and any(not (rd["_bas"].replace(day=1) <= date(y, a, 1) <= rd["_son"])
+                                        for y, a in ipucu.get("ay_yil", set()))   # "Ocak 2026": dönem başlamadan
+        if ipucu.get("ay") or ipucu.get("gecmis") or ay_disi or (ipucu.get("yillar", set()) - {donem_yil}):
             return _sinir_soru("İhalenin ilan tarihini gün.ay.yıl olarak yazar mısınız? R katsayısı ilan tarihine göre "
                                "belirlenir (yüklü karar 1 Şubat'tan itibaren yapılan ilanlar için); mesajınızdan ilanın "
                                "hangi döneme girdiği kesin anlaşılmıyor.", dikkat, varsayimlar)

@@ -468,7 +468,7 @@ DIGER_ET = re.compile(r"sinir deger\w*|esik\w*|teminat\w*|basvuru bedel\w*|kik p
                       r"hakedis\w*|fiyat fark\w*|ihale bedel\w*|sozlesme bedel\w*")   # tutarı teklif listesine girmez
 BELIRSIZ_ET = re.compile(r"ihale bedel\w*|sozlesme bedel\w*")       # kazananın bedeli mi teklif mi: sorulur
 DIGER_SON = re.compile(r"\s*(?:kesin|gecici|ek|toplam)?\s*(?:" + DIGER_ET.pattern + r")")   # "300 bin kesin teminat"
-SD_SORU_SON = re.compile(r"\s*sinir deger\w*(?!\s*(?:\d|cikt\w*|olarak|hesaplan\w*|belirlen\w*|bulun\w*|idi\b|"
+SD_SORU_SON = re.compile(r"\s*sinir deger\w*+(?!\s*(?:\d|cikt\w*|olarak|hesaplan\w*|belirlen\w*|bulun\w*|idi\b|"
                          r"oldu\w*|tutar\w*|olan\b))|"              # "…4,5 milyon sınır değer(i) [ne/kaç/.]": soru başı;
                          #                                            tutarın etiketi ancak "çıktı/olarak/hesaplandı" ile
                          r"\s*(?:kesin|gecici|ek|toplam)?\s*(?:" + DIGER_ET.pattern + r")\s*(?:ne kadar|ne\b|nedir|kac\b|"
@@ -826,18 +826,22 @@ ILAN_AY = re.compile(r"(?:\b\d{1,2}\s+(?:" + "|".join(sureler.AYLAR) + r")|"   #
                      r"(?!['’]?\w*\s+\d{4})")                       # yılı yazılmışsa ipucu değil (tam tarih)
 ILAN_GECMIS = re.compile(r"gecen (?:yil|sene|donem)\w*|onceki (?:yil|sene|donem)\w*|gecen ?senek\w*")   # "geçen yıl ilan edilen"
 ILAN_YIL = re.compile(r"(?<![\d/.,])(20\d\d)(?![\d/.,]\d)")          # "2025 ihalesi" (İKN "2025/123", tarih "1.2.2025" değil)
+ILAN_AY_YIL = re.compile(r"\b(" + "|".join(sureler.AYLAR) + r")\w*['’]?\w*\s+(20\d\d)\b|"   # "ocak 2026"
+                         r"\b(20\d\d)\s+(" + "|".join(sureler.AYLAR) + r")")   # "2026 ocak"
 
 
 def ilan_ipuclari(metinler):
     """Kullanıcının mesajlarında ilan döneminin bu R döneminden farklı olabileceğini gösteren ipuçları: yılı yazılmamış
     ay adı ("20 Ocak'ta", "ocak ayında"), "geçen yıl", ya da yazılmış yıllar. Döner {"ay": bool, "gecmis": bool,
     "yillar": {int}}. Karar mevzuat.sinir_cevabi'da R dönemiyle karşılaştırılarak verilir (hizmet: R ilan dönemine bağlı)."""
-    ay, gecmis, yillar = False, False, set()
+    ay, gecmis, yillar, ay_yil = False, False, set(), set()
     for m in metinler:
         k = kurallar.sade(m)                                        # Türkçe harfsiz
         k = TARIH_IKN.sub(" ", k)                                   # tam tarih ve İKN: yıl ipucu sayılmaz (ayrı okunur)
         ay = ay or bool(ILAN_AY.search(k))
         gecmis = gecmis or bool(ILAN_GECMIS.search(k))
         yillar |= {int(y) for y in ILAN_YIL.findall(k)}
-    return {"ay": ay, "gecmis": gecmis, "yillar": yillar}
+        for a1, y1, y2, a2 in ILAN_AY_YIL.findall(k):               # yazılmış ay + yıl: dönemle karşılaştırılır
+            ay_yil.add((int(y1 or y2), sureler.AYLAR.index(a1 or a2) + 1))
+    return {"ay": ay, "gecmis": gecmis, "yillar": yillar, "ay_yil": ay_yil}
 

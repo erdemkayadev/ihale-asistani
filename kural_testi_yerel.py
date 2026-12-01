@@ -1535,5 +1535,15 @@ if kos("sinir_ajan"):
     assert mevzuat._dikkat_yuzde(kurallar.sade("sınır değer ym'nin %80'i değil mi"), "hizmet")   # gerçek yanlış öncül
     assert not mevzuat.kural_konusu_mu("şartnamede N kaç yazıyor, ym 5 milyon teklifler 4,1 milyon 4,3 milyon sınır değer ne")
     assert mevzuat.kural_konusu_mu("yapım ym 5 milyon teklifler 4,1 milyon 4,3 milyon sınır değer ne")
+    # son inceleme: ekli "sınır değeri olarak çıktı" etiketi; "Ocak 2026" ilanı R döneminden önce
+    for m in ["yapım bina N 1,00 ym 10 milyon teklifler 5 milyon 6 milyon 7 milyon 4,5 milyon sınır değeri olarak çıktı",
+              "yapım bina N 1,00 ym 10 milyon teklifler 5 milyon 6 milyon 7 milyon, 4,5 milyon sınır değeri olan ihalede"]:
+        g = G([m], B)
+        assert D(4500000) not in g["teklifler"] or g["_soru"], (m, g)
+    for ek in ["Ocak 2026'da ilan edildi", "ilan ocak 2026", "2026 ocak ilanı"]:
+        r = sc("temizlik personele dayalı değil ym 10 milyon teklifler 7 milyon 8 milyon 9 milyon sınır değer ne, " + ek)
+        assert "6.630.000,00" not in r["cevap"], (ek, r["cevap"])
+    r = sc("temizlik personele dayalı değil ym 10 milyon teklifler 7 milyon 8 milyon 9 milyon sınır değer ne, mart 2026 ilanı")
+    assert "6.630.000,00" in r["cevap"], r["cevap"]                 # dönem içi ay+yıl: soru gerekmez
     mevzuat._model_cevabi = eski_model
     print("sinir_ajan: hepsi geçti")
