@@ -141,9 +141,9 @@ LOGGING = {
     "formatters": {"duz": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
     "handlers": {"konsol": {"class": "logging.StreamHandler", "formatter": "duz"}},
     "loggers": {
-        "istek": {"handlers": ["konsol"], "level": "INFO", "propagate": True},       # istek satırları
-        "sohbet": {"handlers": ["konsol"], "level": "INFO", "propagate": True},      # işçi hataları
-        "belgeler": {"handlers": ["konsol"], "level": "INFO", "propagate": True},
+        "istek": {"handlers": ["konsol"], "level": "INFO", "propagate": False},       # istek satırları
+        "sohbet": {"handlers": ["konsol"], "level": "INFO", "propagate": False},      # işçi hataları
+        "belgeler": {"handlers": ["konsol"], "level": "INFO", "propagate": False},
     },
     "root": {"handlers": ["konsol"], "level": "WARNING"},
 }

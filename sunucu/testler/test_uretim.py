@@ -50,3 +50,10 @@ def test_log_soru_metni_icermez(client, caplog):
 def test_istek_kimligi_basligi(client):
     r = client.get("/api/v1/ben")
     assert len(r.headers["X-Istek-Kimligi"]) == 32
+
+
+def test_log_satiri_bir_kez_basilir():
+    """Kendi kaydedicilerimiz hem kendi hem kök çıktıya yazarsa her satır iki kez görünür."""
+    for ad in ("istek", "sohbet", "belgeler"):
+        kaydedici = logging.getLogger(ad)
+        assert not (kaydedici.handlers and kaydedici.propagate), ad

@@ -185,8 +185,10 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Ortak içerikte belge adı nötr ("belge"); modele her hesabın KENDİ dosya adı gider (sızıntı olmasın).
 - Durum (2026-12-02): 12 görev + alt ajan düzeltmeleri commit'li (dal `api-omurga`, son 802adde). API 129/129,
   çekirdek pytest 25/25, kural/mevzuat/firma/bağlantı yerel testleri geçti, Docker imajı derlendi (check --deploy temiz).
-  main'e BİRLEŞTİRİLMEDİ, PUSH EDİLMEDİ (Erdem onayı + push öncesi Terra şartname testi ~$0,3). Gerçek modelle uçtan
-  uca deneme (~$0,05) yapılmadı (Erdem onayı). OpenAI harcaması bu işte $0.
+  Terra ui_testi 10/10 (~$0,3). Dal GitHub'a gönderildi; PR tarayıcıdan açılacak / açıldı (main'e birleştirme Erdem'de).
+  Gerçek modelle uçtan uca API denemesi (2026-12-02): kayıt -> şartname (s02) -> 2 soru, hepsi doğru, toplam ~$0,050
+  (kart Terra $0,023; şartname sorusu ilk kez $0,025 [sartname_cevabi 2 çağrı: önbelleksiz + önbellekli], veri sorusu
+  Luna ~$0,001). gh kuruldu (C:\Program Files\GitHub CLI\gh.exe), `gh auth login` Erdem yapacak.
 - Önemli kurallar: işçi işi sadece "bekliyor" mesajda alır, sonucu sadece "isleniyor" ise yazar (zaman aşımı iadesi
   bozulmaz); şartname içeriği en çok 3 kez işlenir (para sınırı); kart yeniden denemesinde içerik "hazir" kalır ve
   maliyet tetikleyen hesaba yazılır; geçmişe hata cevapları da girer (app.py gibi); panelde soru içeriği/başlık/dosya
