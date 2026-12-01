@@ -388,8 +388,9 @@ def _kokler(metin):
     return {k[:5] for k in _duz(metin).split() if len(k) >= 3}
 
 
-def belge_hazirla(yol, ad="belge"):
-    """Belgeyi okur ve sorulara hazır hale getirir. Döner: belge sözlüğü. Metinsiz (taranmış) belgede None."""
+def belge_hazirla(yol, ad="belge", vektor=True):
+    """Belgeyi okur ve sorulara hazır hale getirir. Döner: belge sözlüğü. Metinsiz (taranmış) belgede None.
+    vektor=False: büyük belgede de Chroma kurulmaz (API vektörleri kendisi pgvector'e yazar; db=None kalır)."""
     tam_metin, bolumler = _metin_ve_bolumler(yol)
     if len(tam_metin.strip()) < 200:                                # taranmış PDF: metin yok
         return None
@@ -398,11 +399,36 @@ def belge_hazirla(yol, ad="belge"):
     belge = {"ad": ad, "metin": tam_metin, "duz": _duz(tam_metin), "bolumler": bolumler,
              "tam": len(tam_metin) <= TAM_SINIR, "db": None, "kart": None,
              "istenen": istenen_belgeler(bolumler)}
-    if not belge["tam"]:                                            # büyük belge: anlam araması için vektör veritabanı da kur
+    if not belge["tam"] and vektor:                                 # büyük belge: anlam araması için vektör veritabanı da kur
         from langchain_core.documents import Document
         from langchain_chroma import Chroma
-        belgeler = [Document(page_content=b["metin"][:6000], metadata={"sira": i}) for i, b in enumerate(bolumler)]
+        belgeler = [Document(page_content=m, metadata={"sira": i}) for i, m in enumerate(parca_metinleri(belge))]
         belge["db"] = Chroma.from_documents(belgeler, _embedding(), collection_name=f"b{abs(hash(ad)) % 10**8}")
+    return belge
+
+
+def parca_metinleri(belge):
+    """Vektör aramasına giren metinler (bölüm başına ilk 6000 karakter). Chroma ve pgvector aynı metni kullanır."""
+    return [b["metin"][:6000] for b in belge["bolumler"]]
+
+
+KAYIT_ANAHTARLARI = ("ad", "metin", "duz", "bolumler", "tam", "kart", "istenen")   # veritabanına yazılan alanlar
+
+
+def belge_kaydi(belge):
+    """Belgenin JSON'a yazılabilir hâli (API veritabanı için). kokler (küme) ve db (vektör deposu) yazılmaz."""
+    kayit = {k: belge.get(k) for k in KAYIT_ANAHTARLARI}             # sadece saklanacak alanlar
+    kayit["bolumler"] = [{k: v for k, v in b.items() if k != "kokler"} for b in belge["bolumler"]]   # kopya, kökler hariç
+    return kayit
+
+
+def belge_yukle(kayit, vektor_arama=None):
+    """belge_kaydi çıktısından belge_hazirla ile aynı sözlüğü kurar. vektor_arama: similarity_search(soru, k) veren nesne."""
+    belge = {k: kayit.get(k) for k in KAYIT_ANAHTARLARI}             # kopya
+    belge["bolumler"] = [dict(b) for b in kayit["bolumler"]]          # kaydı değiştirmemek için kopya
+    for b in belge["bolumler"]:
+        b["kokler"] = _kokler(b["metin"])                            # anahtar kelime araması için yeniden hesapla
+    belge["db"] = vektor_arama                                       # büyük belgede anlam araması (küçükte kullanılmaz)
     return belge
 
 
