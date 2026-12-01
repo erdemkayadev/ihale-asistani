@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "allauth.headless",                                               # arayüzsüz (API) kimlik uçları
     "allauth.usersessions",                                           # oturum kaydı (token iptali)
     "ninja",                                                          # API çatısı
+    "procrastinate.contrib.django",                                   # iş kuyruğu (PostgreSQL üzerinde)
     "ortak",                                                          # ortak taban model, yetki yardımcıları
     "hesaplar",                                                       # kullanıcı modeli
     "tuketim",                                                        # model kullanımı, maliyet, kota
@@ -113,3 +114,8 @@ ACCOUNT_EMAIL_SUBJECT_PREFIX = "[İhale Asistanı] "                    # e-post
 USERSESSIONS_TRACK_ACTIVITY = True                                    # oturum son kullanım zamanı
 
 VARSAYILAN_KOTA = (300, 30, None)                                     # aylık soru, belge, maliyet USD (None = sınırsız)
+
+# ---------- iş kuyruğu (procrastinate) ----------
+PROCRASTINATE_IMPORT_PATHS = ["isler"]                                # görevler sunucu/isler.py'de
+GECMIS_MESAJ = 6                                                      # modele giden son mesaj sayısı (app.py ile aynı)
+SORU_UZUNLUGU = 500                                                   # soru en çok bu kadar karakter (app.py ile aynı)

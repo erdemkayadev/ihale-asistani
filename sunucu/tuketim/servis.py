@@ -66,3 +66,37 @@ def ay_araligi(zaman):
     bas = datetime(yerel.year, yerel.month, 1, tzinfo=IST)
     son = datetime(yerel.year + (yerel.month == 12), yerel.month % 12 + 1, 1, tzinfo=IST)
     return bas, son
+
+
+def soru_kullanilan(kullanici, zaman):
+    """Ayın soru sayısı: her soru bir asistan mesajı üretir; hak iadesi olanlar sayılmaz (silinen sohbetler sayılır)."""
+    from sohbet.models import Mesaj                                   # döngüsel import olmasın
+    bas, son = ay_araligi(zaman)
+    return Mesaj.objects.filter(sohbet__kullanici=kullanici, rol="assistant", hak_iade=False,
+                                olusturma__gte=bas, olusturma__lt=son).count()
+
+
+def belge_kullanilan(kullanici, zaman):
+    """Ayın şartname yükleme sayısı (Görev 8'de belgeler uygulaması gelince dolar)."""
+    from django.apps import apps                                      # uygulama yoksa 0
+    if not apps.is_installed("belgeler"):
+        return 0
+    from belgeler.models import BelgeYukleme
+    bas, son = ay_araligi(zaman)
+    return BelgeYukleme.tum.filter(kullanici=kullanici, olusturma__gte=bas, olusturma__lt=son).count()
+
+
+def maliyet_toplam(kullanici, zaman):
+    """Ayın toplam maliyeti (bilinmeyen maliyet 0 sayılır)."""
+    from django.db.models import Sum                                  # toplam
+    bas, son = ay_araligi(zaman)
+    return Kullanim.objects.filter(kullanici=kullanici, olusturma__gte=bas, olusturma__lt=son).aggregate(
+        t=Sum("maliyet_usd"))["t"] or Decimal(0)
+
+
+def soru_hakki_var_mi(kullanici, zaman):
+    """Soru sınırı ve (varsa) maliyet sınırı aşılmadıysa True. Çağıran Kullanici satırını kilitlemiş olmalı."""
+    soru, _, maliyet_siniri = sinirlar(kullanici)
+    if soru_kullanilan(kullanici, zaman) >= soru:
+        return False
+    return maliyet_siniri is None or maliyet_toplam(kullanici, zaman) < maliyet_siniri

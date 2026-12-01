@@ -1,5 +1,6 @@
 """Sohbet ve mesajlar. Sohbet hesaba aittir; silme yumuşaktır (30 gün sonra temizlik işi gerçekten siler)."""
 from django.conf import settings                                      # AUTH_USER_MODEL
+from django.core.serializers.json import DjangoJSONEncoder           # tarih/Decimal de JSON'a yazılsın
 from django.db import models                                          # alanlar
 
 from ortak.models import TabanModel                                   # UUID + zaman
@@ -36,8 +37,8 @@ class Mesaj(TabanModel):
     rol = models.CharField(max_length=10, choices=ROLLER)
     metin = models.TextField(blank=True)                              # soru ya da cevap metni
     durum = models.CharField(max_length=10, choices=DURUMLAR, default="tamam", db_index=True)
-    veri = models.JSONField(default=dict, blank=True)                 # ajan.sor sözlüğü (+ not): tablolar, kaynaklar...
-    iz = models.JSONField(default=dict, blank=True)                   # güven izi: model, çekirdek sürümü, bülten tarihi
+    veri = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)                 # ajan.sor sözlüğü (+ not): tablolar, kaynaklar...
+    iz = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)                   # güven izi: model, çekirdek sürümü, bülten tarihi
     hata_kodu = models.CharField(max_length=40, blank=True)
     sure_ms = models.PositiveIntegerField(null=True, blank=True)       # cevap süresi
     hak_iade = models.BooleanField(default=False)                     # hata: soru hakkı geri verildi

@@ -29,3 +29,7 @@ api.add_router("/", hesap_yonlendirici)
 from sohbet.api import yonlendirici as sohbet_yonlendirici          # noqa: E402  sohbet uçları
 
 api.add_router("/", sohbet_yonlendirici)
+
+from tuketim.api import yonlendirici as tuketim_yonlendirici        # noqa: E402  kullanım ucu
+
+api.add_router("/", tuketim_yonlendirici)

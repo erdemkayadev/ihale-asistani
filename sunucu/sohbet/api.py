@@ -109,3 +109,60 @@ def mesaj_getir(request, mesaj_id: uuid.UUID):
     if m is None:
         raise bulunamadi()
     return mesaj_cikti(m)
+
+
+# ---------- soru gönderme (iş kuyruğuna) ----------
+from django.conf import settings                                      # noqa: E402  soru uzunluğu
+from django.contrib.auth import get_user_model                        # noqa: E402  kullanıcı satır kilidi
+from django.db import transaction                                     # noqa: E402  tek işlem
+
+from ortak.yetki import ApiHatasi                                     # noqa: E402
+from tuketim import servis                                            # noqa: E402  kota
+
+
+class SoruGirdi(Schema):
+    metin: str
+
+
+class SecimGirdi(Schema):
+    anahtar: str                                                      # firma anahtarı (aday düğmesinden)
+    ad: str                                                           # görünen ad
+
+
+def _mesaj_baslat(request, sohbet_id, metin):
+    """Kota + sıra kontrolü, kullanıcı ve boş asistan mesajını yazar. Döner: (sohbet, kullanıcı mesajı, asistan mesajı)."""
+    metin = (metin or "").strip()
+    if not metin:
+        raise ApiHatasi("gecersiz_istek", "Soru boş olamaz.", 422)
+    get_user_model().objects.select_for_update().get(pk=request.auth.pk)   # aynı hesabın eşzamanlı istekleri sıraya girer
+    s = sohbet_al(request, sohbet_id, kilitle=True)
+    if not servis.soru_hakki_var_mi(request.auth, timezone.now()):
+        raise ApiHatasi("kota_doldu", "Bu ayki soru hakkınız doldu.", 429)
+    if s.mesajlar.filter(rol="assistant", durum__in=("bekliyor", "isleniyor")).exists():
+        raise ApiHatasi("mesaj_bekliyor", "Önceki sorunun cevabı hazırlanıyor, lütfen bekleyin.", 409)
+    metin = metin[:settings.SORU_UZUNLUGU]                            # çok uzun soruyu kes
+    soru = Mesaj.objects.create(sohbet=s, rol="user", metin=metin)
+    cevap = Mesaj.objects.create(sohbet=s, rol="assistant", durum="bekliyor")
+    if not s.baslik:
+        s.baslik = metin[:60]                                         # ilk sorudan başlık
+    s.save(update_fields=["baslik", "guncelleme"])                    # sohbet listede üste çıksın
+    return s, soru, cevap
+
+
+@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/mesajlar", response={202: dict})
+def soru_gonder(request, sohbet_id: uuid.UUID, girdi: SoruGirdi):
+    import isler                                                      # iş kuyruğu görevleri
+    with transaction.atomic():
+        _, soru, cevap = _mesaj_baslat(request, sohbet_id, girdi.metin)
+        transaction.on_commit(lambda: isler.soru_isi.defer(mesaj_id=str(cevap.id)))   # commit'ten SONRA kuyruğa
+    return Status(202, {"kullanici_mesaji": mesaj_cikti(soru), "asistan_mesaji": mesaj_cikti(cevap)})
+
+
+@yonlendirici.post("/sohbetler/{uuid:sohbet_id}/secim", response={202: dict})
+def firma_secimi(request, sohbet_id: uuid.UUID, girdi: SecimGirdi):
+    import isler
+    with transaction.atomic():
+        _, soru, cevap = _mesaj_baslat(request, sohbet_id, f"{girdi.ad.strip()[:200]} profili")
+        anahtar = girdi.anahtar[:300]
+        transaction.on_commit(lambda: isler.secim_isi.defer(mesaj_id=str(cevap.id), anahtar=anahtar))
+    return Status(202, {"kullanici_mesaji": mesaj_cikti(soru), "asistan_mesaji": mesaj_cikti(cevap)})
