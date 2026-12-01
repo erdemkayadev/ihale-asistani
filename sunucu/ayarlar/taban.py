@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "tuketim",                                                        # model kullanımı, maliyet, kota
     "sohbet",                                                         # sohbetler ve mesajlar
     "belgeler",                                                       # şartnameler (ortak önbellek)
+    "bildirim",                                                       # takip, olay, bildirim
 ]
 
 MIDDLEWARE = [
@@ -120,3 +121,6 @@ VARSAYILAN_KOTA = (300, 30, None)                                     # aylık s
 PROCRASTINATE_IMPORT_PATHS = ["isler"]                                # görevler sunucu/isler.py'de
 GECMIS_MESAJ = 6                                                      # modele giden son mesaj sayısı (app.py ile aynı)
 SORU_UZUNLUGU = 500                                                   # soru en çok bu kadar karakter (app.py ile aynı)
+
+TAKILI_DAKIKA = 10                                                    # bu kadar dakika bekleyen cevap hata sayılır
+KALICI_SILME_GUN = 30                                                 # silinen kayıtlar bu kadar gün sonra kalıcı silinir

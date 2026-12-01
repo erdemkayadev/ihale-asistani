@@ -21,3 +21,19 @@ def belge_isi(icerik_id: str):
     """Şartnameyi okur, büyükse vektörlerini yazar, ihale kartını çıkarır."""
     from belgeler import isleme
     isleme.belge_isle(icerik_id)
+
+
+@app.periodic(cron="*/5 * * * *", periodic_id="takili_mesajlar", tzinfo="Europe/Istanbul")
+@app.task(queue="zamanli", name="takili_mesajlar_isi")
+def takili_mesajlar_isi(timestamp: int):
+    """5 dakikada bir: takılı cevapları hata + hak iadesi yapar."""
+    import temizlik
+    temizlik.takili_mesajlar()
+
+
+@app.periodic(cron="0 3 * * *", periodic_id="kalici_temizlik", tzinfo="Europe/Istanbul")
+@app.task(queue="zamanli", name="kalici_temizlik_isi")
+def kalici_temizlik_isi(timestamp: int):
+    """Her gece 03:00: 30 günü geçmiş silinmiş kayıtları kalıcı siler."""
+    import temizlik
+    temizlik.kalici_temizlik()
