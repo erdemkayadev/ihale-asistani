@@ -1220,6 +1220,19 @@ if kos("sinir"):
     tam(L3 + "44 bin TL'lik teklif elendi", [48000, 55000], [44000])   # beyaz liste dolgu: bağlanır
     tam(L3 + "44 bin teklifin geçici teminatı eksikti", [48000, 55000], [44000])
     tam(L3 + "44 bin teklif veren firmanın teminatı olmadığı için elendi", [48000, 55000], [44000])
+    # 5. tur: ayraçtan bağımsız — listenin SON tutarındaki eleme yalnız yeniden anma ya da tekil özneyle bağlanır
+    for m_ in ["ym 100 bin teklifler 44 bin; 48 bin; 55 bin elendi", "ym 100 bin teklifler 44 bin - 48 bin - 55 bin elendi",
+               "ym 100 bin teklifler: 44 bin / 48 bin / 55 bin elendi", "ym 100 bin teklifler 44 bin | 48 bin | 55 bin elendi",
+               "ym 100 bin teklifler\n44 bin\n48 bin\n55 bin elendi", "ym 100 bin teklifler 44 bin; 48 bin; 55 bin; 44 bin elendi"]:
+        assert G([m_], B)["_soru"], m_
+    for son_ in ["teklifi elendi", "firması elendi", "firmanın ortaklığı elendi", "de elendi", "teklif sahibinin bilançosu yetersizdi"]:
+        assert G([L4 + son_], B)["_soru"], son_                    # listenin son tutarı (55 bin): tek istekli mi, hepsi mi?
+    assert G(["ym 100 bin teklifler 44 bin; 48 bin; 55 bin teklifi elendi"], B)["_soru"]   # liste ayracıyla aynı: son tutar
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin; 44 bin TL'lik teklif elendi", [48000, 55000], [44000])   # ";" sonrası yeniden anma
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin. 55 bin teklif elendi", [44000, 48000], [55000])   # yeni cümlede yeniden anma
+    tam("ym 100 bin teklifler 44 bin; 48 bin; 55 bin. 70 bin teklif veren firma yeterlik alamadı", [44000, 48000, 55000], [70000])
+    g = tam("ym 100 bin, 44 bin teklif elendi, teklifler 48 bin 55 bin", [48000, 55000], [44000])   # YM komşu liste tutarı değil
+    assert g["ym"] == D(100000), g
     # Kendi teklifinin yanındaki soru / koşul eleme sözcüğü teklifi şüpheli yapmaz
     for m_ in ["ym 100 bin teklifimiz 50 bin değerlendirme dışı kalır mıyız",
                "ym 100 bin teklifimiz 50 bin sınır değerin altında kalırsa reddedilir mi"]:

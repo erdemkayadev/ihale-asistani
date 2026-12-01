@@ -404,13 +404,17 @@ YARDIMCI = re.compile(r"\s+((?:kal|ol|birakil|sayil|bulun|edil|goru)\w*)")   # "
 BILDIRIM_KIP = re.compile(r"(?:mis|mus)(?:tir|tur|dir|dur)?$|[dt][iu]r$|[dt][iu](?:k|m|n|niz|lar)?$")   # -mış(tır), -dır, -dı
 GELECEK_KIP = re.compile(r"(?:ecek|acak)\w*$")
 GENEL_KIP = re.compile(r"(?:ir|ur|ar|er|maz|mez)$")                # geniş zaman: kural cümlesi
-DOLGU = re.compile(r"tl|try|₺|lira\w*|\w*l[iu]k|\w*l[iu]g\w*|"      # para birimi, "-lık/-lik" eki ("tl'lik", "liralık")
+DOLGU = re.compile(r"tl|try|₺|lira\w*|(?:tl|lira|bin|milyon|milyar)?l[iu][kg]\w*|"   # para birimi, "-lık" eki ("tl'lik", "liralık"; "ortaklığı" DEĞİL)
                    r"teklif(?:i|in|inin|ler|leri)?|veren|firma(?:nin|si|sinin)?|istekli(?:nin|si)?|"   # teklif / istekli
                    r"teminat\w*|mektub\w*|gecici|kesin|yeterlik\w*|yeterlig\w*|sahib\w*|"   # teminat, yeterlik, sahibi
                    r"da|de|ta|te|icin|ise|\w+[dt][iu]g[iu]\w*")    # bağlaç, "için", gerekçe ortacı ("alamadığı", "olduğu")
 SOZCUK = re.compile(r"[^\s'’`,.;:!?()]+")                            # kesme işaretiyle bölünen sözcükler ("tl'lik" -> tl, lik)
-TEKIL = re.compile(r"\b(?:veren|sahib\w*|firma(?:nin|si|sinin)?|istekli(?:nin|si)?)\b")   # tek isteklili özne: "70 bin teklif veren firma"
-BIRLESIK = re.compile(r"\s*(?:,|\bve\b|\bile\b|\bveya\b|\bya da\b)?\s*")   # iki tutar arası: liste ya da çoklu özne
+TEKIL = re.compile(r"\b(?:veren|sahib\w*|firma(?:nin|si|sinin)?|istekli(?:nin|si)?)\b")   # tek istekli öznesi: "70 bin teklif veren firma"
+TEKIL_TEKLIF = re.compile(r"\bteklif(?:i|in|inin)?\b")               # tekil "teklif(in)": yalnız cümle sonundan sonra yeterli
+BAGLAC = re.compile(r"\b(?:ve|ile|veya|ya da)\b")                    # "44 bin ve 48 bin teklif elendi": iki tutarlı özne olabilir
+BIRLESIK = re.compile(r"(?:[^\w₺]|_|\bve\b|\bile\b|\bveya\b|\bya da\b)*")   # iki tutar arası yalnız ayraç (, ; - / | satır, ve): liste
+CUMLE_SONU = re.compile(r"[.;!?\n]")                                 # ayraçta cümle sonu: yeni cümlede yeniden anma açık
+ETIKETLI = {"ym", "kar_haric", "benim", "diger", "belirsiz"}         # bu rollerdeki tutar liste komşusu sayılmaz
 
 
 def _dolgu_mu(ara):
@@ -574,6 +578,7 @@ def _mesaj_oku(metin):
     bagli = [(eb, es) for eb, es, ad in etiketler if ad == "gecersiz"]   # bir tutara bağlanan eleme ifadeleri
     elemeler = list(ELEME_KALIP.finditer(k))                        # metindeki bütün eleme ifadeleri
     ilk_liste = min((eb for eb, _, ad in etiketler if ad == "liste"), default=None)   # ilk liste etiketi
+    on_roller = {}                                                  # tutar sırası -> etiketten gelen roller
     for i, (b, s, t) in enumerate(tutarlar):
         roller = set()
         # önek: tutardan önceki en yakın etiket (arada başka tutar yoksa)
@@ -594,6 +599,7 @@ def _mesaj_oku(metin):
                 roller.add(ad); sonek_kullanilan.add((eb, es))
         if BENIM_SON.match(k, s) and BENIM_SON.match(k, s).end() <= sonraki:
             roller.add("benim")
+        on_roller[i] = set(roller)                                  # etiketten gelen rol (komşu kontrolü için)
         sinir_ = min(sonraki, _cumlecik(k, s, s)[1])                # tutarın cümleciği (sonraki tutara kadar)
         aday = [e for e in elemeler if s <= e.start() < sinir_]  # tutarın cümleciğindeki eleme sözcükleri
         if aday and not _dolgu_mu(k[s:aday[0].start()]):
@@ -606,18 +612,22 @@ def _mesaj_oku(metin):
                     break                                           # arada başka sözcük: ayrı (bağlanmamış) eleme
                 zincir.append(e)
             bagli += [(e.start(), e.end()) for e in zincir]
-            onceki = tutarlar[i - 1] if i else None                 # hemen önceki tutar: çoklu özne mi?
-            ara = k[onceki[1]:b] if onceki else None
-            if kip in ("bildirim", "gelecek", "olasi") and onceki and BIRLESIK.fullmatch(ara):
+            ayrac = lambda j: (k[tutarlar[j - 1][1]:tutarlar[j][0]]   # noqa: E731  # j. tutar listede öncekine yalnız ayraçla bağlı mı
+                               if j and not on_roller[j - 1] & ETIKETLI and BIRLESIK.fullmatch(k[tutarlar[j - 1][1]:tutarlar[j][0]])
+                               else None)
+            ara = ayrac(i)                                          # listenin SON tutarı mı? (ayraç ne olursa olsun)
+            if kip in ("bildirim", "gelecek", "olasi") and ara is not None:
+                onceki = tutarlar[i - 1]
                 tekrar = lambda x, son: any(v == x for _, ts, v in tutarlar if ts <= son)  # noqa: E731  # daha önce yazılmış mı
-                virgul_liste = i > 1 and "," in k[tutarlar[i - 2][1]:onceki[0]] and \
-                    BIRLESIK.fullmatch(k[tutarlar[i - 2][1]:onceki[0]])   # virgül listenin kendi ayıracı: "44, 48, 55, 44 elendi"
-                if "," not in ara:
-                    tamam = False                                   # boşluk / "ve" ile bitişik: liste devamı ya da çoklu özne
-                elif tekrar(t, b):                                  # listedeki tutarın yeniden anılması ("…55 bin, 44 bin elendi")
-                    tamam = t != onceki[2] and not tekrar(onceki[2], onceki[0]) and not virgul_liste
+                liste_ayraci = ayrac(i - 1)                         # listenin kendi ayracı ("44; 48; 55; 44 elendi")
+                ayni_ayrac = liste_ayraci is not None and liste_ayraci.strip() == ara.strip()
+                if tekrar(t, b):                                    # yeniden anma ("…55 bin; 44 bin TL'lik teklif elendi")
+                    tamam = not ayni_ayrac and not tekrar(onceki[2], onceki[0]) and not BAGLAC.search(ara) and \
+                        (t != onceki[2] or bool(CUMLE_SONU.search(ara)))   # "55 bin, 55 bin elendi": çift teklif olabilir
                 else:                                               # yeni tutar: tek istekli öznesi şart ("70 bin teklif veren firma")
-                    tamam = bool(TEKIL.search(k[s:aday[0].start()]))
+                    ozne = k[s:aday[0].start()]                     # tutar ile eleme sözcüğü arası (dolgu)
+                    tamam = not ayni_ayrac and not BAGLAC.search(ara) and (
+                        bool(TEKIL.search(ozne)) or (bool(TEKIL_TEKLIF.search(ozne)) and bool(CUMLE_SONU.search(ara))))
                 if not tamam:
                     r["_soru"] = r["_soru"] or "Hangi tekliflerin elendiğini / geçersiz olduğunu tek tek tutarıyla yazar mısınız?"
                     continue                                        # "44 bin ve 48 bin elendi", "… 55 bin 60 bin elendi"
