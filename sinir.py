@@ -472,15 +472,35 @@ AY_ADI = re.compile(r"\s+(?:" + "|".join(sureler.AYLAR) + r")")
 ETIKET_UZAK = 30                                                    # önek etiket ile tutar arası en çok (karakter)
 
 
+TARIH_IKN = re.compile(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{4}/\d+|"   # tarih, İKN
+                       r"(?:madde|md)\W*\d+(?:[./]\d+)*")           # madde numarası ("madde 59.2")
+BIRIM_EGIK = re.compile(r"(bin|milyon|milyar|tl|lira|₺)/(?=\d)", re.I)   # "44 bin/48 bin": eğik çizgi liste ayracı
+
+
+def _okunmayan_rakamlar(k, hesapli):
+    """Güvenlik ağı: hiçbir okuyucunun (tutar, sayaç/numara/okunamayan sayı jetonu, tarih, İKN, madde) tüketmediği rakam
+    grupları. Biri kalırsa mesaj tam okunmamıştır ("44 bin/48 bin" gibi): tutar sessizce kaybolmasın, sorulsun."""
+    kapsam = list(hesapli) + [(m.start(), m.end()) for m in TARIH_IKN.finditer(k)]
+    return [m.group(0) for m in re.finditer(r"\d+", k)
+            if not any(b <= m.start() and m.end() <= s for b, s in kapsam)]
+
+
 def _dec(x):
     """tutarlari_bul'un (2 ondalığa yuvarlanmış) float değeri -> Decimal (kuruşlu)."""
     return Decimal(repr(x)).quantize(KURUS)
 
 
 def _tutarlar(metin):
+    """Geriye uyumlu: (tutarlar, k, okunamayan, bosluklu); ayrıntı için _tutarlar_ayrintili."""
+    return _tutarlar_ayrintili(metin)[:4]
+
+
+def _tutarlar_ayrintili(metin):
     """Mesajdaki tutarlar [(bas, son, Decimal)] + okunamayan sayı var mı. kurallar.tutarlari_bul'a ek: paylaşılan birim
     ("4,2 4,4 5,1 milyon", "4,1 / 4,3 / 4,5 milyon", "48 55 62 bin"), birimsiz 5+ haneli sayılar ("4100000").
-    Döner (tutarlar, k, okunamayan: [sayı metni], bosluklu: birimsiz boşluklu binlikler — listede belirsiz)."""
+    Döner (tutarlar, k, okunamayan: [sayı metni], bosluklu: birimsiz boşluklu binlikler — listede belirsiz,
+    hesapli: okuyucunun gördüğü sayı aralıkları — güvenlik ağı için)."""
+    metin = BIRIM_EGIK.sub(r"\1 ", metin)                          # "bin/48" -> "bin 48" (aynı uzunluk, konumlar korunur)
     bulunan, k = kurallar.tutarlari_bul(metin)
     tutarlar = [(b, s, _dec(t)) for b, s, t in bulunan]
     kapsanan = lambda i: any(b <= i < s for b, s, _ in tutarlar)  # noqa: E731  # konum bir tutarın içinde mi
@@ -541,7 +561,9 @@ def _tutarlar(metin):
         p = kurallar.PARCA.match(k, b)
         if p and BOSLUKLU.fullmatch(p.group(1)):
             (okunamayan if kurallar._birim(p) else bosluklu).append(p.group(1))   # birimliyse her zaman belirsiz
-    return sorted(tutarlar + ekler), k, okunamayan, bosluklu
+    hesapli = [(b, s) for b, s, _ in tutarlar + ekler] + \
+        [(m.start(), m.end()) for m in kurallar.PARCA.finditer(k)]   # okuyucunun gördüğü her sayı (kullanılsın ya da sorulsun)
+    return sorted(tutarlar + ekler), k, okunamayan, bosluklu, hesapli
 
 
 def _etiketler_sinir(k):
@@ -567,7 +589,7 @@ def _etiketler_sinir(k):
 def _mesaj_oku(metin):
     """Tek mesajın tutar rolleri. Döner {"ym": [], "kar_haric": [], "benim": [], "liste": [], "gecersiz": [],
     "supheli": [], "etiketsiz": [], "liste_etiketi": bool, "_soru": str|None}."""
-    tutarlar, k, okunamayan, bosluklu = _tutarlar(metin)
+    tutarlar, k, okunamayan, bosluklu, hesapli = _tutarlar_ayrintili(metin)
     etiketler = _etiketler_sinir(k)
     r = {"ym": [], "kar_haric": [], "benim": [], "liste": [], "gecersiz": [], "supheli": [], "etiketsiz": [],
          "liste_etiketi": any(ad == "liste" for _, _, ad in etiketler), "_soru": None,
@@ -696,6 +718,10 @@ def _mesaj_oku(metin):
     if okunamayan and (liste_var or r["ym"] or r["benim"]):
         r["_soru"] = r["_soru"] or (f"Şu sayıları tutar olarak okuyamadım: {', '.join(okunamayan)}. Lütfen tutarları "
                                     "birimiyle yazın (ör. 4,2 milyon TL ya da 4.200.000 TL).")
+    kalan = _okunmayan_rakamlar(k, hesapli)                         # güvenlik ağı: hiçbir okuyucunun görmediği rakamlar
+    if kalan and (liste_var or r["ym"] or r["benim"] or r["gecersiz"] or r["supheli"]):
+        r["_soru"] = r["_soru"] or (f"Mesajdaki şu rakamları okuyamadım: {', '.join(kalan)}; tutarları ayrı ayrı (ör. "
+                                    "44.000 TL, 48.000 TL) yazar mısınız?")
     return r
 
 

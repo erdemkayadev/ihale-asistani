@@ -1233,6 +1233,17 @@ if kos("sinir"):
     tam("ym 100 bin teklifler 44 bin; 48 bin; 55 bin. 70 bin teklif veren firma yeterlik alamadı", [44000, 48000, 55000], [70000])
     g = tam("ym 100 bin, 44 bin teklif elendi, teklifler 48 bin 55 bin", [48000, 55000], [44000])   # YM komşu liste tutarı değil
     assert g["ym"] == D(100000), g
+    # Güvenlik ağı: okunmayan rakam grubu kalırsa sorulur (sessiz kayıp yok)
+    g = G(["ym 100 bin teklifler 44 bin/48 bin/55 bin"], B)
+    assert g["_soru"] or g["teklifler"] == [D(44000), D(48000), D(55000)], g
+    g = G(["ym 100 bin teklifler 44 bin/48 bin/55 bin; 48 bin TL teklifin teminatı yetersizdi"], B)
+    assert g["_soru"] or (g["teklifler"] == [D(44000), D(55000)] and g["gecersiz"] == [D(48000)]), g
+    for m_ in ["ym 100 bin teklifler 44 bin 48 bin 7a5 kod", "ym 100 bin teklifler 44 bin,48 bin,55 bin",
+               "ym 100 bin teklifler 44 bin.48 bin.55 bin"]:
+        g = G([m_], B)
+        assert g["_soru"] or len(g["teklifler"]) == 3, (m_, g)
+    g = tam("İKN 2026/123456, ilan tarihi 15.03.2026, ym 100 bin teklifler 44 bin 48 bin 55 bin", [44000, 48000, 55000])
+    tam("ym 100 bin teklifler 44 bin / 48 bin / 55 bin", [44000, 48000, 55000])
     # Kendi teklifinin yanındaki soru / koşul eleme sözcüğü teklifi şüpheli yapmaz
     for m_ in ["ym 100 bin teklifimiz 50 bin değerlendirme dışı kalır mıyız",
                "ym 100 bin teklifimiz 50 bin sınır değerin altında kalırsa reddedilir mi"]:
