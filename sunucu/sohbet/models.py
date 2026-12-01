@@ -29,7 +29,7 @@ class Sohbet(TabanModel):
         permissions = [("metin_gor", "Mesaj metinlerini görebilir")]  # panelde mesaj metni ayrı yetki
 
     def __str__(self):
-        return self.baslik or str(self.id)
+        return str(self.id)                                           # başlık soru içeriğidir: panelde kimlik görünür
 
 
 class Mesaj(TabanModel):

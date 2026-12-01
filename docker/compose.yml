@@ -25,7 +25,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]                       # önünde nginx (HTTPS) olmalı
     depends_on: {db: {condition: service_healthy}}
 
-  isci:
+  isci: &isci                                            # sorular + zamanlanmış işler (2 kopya: biri meşgulken diğeri cevaplar)
     build: {context: .., dockerfile: docker/Dockerfile, args: {CEKIRDEK_SURUM: "${CEKIRDEK_SURUM:-bilinmiyor}"}}
     restart: unless-stopped
     env_file: ../.env
@@ -36,8 +36,14 @@ services:
     volumes:
       - ../ihaleler.db:/uygulama/ihaleler.db:ro
       - medya:/veri/medya
-    command: sh -c "python sunucu/manage.py isci_kontrol && python sunucu/manage.py procrastinate worker"
+    command: sh -c "python sunucu/manage.py isci_kontrol && python sunucu/manage.py procrastinate worker --queues soru,zamanli"
+    deploy: {replicas: 2}
     depends_on: {db: {condition: service_healthy}}
+
+  isci_belge:                                            # şartname okuma + ihale kartı (yavaş): soruları bekletmesin
+    <<: *isci
+    command: sh -c "python sunucu/manage.py isci_kontrol && python sunucu/manage.py procrastinate worker --queues belge"
+    deploy: {replicas: 1}
 
 volumes:
   ihale_pgdata:

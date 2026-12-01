@@ -17,10 +17,10 @@ def secim_isi(mesaj_id: str, anahtar: str):
 
 
 @app.task(queue="belge", name="belge_isi")
-def belge_isi(icerik_id: str):
-    """Şartnameyi okur, büyükse vektörlerini yazar, ihale kartını çıkarır."""
+def belge_isi(icerik_id: str, kullanici_id: str | None = None):
+    """Şartnameyi okur, büyükse vektörlerini yazar, ihale kartını çıkarır (maliyet tetikleyen hesaba)."""
     from belgeler import isleme
-    isleme.belge_isle(icerik_id)
+    isleme.belge_isle(icerik_id, kullanici_id)
 
 
 @app.periodic(cron="*/5 * * * *", periodic_id="takili_mesajlar", tzinfo="Europe/Istanbul")
@@ -37,3 +37,11 @@ def kalici_temizlik_isi(timestamp: int):
     """Her gece 03:00: 30 günü geçmiş silinmiş kayıtları kalıcı siler."""
     import temizlik
     temizlik.kalici_temizlik()
+
+
+@app.periodic(cron="*/10 * * * *", periodic_id="takili_belgeler", tzinfo="Europe/Istanbul")
+@app.task(queue="zamanli", name="takili_belgeler_isi")
+def takili_belgeler_isi(timestamp: int):
+    """10 dakikada bir: 30 dakikadır işlenen (işçisi ölmüş) şartnameyi 'hata' yapar ki tekrar yükleme yeniden denesin."""
+    import temizlik
+    temizlik.takili_belgeler()

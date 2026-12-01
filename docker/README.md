@@ -20,8 +20,12 @@ Mevcut alanlar (OPENAI_API_KEY, MODEL, SARTNAME_MODEL, EMBED_MODEL, PG_SIFRE ...
 8. `docker compose -f docker/compose.yml run --rm web python sunucu/manage.py createsuperuser`
 9. Yönetim panelinden (`/yonetim/`) model fiyatlarını gir (MODEL, SARTNAME_MODEL, EMBED_MODEL). Fiyat yoksa işçi başlamaz.
 10. `docker compose -f docker/compose.yml --env-file .env up -d`
-11. Önüne nginx + HTTPS (Let's Encrypt) koy; `127.0.0.1:8000`'e yönlendir, `X-Forwarded-Proto` başlığını geçir.
+11. Önüne nginx + HTTPS (Let's Encrypt) koy; `127.0.0.1:8000`'e yönlendir. `X-Forwarded-Proto` VE
+    `X-Forwarded-For $remote_addr` başlıklarını geçir (giriş hız sınırları gerçek IP'ye göre işlesin;
+    nginx'ten önce başka bir vekil sunucu varsa .env'de `GUVENILIR_PROXY` sayısını artır).
 12. Yedek: `docker/yedek.sh`'ı cron'a ekle (her gün 04:00).
 
 ## Mevzuat / tebliğ güncellenince
 İşçiyi yeniden başlat (kural önbellekleri süreç içinde): `docker compose -f docker/compose.yml restart isci web`.
+
+İşçiler: `isci` (sorular + zamanlanmış işler, 2 kopya) ve `isci_belge` (şartname). Yük artarsa `deploy.replicas` artırılır.

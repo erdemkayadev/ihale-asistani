@@ -17,6 +17,8 @@ def kullanim_ozeti(request, ay: str | None = None):
     if ay:
         try:
             zaman = datetime.strptime(ay, "%Y-%m").replace(day=15, tzinfo=servis.IST)   # ayın ortası
+            if not 2000 <= zaman.year <= 2100:
+                raise ValueError("yıl aralık dışında")
         except ValueError:
             raise ApiHatasi("gecersiz_istek", "Ay YYYY-AA biçiminde olmalı.", 422)
     soru, belge, _ = servis.sinirlar(request.auth)

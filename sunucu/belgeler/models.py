@@ -23,6 +23,8 @@ class BelgeIcerik(TabanModel):
     kayit = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)   # maddeler, istenen belgeler, kart
     kart_hatasi = models.CharField(max_length=300, blank=True)        # kart çıkmadıysa sebebi
     tam = models.BooleanField(default=True)                           # küçük belge: vektör yok
+    deneme = models.PositiveSmallIntegerField(default=0)              # kaç kez işlendi (en çok MAKS_DENEME: para sınırı)
+    isci_basladi = models.DateTimeField(null=True, blank=True)        # işçi şu an işliyor (takılı kontrolü + çift iş kilidi)
 
     class Meta:
         verbose_name = "şartname içeriği"

@@ -9,12 +9,14 @@ import zipfile                                                        # docx (zi
 from django.conf import settings                                      # sınırlar
 from django.core.files.base import ContentFile                        # dosyayı depolamaya yazmak
 from django.db import transaction                                     # kilit + commit sonrası iş
+from django.db.models import F, Q                                     # atomik sayaç, koşul
 from django.utils import timezone                                     # zaman
 
 import ajan                                                           # ihale kartı
 import kullanim                                                       # sayaç + embedding
 import rag                                                            # belge okuma
 
+from ortak.metin import derin_temizle                                 # NUL temizliği
 from tuketim import servis                                            # kullanım kaydı, kota
 
 from .models import BelgeIcerik, BelgeParca, BelgeYukleme
@@ -22,10 +24,13 @@ from .models import BelgeIcerik, BelgeParca, BelgeYukleme
 log = logging.getLogger(__name__)
 MAKS_BAYT = 10 * 1024 * 1024                                          # 10 MB (app.py ile aynı)
 MAKS_SAYFA = 150                                                      # PDF sayfa sınırı (app.py ile aynı)
-MAKS_ACIK_DOCX = 100 * 1024 * 1024                                    # docx açılınca en çok 100 MB (zip bombası)
+MAKS_ACIK_DOCX = 20 * 1024 * 1024                                     # docx açılınca en çok 20 MB (zip bombası / işçiyi yorma)
 NOTR_AD = "belge"                                                     # ortak içerikte dosya adı tutulmaz
 TARALI = "Belgede okunabilir metin bulunamadı. Taranmış (resim) PDF olabilir."
 OKUNAMADI = "Belge okunamadı. Lütfen tekrar yükleyin."
+COK_UZUN = "Belge metni çok uzun; en fazla 150 sayfalık şartname yüklenebilir."
+MAKS_METIN = 3_000_000                                                # karakter (150 sayfanın birkaç katı)
+MAKS_DENEME = 3                                                       # bir içerik en çok kaç kez işlenir (para sınırı)
 
 
 class DosyaGecersiz(Exception):
@@ -52,6 +57,8 @@ def dosya_dogrula(bayt, ad):
             raise
         except Exception:
             raise DosyaGecersiz("PDF okunamadı. Dosya bozuk ya da şifreli olabilir.")
+        if sayfa == 0:
+            raise DosyaGecersiz("PDF'te sayfa yok.")
         if sayfa > MAKS_SAYFA:
             raise DosyaGecersiz(f"Belge {sayfa} sayfa; en fazla {MAKS_SAYFA} sayfa yüklenebilir.")
         return uzanti, sayfa
@@ -87,9 +94,11 @@ def yukle(kullanici, bayt, ad):
         icerik = BelgeIcerik.objects.select_for_update().get(pk=icerik.pk)   # durum değişikliği tek elden
         if olustu:
             icerik.dosya.save(f"{sha}{uzanti}", ContentFile(bayt), save=False)   # dosya adı sha (kullanıcı adı değil)
-        is_gerek = olustu or icerik.durum == "hata" or (icerik.durum == "hazir" and bool(icerik.kart_hatasi))   # kart yeniden
-        if is_gerek:
-            icerik.durum, icerik.hata_mesaji = "isleniyor", ""
+        hak_var = icerik.deneme < MAKS_DENEME                         # bozuk dosyaya sonsuz para harcanmasın
+        is_gerek = olustu or (hak_var and icerik.durum == "hata") or (
+            hak_var and icerik.durum == "hazir" and bool(icerik.kart_hatasi) and icerik.isci_basladi is None)
+        if is_gerek and icerik.durum == "hata":
+            icerik.durum, icerik.hata_mesaji = "isleniyor", ""        # okuma yeniden; kart denemesinde durum 'hazir' kalır
         icerik.save()
         if onceki is not None:
             onceki.silindi, onceki.ad = None, (ad or "belge")[:200]   # silinmişse geri gelir
@@ -99,56 +108,81 @@ def yukle(kullanici, bayt, ad):
             yukleme = BelgeYukleme.objects.create(kullanici=kullanici, icerik=icerik, ad=(ad or "belge")[:200])
         if is_gerek:
             import isler                                              # iş kuyruğu
-            transaction.on_commit(lambda: isler.belge_isi.defer(icerik_id=str(icerik.id)))
+            kullanici_id = str(kullanici.pk)                          # maliyet işi tetikleyen hesaba
+            transaction.on_commit(lambda: isler.belge_isi.defer(icerik_id=str(icerik.id), kullanici_id=kullanici_id))
     return yukleme, onceki is None
 
 
-def _ilk_yukleyen(icerik):
-    """Maliyetin yazılacağı hesap: içeriği ilk yükleyen."""
+def _odeyen(icerik, kullanici_id):
+    """Maliyetin yazılacağı hesap: işi tetikleyen (hâlâ varsa), yoksa içeriği ilk yükleyen, o da yoksa None."""
+    from django.contrib.auth import get_user_model
+    if kullanici_id:
+        u = get_user_model().objects.filter(pk=kullanici_id).first()
+        if u is not None:
+            return u
     y = BelgeYukleme.tum.filter(icerik=icerik).order_by("olusturma").select_related("kullanici").first()
     return y.kullanici if y else None
 
 
-def belge_isle(icerik_id):
-    """İşçi: dosyayı okur, büyükse parçaları ve vektörleri yazar, kartı çıkarır. Bitmiş içeriğe dokunmaz (idempotent)."""
-    with transaction.atomic():
-        icerik = BelgeIcerik.objects.select_for_update().filter(id=icerik_id).first()
-        if icerik is None or icerik.durum != "isleniyor":
-            return
-    kullanici = _ilk_yukleyen(icerik)
-    cagrilar = []
+def _al(icerik_id):
+    """İçeriği işlemek için atomik olarak alır: okuma bekleyen ('isleniyor') ya da kartı yeniden denenecek ('hazir' +
+    kart_hatasi) ve şu an başka işçide OLMAYAN içerik. Alınamazsa None (aynı iş ikinci kez gelirse çift ödeme olmaz)."""
+    simdi = timezone.now()
+    alindi = BelgeIcerik.objects.filter(
+        Q(durum="isleniyor") | Q(durum="hazir") & ~Q(kart_hatasi=""), id=icerik_id, isci_basladi__isnull=True,
+    ).update(isci_basladi=simdi, deneme=F("deneme") + 1, guncelleme=simdi)
+    return BelgeIcerik.objects.filter(id=icerik_id).first() if alindi else None
+
+
+def _bitir(icerik, **alanlar):
+    """İşçi kilidini bırakarak sonucu yazar."""
+    alanlar.update(isci_basladi=None, guncelleme=timezone.now())
+    BelgeIcerik.objects.filter(id=icerik.id).update(**alanlar)
+
+
+def belge_isle(icerik_id, kullanici_id=None):
+    """İşçi: dosyayı okur, büyükse parçaları ve vektörleri yazar, kartı çıkarır. Kartı çıkmış içeriğe dokunmaz."""
+    icerik = _al(icerik_id)
+    if icerik is None:
+        return
+    odeyen_id = kullanici_id
     try:
-        if icerik.kayit and icerik.kayit.get("bolumler"):             # okuma daha önce yapıldı: sadece kart eksik
+        if icerik.durum == "hazir":                                   # okuma tamam: sadece kart yeniden
             belge = rag.belge_yukle(icerik.kayit)
+            belge["kart"] = None
         else:
             belge = _oku(icerik)
             if belge is None:
-                icerik.durum, icerik.hata_mesaji = "hata", TARALI
-                icerik.save(update_fields=["durum", "hata_mesaji", "guncelleme"])
+                _bitir(icerik, durum="hata", hata_mesaji=TARALI)
                 return
+            if len(belge["metin"]) > MAKS_METIN:                      # aşırı uzun metin: işçiyi ve DB'yi yormasın
+                _bitir(icerik, durum="hata", hata_mesaji=COK_UZUN)
+                return
+            belge = derin_temizle(belge)                              # PostgreSQL NUL kabul etmez
             if not belge["tam"]:                                      # büyük belge: vektörler
                 metinler = rag.parca_metinleri(belge)
                 with kullanim.sayac() as c:
                     vektorler = kullanim.embedding_al(metinler, "belge_vektor")
                 if c:
-                    servis.yaz(c, kullanici, "embedding", icerik=icerik)   # vektör maliyeti ilk yükleyene
+                    servis.yaz(c, _odeyen(icerik, odeyen_id), "embedding", icerik=icerik)   # para harcandı: hemen yaz
                 BelgeParca.objects.filter(icerik=icerik).delete()
                 BelgeParca.objects.bulk_create([BelgeParca(icerik=icerik, sira=i, metin=m, embedding=v)
                                                 for i, (m, v) in enumerate(zip(metinler, vektorler))])
-        if not belge.get("kart"):                                     # kart yoksa (ya da önceki denemede çıkmadıysa)
+        cagrilar = []
+        try:
             with kullanim.sayac() as cagrilar:
                 kart_hatasi = ajan.kart_hazirla(belge)
-            icerik.kart_hatasi = (kart_hatasi or "")[:300]
-        icerik.kayit = rag.belge_kaydi(belge)
-        icerik.tam = belge["tam"]
-        icerik.durum = "hazir"
-        icerik.save()
+        finally:
+            if cagrilar:
+                servis.yaz(cagrilar, _odeyen(icerik, odeyen_id), "kart", icerik=icerik)
+        _bitir(icerik, kayit=derin_temizle(rag.belge_kaydi(belge)), tam=belge["tam"], durum="hazir",
+               kart_hatasi=(kart_hatasi or "")[:300], hata_mesaji="")
     except Exception:
         log.exception("belge işlenemedi (%s)", icerik_id)
-        icerik.durum, icerik.hata_mesaji = "hata", OKUNAMADI
-        icerik.save(update_fields=["durum", "hata_mesaji", "guncelleme"])
-    if cagrilar:
-        servis.yaz(cagrilar, kullanici, "kart", icerik=icerik)
+        if icerik.durum == "hazir":                                   # kart denemesi patladı: belge kullanılabilir kalsın
+            _bitir(icerik)
+        else:
+            _bitir(icerik, durum="hata", hata_mesaji=OKUNAMADI)
 
 
 def _oku(icerik):

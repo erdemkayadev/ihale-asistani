@@ -6,7 +6,9 @@ import time                                                           # süre ö
 from functools import lru_cache                                       # süreç başına bir kez
 
 from django.conf import settings                                      # GECMIS_MESAJ
-from django.db import transaction                                     # satır kilidi
+from django.utils import timezone                                     # güncelleme zamanı
+
+from ortak.metin import derin_temizle                                 # NUL temizliği
 
 import ajan                                                           # çekirdek
 import kullanim                                                       # model çağrısı sayacı
@@ -43,23 +45,21 @@ def son_bulten():
 
 
 def gecmis(sohbet, haric):
-    """Modele giden geçmiş: son GECMIS_MESAJ tamam mesaj (eskiden yeniye), cevaplarda tablo/seçenek notu ekli."""
-    mesajlar = (sohbet.mesajlar.filter(durum="tamam").exclude(id__in=haric)
-                .order_by("-olusturma")[:settings.GECMIS_MESAJ])
-    return [{"role": m.rol, "content": m.metin + (m.veri.get("not", "") if m.rol == "assistant" else "")}
+    """Modele giden geçmiş: son GECMIS_MESAJ bitmiş mesaj (eskiden yeniye). app.py gibi hata cevapları da girer;
+    cevaplarda tablo/seçenek notu ekli."""
+    mesajlar = (sohbet.mesajlar.filter(durum__in=("tamam", "hata")).exclude(id__in=haric)
+                .order_by("-olusturma", "-id")[:settings.GECMIS_MESAJ])
+    return [{"role": m.rol, "content": m.metin + ((m.veri or {}).get("not", "") if m.rol == "assistant" else "")}
             for m in reversed(list(mesajlar))]
 
 
 def _al(mesaj_id):
-    """İşlenecek asistan mesajını kilitleyip 'isleniyor' yapar. Yoksa ya da bitmişse None (idempotent)."""
-    with transaction.atomic():
-        m = (Mesaj.objects.select_for_update(of=("self",)).select_related("sohbet__belge__icerik", "sohbet__kullanici")
-             .filter(id=mesaj_id, rol="assistant").first())
-        if m is None or m.durum not in ("bekliyor", "isleniyor"):
-            return None                                               # hesap silinmiş ya da iş zaten bitmiş
-        m.durum = "isleniyor"
-        m.save(update_fields=["durum", "guncelleme"])
-    return m
+    """İşi SADECE 'bekliyor' durumundaki mesaj için alır (atomik). Aynı iş ikinci kez gelirse, mesaj işleniyorsa,
+    bitmişse ya da silinmişse None (çift model çağrısı ve çift ödeme olmaz)."""
+    alindi = Mesaj.objects.filter(id=mesaj_id, rol="assistant", durum="bekliyor").update(durum="isleniyor")
+    if not alindi:
+        return None
+    return Mesaj.objects.select_related("sohbet__belge__icerik", "sohbet__kullanici").filter(id=mesaj_id).first()
 
 
 def _soru_mesaji(m):
@@ -67,33 +67,42 @@ def _soru_mesaji(m):
     return m.sohbet.mesajlar.filter(rol="user", olusturma__lte=m.olusturma).order_by("-olusturma").first()
 
 
+def _hala_var(model, pk):
+    """Kayıt silinmediyse kendisi, silindiyse None (iş sürerken hesap/mesaj silinebilir)."""
+    return model.objects.filter(pk=pk).first() if pk else None
+
+
 def _isle(mesaj_id, cagir):
-    """Ortak işleyiş: mesajı al, çekirdeği sayaçla çağır, sonucu ve kullanımı yaz."""
+    """Ortak işleyiş: mesajı al, çekirdeği sayaçla çağır, sonucu SADECE mesaj hâlâ 'isleniyor' ise yaz
+    (zaman aşımı temizliği 'hata + iade' yaptıysa geç gelen sonuç onu bozmaz), kullanımı her durumda yaz."""
     m = _al(mesaj_id)
     if m is None:
         return
     baslangic = time.monotonic()
-    kullanici = m.sohbet.kullanici
+    kullanici_id = m.sohbet.kullanici_id
+    cagrilar = []
+    alanlar = {}
     try:
         with kullanim.sayac() as cagrilar:
             sonuc = cagir(m)
         sonuc["not"] = ajan.gecmis_notu(sonuc)                        # sonraki soruda modelin göreceği tablo özeti
-        m.veri = sonuc
-        m.metin = sonuc.get("cevap", "")
-        m.iz = {"araclar": sonuc.get("araclar", []), "model": os.getenv("MODEL"), "cekirdek": cekirdek_surumu(),
-                "son_bulten": son_bulten(), "belge_sha256": getattr(m, "iz_belge", None)}
+        sonuc = derin_temizle(sonuc)                                  # PostgreSQL NUL kabul etmez
+        alanlar = {"veri": sonuc, "metin": sonuc.get("cevap", ""),
+                   "iz": {"araclar": sonuc.get("araclar", []), "model": os.getenv("MODEL"), "cekirdek": cekirdek_surumu(),
+                          "son_bulten": son_bulten(), "belge_sha256": getattr(m, "iz_belge", None)}}
         if sonuc.get("hata"):                                         # OpenAI hatası: sade mesaj + hak iadesi
-            m.durum, m.hata_kodu, m.hak_iade = "hata", str(sonuc["hata"])[:40], True
+            alanlar.update(durum="hata", hata_kodu=str(sonuc["hata"])[:40], hak_iade=True)
         else:
-            m.durum = "tamam"
+            alanlar["durum"] = "tamam"
     except Exception:                                                 # beklenmedik hata: kullanıcıya sade mesaj
         log.exception("soru işlenemedi (mesaj %s)", mesaj_id)       # ayrıntı loga (soru metni değil)
-        cagrilar = locals().get("cagrilar", [])
-        m.metin, m.durum, m.hata_kodu, m.hak_iade = GENEL_HATA, "hata", "ic_hata", True
-    m.sure_ms = int((time.monotonic() - baslangic) * 1000)
-    m.save()
-    if cagrilar:
-        servis.yaz(cagrilar, kullanici, "soru", mesaj=m)              # token ve maliyet
+        alanlar = {"metin": GENEL_HATA, "durum": "hata", "hata_kodu": "ic_hata", "hak_iade": True}
+    alanlar.update(sure_ms=int((time.monotonic() - baslangic) * 1000), guncelleme=timezone.now())
+    yazildi = Mesaj.objects.filter(id=m.id, durum="isleniyor").update(**alanlar)   # koşullu yazım
+    if cagrilar:                                                      # para harcandıysa kayda geçsin
+        from django.contrib.auth import get_user_model
+        servis.yaz(cagrilar, _hala_var(get_user_model(), kullanici_id), "soru",
+                   mesaj=_hala_var(Mesaj, m.id) if yazildi else None)
 
 
 _belgeler = {}                                                        # süreç içi belge önbelleği: (içerik id, güncelleme) -> belge

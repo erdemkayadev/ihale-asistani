@@ -1,9 +1,12 @@
 """Sohbet uçları. Her sorgu giriş yapan kullanıcıyla süzülür; başkasının kaydı 404."""
 import uuid                                                           # kimlik doğrulama
 
+from django.db.models import Q                                        # "sonra" süzgeci
+
 from django.utils import timezone                                     # yumuşak silme zamanı
 from ninja import Router, Schema, Status                              # yönlendirici, şema, durum kodu
 
+from ortak.metin import temiz                                         # NUL / görünmez karakter temizliği
 from ortak.yetki import bulunamadi                                    # 404 hatası
 
 from .models import Mesaj, Sohbet
@@ -59,7 +62,7 @@ def sohbet_al(request, sohbet_id, kilitle=False):
 
 @yonlendirici.get("/sohbetler")
 def sohbet_listesi(request, sayfa: int = 1):
-    sayfa = max(sayfa, 1)
+    sayfa = min(max(sayfa, 1), 10_000)                                # dev sayı veritabanında taşmasın
     sorgu = Sohbet.objects.filter(kullanici=request.auth).order_by("-guncelleme", "-olusturma")
     kayitlar = list(sorgu[(sayfa - 1) * SAYFA: sayfa * SAYFA + 1])    # bir fazlası: sonraki sayfa var mı
     return {"sohbetler": [sohbet_cikti(s) for s in kayitlar[:SAYFA]], "sonraki": len(kayitlar) > SAYFA}
@@ -67,7 +70,7 @@ def sohbet_listesi(request, sayfa: int = 1):
 
 @yonlendirici.post("/sohbetler", response={201: SohbetCikti})
 def sohbet_olustur(request, girdi: SohbetGirdi = None):
-    s = Sohbet.objects.create(kullanici=request.auth, baslik=((girdi and girdi.baslik) or "").strip()[:120])
+    s = Sohbet.objects.create(kullanici=request.auth, baslik=temiz(girdi and girdi.baslik)[:120])
     return Status(201, sohbet_cikti(s))
 
 
@@ -80,7 +83,7 @@ def sohbet_getir(request, sohbet_id: uuid.UUID):
 def sohbet_guncelle(request, sohbet_id: uuid.UUID, girdi: SohbetGirdi):
     s = sohbet_al(request, sohbet_id)
     if girdi.baslik is not None:
-        s.baslik = girdi.baslik.strip()[:120]
+        s.baslik = temiz(girdi.baslik)[:120]
     if "belge" in girdi.model_fields_set:                             # belge alanı gönderildiyse (null = kaldır)
         s.belge = None
         if girdi.belge is not None:
@@ -108,7 +111,7 @@ def mesaj_listesi(request, sohbet_id: uuid.UUID, sonra: uuid.UUID | None = None)
         onceki = s.mesajlar.filter(id=sonra).first()
         if onceki is None:
             raise bulunamadi()
-        sorgu = sorgu.filter(olusturma__gt=onceki.olusturma)
+        sorgu = sorgu.filter(Q(olusturma__gt=onceki.olusturma) | Q(olusturma=onceki.olusturma, id__gt=onceki.id))   # aynı an da
     return {"mesajlar": [mesaj_cikti(m) for m in sorgu[:MESAJ_SAYFA]]}
 
 
@@ -124,6 +127,7 @@ def mesaj_getir(request, mesaj_id: uuid.UUID):
 from django.conf import settings                                      # noqa: E402  soru uzunluğu
 from django.contrib.auth import get_user_model                        # noqa: E402  kullanıcı satır kilidi
 from django.db import transaction                                     # noqa: E402  tek işlem
+from datetime import timedelta                                        # noqa: E402  sıra düzeltmesi
 
 from ortak.hiz import soru_siniri                                     # noqa: E402  hız sınırı
 from ortak.yetki import ApiHatasi                                     # noqa: E402
@@ -141,7 +145,7 @@ class SecimGirdi(Schema):
 
 def _mesaj_baslat(request, sohbet_id, metin):
     """Kota + sıra kontrolü, kullanıcı ve boş asistan mesajını yazar. Döner: (sohbet, kullanıcı mesajı, asistan mesajı)."""
-    metin = (metin or "").strip()
+    metin = temiz(metin)
     if not metin:
         raise ApiHatasi("gecersiz_istek", "Soru boş olamaz.", 422)
     get_user_model().objects.select_for_update().get(pk=request.auth.pk)   # aynı hesabın eşzamanlı istekleri sıraya girer
@@ -155,6 +159,9 @@ def _mesaj_baslat(request, sohbet_id, metin):
     metin = metin[:settings.SORU_UZUNLUGU]                            # çok uzun soruyu kes
     soru = Mesaj.objects.create(sohbet=s, rol="user", metin=metin)
     cevap = Mesaj.objects.create(sohbet=s, rol="assistant", durum="bekliyor")
+    if cevap.olusturma <= soru.olusturma:                             # aynı mikro saniye: cevap sırada sorudan sonra gelsin
+        cevap.olusturma = soru.olusturma + timedelta(microseconds=1)
+        Mesaj.objects.filter(id=cevap.id).update(olusturma=cevap.olusturma)
     if not s.baslik:
         s.baslik = metin[:60]                                         # ilk sorudan başlık
     s.save(update_fields=["baslik", "guncelleme"])                    # sohbet listede üste çıksın
@@ -174,7 +181,9 @@ def soru_gonder(request, sohbet_id: uuid.UUID, girdi: SoruGirdi):
 def firma_secimi(request, sohbet_id: uuid.UUID, girdi: SecimGirdi):
     import isler
     with transaction.atomic():
-        _, soru, cevap = _mesaj_baslat(request, sohbet_id, f"{girdi.ad.strip()[:200]} profili")
-        anahtar = girdi.anahtar[:300]
+        ad, anahtar = temiz(girdi.ad)[:200], temiz(girdi.anahtar)[:300]
+        if not ad or not anahtar:
+            raise ApiHatasi("gecersiz_istek", "Firma seçimi eksik.", 422)
+        _, soru, cevap = _mesaj_baslat(request, sohbet_id, f"{ad} profili")
         transaction.on_commit(lambda: isler.secim_isi.defer(mesaj_id=str(cevap.id), anahtar=anahtar))
     return Status(202, {"kullanici_mesaji": mesaj_cikti(soru), "asistan_mesaji": mesaj_cikti(cevap)})

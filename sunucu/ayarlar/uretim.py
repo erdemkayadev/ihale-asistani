@@ -27,3 +27,5 @@ EMAIL_HOST_USER = env("EPOSTA_KULLANICI", default="")
 EMAIL_HOST_PASSWORD = env("EPOSTA_SIFRE", default="")
 EMAIL_USE_TLS = True
 DEFAULT_FROM_EMAIL = env("EPOSTA_GONDEREN", default="İhale Asistanı <bildirim@localhost>")
+
+ALLAUTH_TRUSTED_PROXY_COUNT = env.int("GUVENILIR_PROXY", default=1)   # nginx: gerçek istemci IP'si X-Forwarded-For'dan

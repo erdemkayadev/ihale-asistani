@@ -32,3 +32,17 @@ def kalici_temizlik(simdi=None):
         ic.delete()
         icerik += 1
     return {"sohbet": sohbet, "yukleme": yukleme, "icerik": icerik}
+
+
+def takili_belgeler(simdi=None):
+    """İşçisi TAKILI_BELGE_DAKIKA'dır bitmeyen içerik: okuma aşamasındaysa 'hata' (yeniden yüklemede tekrar denenir),
+    kart denemesindeyse sadece kilit bırakılır. Kuyrukta bekleyen (işçi başlamamış) içeriğe dokunmaz. Döner: adet."""
+    from belgeler.isleme import OKUNAMADI
+    from belgeler.models import BelgeIcerik
+    simdi = simdi or timezone.now()
+    sinir = simdi - timedelta(minutes=settings.TAKILI_BELGE_DAKIKA)
+    takili = BelgeIcerik.objects.filter(isci_basladi__lt=sinir)
+    okuma = takili.filter(durum="isleniyor").update(durum="hata", hata_mesaji=OKUNAMADI, isci_basladi=None,
+                                                     guncelleme=simdi)
+    kart = takili.exclude(durum="isleniyor").update(isci_basladi=None, guncelleme=simdi)
+    return okuma + kart

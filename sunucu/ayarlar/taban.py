@@ -147,3 +147,12 @@ LOGGING = {
     },
     "root": {"handlers": ["konsol"], "level": "WARNING"},
 }
+
+WEB_ADRES = env("WEB_ADRES", default="https://ihaleasistani.com.tr")  # web sitesi (e-postadaki bağlantılar için)
+HEADLESS_FRONTEND_URLS = {                                            # allauth e-postalarında kullanılır; yoksa 500 verir
+    "account_signup": f"{WEB_ADRES}/kayit",                           # "bu e-postayla hesap yok/zaten var" e-postası
+    "account_confirm_email": f"{WEB_ADRES}/eposta-dogrula/{{key}}",
+    "account_reset_password": f"{WEB_ADRES}/sifre-sifirla",
+    "account_reset_password_from_key": f"{WEB_ADRES}/sifre-sifirla/{{key}}",
+}
+TAKILI_BELGE_DAKIKA = 30                                              # bu kadar süredir işlenen şartname takılı sayılır

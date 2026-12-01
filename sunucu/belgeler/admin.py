@@ -13,7 +13,18 @@ class BelgeIcerikAdmin(admin.ModelAdmin):
 
 @admin.register(BelgeYukleme)
 class BelgeYuklemeAdmin(admin.ModelAdmin):
-    list_display = ("ad", "kullanici", "olusturma", "silindi")
+    """Dosya adı ("X Hastanesi temizlik ihalesi") kullanıcının işi hakkında bilgi verir: sadece içerik izniyle."""
 
     def get_queryset(self, request):
         return BelgeYukleme.tum.select_related("kullanici")
+
+    def get_list_display(self, request):
+        temel = ("id", "kullanici", "olusturma", "silindi")
+        return ("ad",) + temel if request.user.has_perm("sohbet.metin_gor") else temel
+
+    def get_fields(self, request, obj=None):
+        temel = ["kullanici", "icerik", "olusturma", "silindi"]
+        return ["ad"] + temel if request.user.has_perm("sohbet.metin_gor") else temel
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.get_fields(request, obj)

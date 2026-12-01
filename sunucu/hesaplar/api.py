@@ -1,6 +1,8 @@
 """Hesap uçları: /ben (görüntüle, güncelle, sil). Kayıt/giriş/şifre uçları allauth'ta (/_allauth/app/v1/...)."""
 from ninja import Router, Schema, Status                              # yönlendirici, şema, durum kodu
 
+from ortak.metin import temiz                                         # NUL / görünmez karakter temizliği
+
 yonlendirici = Router(tags=["hesap"])
 
 
@@ -29,7 +31,7 @@ def ben(request):
 def ben_guncelle(request, girdi: BenGirdi):
     u = request.auth
     for alan, deger in girdi.dict(exclude_none=True).items():         # e-posta bu şemada yok: değişmez
-        setattr(u, alan, deger.strip()[:200])                         # boşluk kırp, uzunluğu sınırla
+        setattr(u, alan, temiz(deger)[:u._meta.get_field(alan).max_length])   # alanın kendi uzunluğuyla kes
     u.save(update_fields=["ad", "firma_adi", "guncelleme"])
     return _cikti(u)
 
