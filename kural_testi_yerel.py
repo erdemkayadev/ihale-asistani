@@ -1132,4 +1132,39 @@ if kos("sinir"):
         assert st(m_) is None, (m_, st(m_))
     assert st("R katsayısı kaç") == "tanim_r" and st("ym 1 milyon teklifimiz 700 bin sınır değerin altında mı") == "hesap"
     assert G(["ym 100 bin teklifler %48 %55 %62"], B)["_soru"]     # oranla liste: tutar değil, sessizce boş liste olmasın
+    # ---- Task 5 inceleme 2. tur ----
+    def tam(metin, teklifler, gecersiz=None):                       # soru YOK, değerler birebir
+        g = G([metin], B)
+        assert not g["_soru"] and g["teklifler"] == [D(x) for x in teklifler], (metin, g)
+        assert gecersiz is None or g["gecersiz"] == [D(x) for x in gecersiz], (metin, g)
+        return g
+    # N1) ölçü/sayaç sözcüklü sayı tutar değil
+    for m_ in ["ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 36500 öğün", "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 25000 metrekare",
+               "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon ve 12000 kişilik yemek", "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 12345 adet",
+               "ym 5 milyon, teklifler 4,1 milyon, 4,3 milyon, 12 bin kişilik yemek"]:
+        tam(m_, [4100000, 4300000])
+    # N2) sorudaki eleme sözcüğü eleme bildirimi değil
+    for m_ in ["ym 100 bin teklifler 44 bin 48 bin 55 bin. Aşırı düşük teklif reddedilir mi?",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, kaç teklif değerlendirme dışı kalır",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, hangileri reddedilir",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, kimse elenmedi",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, elenen yok",
+               "ym 100 bin teklifler 44 bin 48 bin 55 bin, geçersiz teklif yok"]:
+        tam(m_, [44000, 48000, 55000])
+    g = tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, teklifimiz 50 bin, değerlendirme dışı kalır mıyız", [44000, 48000, 55000, 50000])
+    assert g["benim"] == D(50000) and g["gecersiz"] == [], g
+    g = G(["sınır değer kaç, ym 100 bin teklifler 44 bin 48 bin 55 bin, açıklama yetersiz olursa ne olur"], B)
+    assert not g["_soru"] and g["teklifler"] == [D(44000), D(48000), D(55000)], g
+    tam("ym 100 bin, teklifler 48 bin 55 bin 62 bin; 44 bin teklifin teminatı eksikti", [48000, 55000, 62000], [44000])   # 1. tur korunur
+    tam("ym 100 bin, teklifler 48 bin 55 bin 62 bin, 70 bin teklif veren firma yeterlik alamadı", [48000, 55000, 62000], [70000])
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin teklif değerlendirmeye alınmadı", [48000, 55000], [44000])
+    # N3) "ne anlama gelir" tanım
+    assert st("sınır değer ne anlama gelir") is None
+    # N4) "en düşük teklif X" listedekine atıf; "teklif listesi" liste etiketi
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, en düşük teklif 44 bin", [44000, 48000, 55000])
+    tam("ym 5 milyon teklif listesi 4100000, 4300000", [4100000, 4300000])
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, yetersiz bilgi varsa sorun mu", [44000, 48000, 55000])   # koşul: bildirim değil
+    tam("ym 600 bin teklifler 450 bin 520 bin 530 bin, 450 bin teklif sahibi açıklama yapamazsa elenecek", [450000, 520000, 530000])   # atıf
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, 44 bin elendi 48 bin ise geçerli", [48000, 55000], [44000])   # "ise" koşul değil
+    tam("ym 100 bin teklifler 44 bin 48 bin 55 bin, 70 bin teklif veren firma elendi", [44000, 48000, 55000], [70000])   # eleme atıftan önce
     print("sinir: hepsi geçti")

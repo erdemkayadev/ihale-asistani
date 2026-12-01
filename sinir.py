@@ -234,7 +234,7 @@ def r_degerleri(db, bugun, yenile=False):
 SD_KONU = re.compile(r"sinir deger|asiri dusuk|\bsd\b")             # sınır değer konusu
 SD_KONUM = re.compile(r"sinir\w*\s+(?:alt|ust|uzer)\w*|aciklama ist\w*")   # "sınırın altında", "açıklama istenir mi"
 SD_BAGLAM = re.compile(r"teklif|\bym\b|yaklasik maliyet")           # SD_KONUM tek başına yetmez: teklif/YM bağlamı
-SD_HESAP = re.compile(r"sinir deger\w*\s+(?:ne\b(?! demek)|kac|hesapla(?!n)|bul|olur|cikar)|hesapla(?!n)|"
+SD_HESAP = re.compile(r"sinir deger\w*\s+(?:ne\b(?! demek| anlama)|kac|hesapla(?!n)|bul|olur|cikar)|hesapla(?!n)|"
                       r"asiri dusuk\s+(?:mu|mi|sayil|olur|kal)\w*|(?:alt|ust|uzer)\w*\s+(?:mi|mu)\w*|teklifler")   # açık hesap isteği
 TANIM_R = re.compile(r"\br\s*(?:katsayi\w*|deger\w*)?\s*(?:kac|nedir|ne\b|ne kadar)|\br katsayi\w*|"
                      r"sinir deger tespit katsayi\w*")              # "R katsayısı kaç / nedir"
@@ -384,15 +384,32 @@ BENIM_ET = re.compile(r"(?:benim|bizim|kendi|firmamiz\w*|sirketimiz\w*)\s+(?:\w+
                       r"\bteklif(?:imiz|im)\w*|verdigimiz teklif\w*|\bbiz\b")   # önündeki tutar kullanıcının teklifi
 BENIM_SON = re.compile(r"\s*(?:'?\w*\s+)?(?:teklif\w*\s+)?(?:verdik|verdim|verecegiz|verecegim|veriyoruz|teklif ettik)\b")
 LISTE_ET = re.compile(r"teklifler\w*|gelen teklif\w*|diger teklif\w*|digerleri\w*|rakip\w*|istekli\w*|firmalar\w*|"
-                      r"gecerli teklif\w*|teklif\w*\s*:|teklif verdi\w*|en (?:dusuk|yuksek) teklif\w*")   # çok değerli: ardından gelenler teklif
+                      r"gecerli teklif\w*|teklif\w*\s*:|teklif verdi\w*|teklif listesi\w*")   # çok değerli: ardından gelenler teklif
+REF_SON = re.compile(r"\s*(?:'?\w*\s+)?(?:teklif\w*\s+)?(?:sahib\w*|veren\w*)|\s*(?:ise\s+)?gecerli\w*|\s*ise\b")   # "44 bin teklif sahibi", "48 bin ise geçerli"
+REF_ET = re.compile(r"en (?:dusuk|yuksek|iyi|avantajli) teklif\w*|ikinci teklif\w*")   # tek tutara atıf: listede varsa tekrar sayılmaz
 GECERSIZ_ON = re.compile(r"(?:gecersiz|elenen|reddedilen)\s+(?:teklif\w*)?\s*:?")   # "geçersiz teklifler: 45 bin, 55 bin"
 ELEME = (r"elendi\w*|elenmis\w*|elenecek\w*|gecersiz\w*|reddedil\w*|degerlendirme\w*\s+(?:disi|alinma\w*)\w*|"
          r"disarida birakil\w*|disarida kal\w*|teminat\w*\s+(?:eksik|uygun degil|hatali|yok|sunulmad|sunmad|gecersiz)\w*|"
          r"yeterlik\w*\s+(?:alama\w*|yok|sagla\w*mad\w*|eksik)\w*|yetersiz\w*|uygun bulunma\w*|uygun degil\w*|"
          r"kabul edilme\w*")                                        # teklif geçersiz / elendi anlatımları
 ELEME_KALIP = re.compile(ELEME)
+ELEME_KIP = re.compile(r"(?:ir|ur|ar|er|maz|mez|ecek|acak|ecegi\w*|acagi\w*|se|sa)$")   # geniş/gelecek zaman, koşul
+ELEME_SORU_SONRA = re.compile(r"\s*(?:\w+\s+)?(?:mi|mu)\w*\b|\s*(?:kal|ol)\w*(?:ir|ur|ar|er|maz|mez|ecek|acak|se|sa)\b|"
+                              r"\s*(?:\w+\s+)?\w*r(?:sa|se)\b")       # "yetersiz bilgi varsa" (koşul; "ise" değil)
+ELEME_SORU_CUMLE = re.compile(r"\bkac\b|\bhangi\w*|ne olur")       # "kaç teklif değerlendirme dışı kalır"
+
+
+def _eleme_soru_mu(k, bas, son):
+    """Eleme sözcüğü bir BİLDİRİM değil de soru / koşul / genel kural mı? ("reddedilir mi", "dışı kalır mıyız",
+    "yetersiz olursa", "hangileri reddedilir"). Öyleyse hiçbir tutarı elemez."""
+    if ELEME_KIP.search(k[bas:son]) or ELEME_SORU_SONRA.match(k, son):
+        return True
+    cb = max((k.rfind(c, 0, bas) for c in ".?!;,"), default=-1) + 1   # içinde geçtiği cümlecik
+    cs = min([i for i in (k.find(c, son) for c in ".?!;,") if i >= 0] or [len(k)])
+    return bool(ELEME_SORU_CUMLE.search(k[cb:cs]))
 GECERSIZ_SON = re.compile(r"\s*(?:'?\w*\s+){0,4}?(" + ELEME + r")")   # "44 bin teklifin teminatı eksikti", "veren firma da elendi"
 GECERSIZ_DEGIL = re.compile(r"\s*(?:degil\w*)")                     # "geçersiz değil"
+OLASI = re.compile(r"\s*(?:olabilir|olabil\w*|sayilabilir|olmayabilir|bilmiyor\w*)")   # "bir teklif elenmiş olabilir": hangisi?
 SUPHELI = re.compile(r"\s*(?:olabilir|olabil\w*|mi\b|mu\b|mi\w*|sayilabilir|olmayabilir|bilmiyor\w*)")   # belirsiz eleme
 DIGER_ET = re.compile(r"sinir deger\w*|esik\w*|teminat\w*|basvuru bedel\w*|kik pay\w*|kdv|ciro\w*|is deneyim\w*|"
                       r"hakedis\w*|fiyat fark\w*|ihale bedel\w*|sozlesme bedel\w*")   # tutarı teklif listesine girmez
@@ -402,8 +419,11 @@ LIK = re.compile(r"(?:l[iu]k|l[iu]g)\w*\s*$")                     # "5 milyonluk
 NUMARA_ONCE = re.compile(r"(?:\bno|numara\w*|\bikn|\btel\w*|telefon\w*|vergi\w*|dosya\w*|sicil\w*|kayit\w*|\btc\b|"
                          r"kimlik\w*|iban|hesap|\bref\w*|ihale kayit)\W*$")   # numara: tutar değil
 AYIRICI = re.compile(r"\s*(?:[,;/]|\bve\b)?\s*")                   # paylaşılan birim için sayılar arası ayıraç
-SAYAC_SONRA = re.compile(r"\s*(?:teklif|firma|istekli|kisi|adet|tane|yil|gun|ay\b|hafta|kisim|kalem|saat|tur|"
-                         r"sira|kez|defa)|"
+OLCU = (r"adet|tane|ogun|kisi\w*|porsiyon\w*|m2|m²|m3|m³|metre\w*|\bm\b|ton\b|tonluk|kg\b|kilo\w*|km\b|lt\b|litre\w*|"
+        r"saat\w*|gun\w*|ay\b|aylik|yil\w*|hafta\w*|personel\w*|arac\w*|kalem\w*|kisim\w*|paket\w*|koli\w*|sefer\w*|"
+        r"kalori\w*|dekar\w*|hektar\w*|sayfa\w*|ogrenci\w*|hasta\w*|yatak\w*")   # miktar birimi: önündeki sayı para değil
+OLCU_SONRA = re.compile(r"\s*(?:" + OLCU + r")")
+SAYAC_SONRA = re.compile(r"\s*(?:teklif|firma|istekli|" + OLCU + r"|tur|sira|kez|defa)|"
                          r"[.)](?!\d)")                             # sayaç ya da "1)" / "1." numarası ("4.1" ondalık DEĞİL)
 BOSLUKLU = re.compile(r"\d{1,3}(?: \d{3}){2,}")                    # "2 500 000": listede "700 800 900 bin" ile karışır
 SAYAC_ONCE = re.compile(r"(?:%|yuzde|madde|md|\bn|\br|\bk|\bc|katsayi\w*|\(n\))\s*[:=]?\s*$")
@@ -441,10 +461,13 @@ def _tutarlar(metin):
             ekler.append((m.start(), m.end(), deger.quantize(KURUS)))
             kullanilan.add(m.start())
             sol = m.start()
-    numara = set()                                                  # "tel 0532…", "vergi no 123…": yok sayılır
+    tutarlar = [(b, s, t) for b, s, t in tutarlar                   # "12 bin kişilik", "36 bin öğün": miktar, para değil
+                if not (OLCU_SONRA.match(k, s) and not re.search(r"(?:tl|lira|try|₺)\s*$", k[b:s]))]
+    numara = set()                                                  # "tel 0532…", "vergi no 123…", "36500 öğün": yok sayılır
     uzunlar = [m for m in bos if m.start() not in kullanilan and re.fullmatch(r"\d{5,}", m.group(1))]
     for m in uzunlar:
-        if NUMARA_ONCE.search(k, max(0, m.start() - 25), m.start()) or re.match(r"0\d", m.group(1)):
+        if NUMARA_ONCE.search(k, max(0, m.start() - 25), m.start()) or re.match(r"0\d", m.group(1)) or \
+                OLCU_SONRA.match(k, m.end()):
             numara.add(m.start())                                   # numara ya da 0 ile başlayan (telefon)
     degisti = True
     while degisti:                                                  # birimsiz 5+ haneli: "teklifler 4100000 4250000"
@@ -453,7 +476,7 @@ def _tutarlar(metin):
         for m in uzunlar:
             if m.start() in kullanilan or m.start() in numara:
                 continue
-            etiketli = re.search(r"(?:teklifler\w*|teklif\w*\s*:|gelen teklif\w*|firmalar\w*|rakip\w*)\W*$",
+            etiketli = re.search(r"(?:teklifler\w*|teklif\w*\s*:|teklif listesi\w*|gelen teklif\w*|firmalar\w*|rakip\w*)\W*$",
                                  k[max(0, m.start() - 25):m.start()])
             bitisik = any(AYIRICI.fullmatch(k, s, m.start()) for b, s in yerler if s <= m.start()) or \
                 any(AYIRICI.fullmatch(k, m.end(), b) for b, s in yerler if b >= m.end())
@@ -489,6 +512,7 @@ def _etiketler_sinir(k):
            if not icinde(m.start()) and not kurallar.ETIKET_DEGIL.match(k, m.end())]
     et += [(m.start(), m.end(), "gecersiz") for m in GECERSIZ_ON.finditer(k) if not icinde(m.start())]
     et += [(m.start(), m.end(), "benim") for m in BENIM_ET.finditer(k) if not icinde(m.start())]
+    et += [(m.start(), m.end(), "ref") for m in REF_ET.finditer(k) if not icinde(m.start())]
     et += [(m.start(), m.end(), "liste") for m in LISTE_ET.finditer(k) if not icinde(m.start())]
     et += [(m.start(), m.end(), "belirsiz" if BELIRSIZ_ET.fullmatch(m.group(0)) else "diger")
            for m in DIGER_ET.finditer(k) if not icinde(m.start()) and not kurallar.ETIKET_DEGIL.match(k, m.end())]
@@ -507,7 +531,7 @@ def _mesaj_oku(metin):
     r = {"ym": [], "kar_haric": [], "benim": [], "liste": [], "gecersiz": [], "supheli": [], "etiketsiz": [],
          "liste_etiketi": any(ad == "liste" for _, _, ad in etiketler), "_soru": None,
          "_konum": []}                                              # liste + etiketsiz tutarlar metindeki sırayla
-    tek = {"ym", "kar_haric", "benim", "diger", "belirsiz"}         # bir tutara bağlanan etiketler
+    tek = {"ym", "kar_haric", "benim", "diger", "belirsiz", "ref"}  # bir tutara bağlanan etiketler
     son_cok, kullanilan_on = None, set()                            # geçerli çok değerli rol; tüketilen önek etiketler
     sonek_kullanilan = set()                                        # sonek (tutardan sonra) olarak kullanılan etiketler
     bagli = [(eb, es) for eb, es, ad in etiketler if ad == "gecersiz"]   # bir tutara bağlanan eleme ifadeleri
@@ -533,12 +557,15 @@ def _mesaj_oku(metin):
         if BENIM_SON.match(k, s) and BENIM_SON.match(k, s).end() <= sonraki:
             roller.add("benim")
         g = GECERSIZ_SON.match(k, s)
-        if g and g.end() <= sonraki and not GECERSIZ_DEGIL.match(k, g.end()):
+        if g and g.end() <= sonraki and not GECERSIZ_DEGIL.match(k, g.end()) and \
+                (SUPHELI.match(k, g.end()) or not _eleme_soru_mu(k, g.start(1), g.end(1))):   # "olabilir" şüpheli; soru eleme değil
             roller.add("supheli" if SUPHELI.match(k, g.end()) else "gecersiz")
             bagli.append((g.start(1), g.end(1)))                     # bu eleme ifadesi bir tutara bağlandı
             roller.discard("diger")                                 # "44 bin teminatı eksik": eleme öncelikli
         elif DIGER_SON.match(k, s) and DIGER_SON.match(k, s).end() <= sonraki and not roller:
             roller.add("diger")                                     # "2 milyonluk teminat", "300 bin kesin teminat"
+        elif REF_SON.match(k, s) and not roller:
+            roller.add("ref")                                       # "450 bin teklif sahibi …": listedekine atıf
         tek_roller = roller - {"gecersiz", "supheli"}
         if len(tek_roller) > 1 or (roller & {"gecersiz", "supheli"} and tek_roller):
             r["_soru"] = f"{kurallar.tl(t)} tutarının ne olduğunu (yaklaşık maliyet mi, sizin teklifiniz mi, rakip teklifi mi) netleştirir misiniz?"
@@ -551,24 +578,29 @@ def _mesaj_oku(metin):
             rol = tek_roller.pop()
             if rol == "belirsiz":
                 r["_soru"] = f"{kurallar.tl(t)} ihale/sözleşme bedeli mi (kazanan teklif), yoksa başka bir teklif mi?"
+            elif rol == "ref":                                      # "en düşük teklif 44 bin": listedekine atıf olabilir
+                r["liste"].append(t); r["_konum"].append((b, t, True))
             elif rol != "diger":
                 r[rol].append(t)
             continue
         if son_cok == "gecersiz":
             r["gecersiz"].append(t)
         elif son_cok == "liste":
-            r["liste"].append(t); r["_konum"].append((b, t))
+            r["liste"].append(t); r["_konum"].append((b, t, False))
         else:
             if LIK.search(k[b:s]) or (ilk_liste is not None and b < ilk_liste):   # "5 milyonluk işte teklifler …"
                 r["_soru"] = r["_soru"] or f"{kurallar.tl(t)} yaklaşık maliyet mi, teklif mi?"
                 continue
-            r["etiketsiz"].append(t); r["_konum"].append((b, t))
+            r["etiketsiz"].append(t); r["_konum"].append((b, t, False))
     if any((eb, es) in kullanilan_on for eb, es in sonek_kullanilan):   # aynı etiket hem önündeki hem ardındaki tutara
         r["_soru"] = "Hangi tutarın yaklaşık maliyet olduğunu netleştirir misiniz?"
     liste_var = bool(r["liste"] or r["etiketsiz"] or r["liste_etiketi"])
     if r["liste_etiketi"] and not (r["liste"] or r["etiketsiz"]) and re.search(r"(?:%|yuzde)\s*\d", k):
         r["_soru"] = r["_soru"] or "Teklifleri oran (%) değil tutar (TL) olarak yazar mısınız?"   # "teklifler %48 %55"
-    serbest = [e for e in ELEME_KALIP.finditer(k) if not any(b <= e.start() < s for b, s in bagli)]
+    serbest = [e for e in ELEME_KALIP.finditer(k) if not any(b <= e.start() < s for b, s in bagli)
+               and (not _eleme_soru_mu(k, e.start(), e.end()) or OLASI.match(k, e.end()))
+               and not GECERSIZ_DEGIL.match(k, e.end())
+               and not re.match(r"\s*(?:yok|olmadi|olmamis)", k[e.end():])]   # soru, "değil", "yok": bildirim değil
     if liste_var and serbest:                                       # "bir teklif elendi": hangisi olduğu belli değil
         r["_soru"] = r["_soru"] or "Hangi teklifin elendiğini / geçersiz olduğunu tutarıyla yazar mısınız?"
     okunamayan += bosluklu if liste_var else []                     # "teklifler 700 800 900": tek tutar mı üç teklif mi?
@@ -597,7 +629,9 @@ def girdiler(metinler, bugun):
                 sonuc[alan] = degerler[0]
                 break
     for o in okunan:                                                # teklif listesi: en yeni listeli mesaj
-        liste = [t for _, t in sorted(o["_konum"])] if (o["liste_etiketi"] or len(o["etiketsiz"]) > 1 or o["liste"]) else []
+        asil = {t for _, t, ref in o["_konum"] if not ref}          # atıf olmayan liste tutarları
+        liste = [t for _, t, ref in sorted(o["_konum"]) if not (ref and t in asil)] \
+            if (o["liste_etiketi"] or len(o["etiketsiz"]) > 1 or o["liste"]) else []   # atıf listedekini tekrar saymaz
         if not liste and len(o["etiketsiz"]) == 1:                 # tek etiketsiz tutar: kimin?
             soru = soru or (f"{kurallar.tl(o['etiketsiz'][0])} sizin teklifiniz mi, rakip teklifi mi, yaklaşık maliyet mi?")
             break
