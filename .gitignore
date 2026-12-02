@@ -13,6 +13,7 @@ simulasyon_sonuc.jsonl
 
 # indirilen mevzuat (büyük, yeniden indirilebilir)
 belgeler/mevzuat/
+belgeler/kik_kararlari/
 mevzuat_testi_sonuc.txt
 
 # API (Django) yerel dosyaları
