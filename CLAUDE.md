@@ -78,7 +78,12 @@ alıntılı okuma.
   da `/* sira: kume */` / `/* sira: tekil */`; ondalık sütun SQL'de toplanmaz (Python fsum); firma il/tür eşitliği en
   son sözleşme (`firma._en_cok`, Erdem onaylı); araç girdisi: tarih YYYY[-AA[-GG]] metin, en çok 20 ifade x 100 karakter,
   kelimesi kalmayan konu/idare/firma -> sade hata; girdi NFC.
-- GÖLGE DÖNEMİ: başlangıç 2026-12-02, 2 hafta (`.env`: VERI_GOLGE=1, VERI_CIFT_YAZIM=1). Her okuma arka planda SQLite'ta
+- GÖLGE DÖNEMİ KAPANDI (Erdem kararı, 2026-12-02 erken): fark 0, 945 gerçek karşılaştırma + kanıt testi 2.502 çağrı
+  + fark avı ~20 bin girdi hepsi 0 fark; kullanıcı yokken 2 hafta beklemek bilgi katmıyordu. `.env`'den iki satır silindi
+  (yedek `.env.yedek_20261202_golge`). SQLite artık DONMUŞ ARŞİV (2026-12-02 verisi; yeni bülten yazılmaz). Erdem:
+  `ihaleler.db` diskte kalsın (acil son çare, `VERI_KAYNAGI=sqlite`); SQLite kodu şimdilik silinmez. Asıl güvence
+  PostgreSQL yedeği (`docker/yedek.sh`, pg_dump) — düzenli çalışmıyor, günlük hatta/VPS'te kurulacak.
+  Eski gölge notu: başlangıç 2026-12-02 (`.env`: VERI_GOLGE=1, VERI_CIFT_YAZIM=1). Her okuma arka planda SQLite'ta
   da koşar; fark `bulten.golge_farklar`, sayaçlar `bulten.golge_sayac`. Durum: `python -c "import veri;
   print(veri.golge_durumu())"`. Kapanış (`kapanabilir`): fark 0 + en az 1.000 karşılaştırma + karşılaştırılamayan < %10.
   Kapanınca: .env'den iki satır silinir (SQLite'a yazma durur); 30 gün sonra Erdem onayıyla SQLite kodu kaldırılır.
@@ -220,7 +225,20 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
-## Durum (2026-12-02) — YENİ OTURUM BURADAN BAŞLASIN
+## Durum (2026-12-02 gece) — YENİ OTURUM BURADAN BAŞLASIN
+- İHALESİZ ALIMLAR (dal `ihalesiz-alimlar`, spec/plan 2026-12-02-ihalesiz-alimlar): istisna 132.903 (çoğu DMO ilaç/tıbbi
+  sarf, 4734/3-g), kapsam dışı 1.256, çerçeve münferit 3.949 kayıt artık araçlarda. Kurallar (bozma): oran/indirim/teklif
+  SADECE ihale + çerçeveden (`araclar.REKABETLI`); ihalesiz satırda oran ve yaklaşık maliyet YOK (DMO'da YM tüm işin);
+  `alim` filtresi hepsi/ihale/ihalesiz, model uydurursa `ajan.alim_temizle` siler (SADECE şimdiki mesaj, kelime tabanlı,
+  "X hariç" = ihale); firma_siralamasi ihale sayısına göre + `ihalesiz_ilk` (Erdem onayı; toplamla sıralama "en çok ihale"
+  sorusunu bozuyordu); profil: ihale sayıları/dağılımlar ihaleli, ihalesiz ayrı satır; idare "dmo" -> "devlet malzeme
+  ofisi". Testler: testler/test_ihalesiz.py (62). Alt ajanlar: zorlayıcı 112 kontrol + inceleme 1 kritik/4 önemli ->
+  düzeltildi. Çekirdek 208/208, API 133/133, K3 0 fark, firma_testi, veri_testi 11/11 (~$0,02). PR açılmadı (Erdem'e sor).
+  Ertelenen: ad_tablosu ilk çağrı ~8 sn (465 bin satır; eskiden ~5); "istisna" sonrası kısa takip ("peki Sivas'ta?")
+  alim'i taşımaz (hepsi döner, bilerek); ipucu etiketi "Ankara (30 ihale)" ihalesizleri de sayar; bulten_ozet/kalite/
+  denetim sadece ASIL_SONUC. Disk: C: ~25 GB boş; belgeler/bulten 12 GB PDF, iki gereksiz SQLite kopyası 640 MB, Docker
+  ~3,4 GB silinebilir — Erdem "sonra konuşuruz" dedi, DOKUNMA.
+- Test süresi: tam set ~40 dk (kanıt 20 dk + pytest/fark avı 29 dk). Geliştirmede hızlı set kullan, tam seti arka planda.
 - API omurgası main'de (PR #1). Bülten PostgreSQL taşıması main'de (PR #2, 2026-12-02).
   Testler: çekirdek 139/139, API 133/133, yerel testler, veri_testi 11/11 (PostgreSQL ile), tarayıcı 0, kanıt 0 fark,
   zorlayıcı ajan 321 senaryo 0 fark. Gölge dönemi 2026-12-02'de başladı (2 hafta, ~2026-12-16 kontrol).
