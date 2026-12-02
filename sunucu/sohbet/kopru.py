@@ -44,6 +44,15 @@ def son_bulten():
     return _bulten["deger"]
 
 
+def _guvenli(fonk):
+    """Güven izi alanı: hesaplanamazsa (bülten veritabanı kesintisi) None + log; cevabı ASLA hataya çevirmez."""
+    try:
+        return fonk()
+    except Exception:
+        log.warning("güven izi alanı hesaplanamadı: %s", getattr(fonk, "__name__", fonk), exc_info=True)
+        return None
+
+
 def gecmis(sohbet, haric):
     """Modele giden geçmiş: son GECMIS_MESAJ bitmiş mesaj (eskiden yeniye). app.py gibi hata cevapları da girer;
     cevaplarda tablo/seçenek notu ekli."""
@@ -89,7 +98,7 @@ def _isle(mesaj_id, cagir):
         sonuc = derin_temizle(sonuc)                                  # PostgreSQL NUL kabul etmez
         alanlar = {"veri": sonuc, "metin": sonuc.get("cevap", ""),
                    "iz": {"araclar": sonuc.get("araclar", []), "model": os.getenv("MODEL"), "cekirdek": cekirdek_surumu(),
-                          "son_bulten": son_bulten(), "belge_sha256": getattr(m, "iz_belge", None)}}
+                          "son_bulten": _guvenli(son_bulten), "belge_sha256": getattr(m, "iz_belge", None)}}
         if sonuc.get("hata"):                                         # OpenAI hatası: sade mesaj + hak iadesi
             alanlar.update(durum="hata", hata_kodu=str(sonuc["hata"])[:40], hak_iade=True)
         else:

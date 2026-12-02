@@ -37,6 +37,7 @@ def test_en_cok_bos():
 
 
 def test_ifade_yardimcilari_sqlite():
+    veri.kaynak_sec("sqlite")                                         # SQLite ifadeleri (PostgreSQL'dekiler test_veri_pg'de)
     assert veri.ARAMA("konu") == "arama_metni(konu)" and veri.KUCUK("idare") == "tr_kucuk(idare)"
     assert veri.PK == "bulten_tarihi, tur, ilan_turu, sira"
 
@@ -57,6 +58,7 @@ def _kayit(sira, ikn="2026/1"):
 def test_dosyayi_yaz_tek_islem(tmp_path, monkeypatch):
     """Kayıtlardan biri hatalıysa ne kayıtlar ne 'işlendi' işareti yazılır (yarım dosya kalmaz)."""
     monkeypatch.setattr(veri, "DB_YOLU", str(tmp_path / "deneme.db"))
+    veri.kaynak_sec("sqlite")                                         # geçici SQLite dosyasına yazılır (gerçek veriye değil)
     bilgi = {"bulten_tarihi": "2026-11-27", "tur": "Mal", "sonuc": False}
     with pytest.raises(sqlite3.IntegrityError):
         veri.dosyayi_yaz("BULTEN_27112026_MAL.pdf", "ilanlar", [_kayit(1), _kayit(2, ikn=None)], bilgi)

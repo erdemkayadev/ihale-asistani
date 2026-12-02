@@ -20,7 +20,8 @@ SQLITE_FONK = re.compile(r"\b(tr_kucuk|arama_metni|ifnull|group_concat|julianday
 SQL_IZI = re.compile(r"\b(LIKE|SELECT|IS NULL|IS NOT NULL|COUNT\(|CASE WHEN)\b|\bIN \(", re.I)   # metin SQL parçası mı
 TOPLAMA = re.compile(r"^\s*(COUNT|MAX|MIN|SUM|AVG)\s*\(", re.I)       # tek satır dönen toplama ifadesi
 EN_COK_YORUM = 50                                                     # bir SQL için en çok kaç olası yorum denenir
-SORGU_ADLARI = {"sorgu", "execute", "executemany"}                    # SQL alan çağrılar
+SQL_CUMLESI = re.compile(r"\s*(SELECT\b.*\bFROM\b|INSERT\s+INTO\b|UPDATE\s+\w+\s+SET\b|DELETE\s+FROM\b)", re.I | re.S)
+SORGU_ADLARI = {"sorgu", "sozluk_sorgu", "execute", "executemany"}    # SQL alan çağrılar
 
 
 @dataclass
@@ -231,8 +232,11 @@ def tara(yollar):
             if not (isinstance(d, ast.Call) and d.args):
                 continue
             ad = d.func.attr if isinstance(d.func, ast.Attribute) else getattr(d.func, "id", None)
-            if ad not in SORGU_ADLARI:
-                continue
+            if ad not in SORGU_ADLARI:                                # sarmalayıcı: 1. ya da 2. argüman SQL ise o da taranır
+                sqlli = [a for a in d.args[:2] if any(SQL_CUMLESI.match(y) for y in _yorumlar(a, yerel) if y != BILINMEYEN)]
+                if not sqlli:
+                    continue
+                d = ast.Call(func=d.func, args=sqlli, keywords=[], lineno=d.lineno, col_offset=d.col_offset)
             for alt in ast.walk(d.args[0]):
                 cagri_dugumleri.add(id(alt))
             kapsam = dict(yerel)
@@ -263,6 +267,10 @@ def tara(yollar):
     return list(tekil.values())
 
 
+KAPSAM_DISI = {
+    "sql_tarayici.py",                                                # tarayıcının kendisi
+    "bulten_tasi.py",                                                 # taşıma aracı: sürücülerle doğrudan, sıra anahtarı değişkenden;
+}                                                                     # doğruluğu hücre hücre testlerle kanıtlı (test_bulten_tasi.py)
 VERI_KULLANIR = re.compile(r"^\s*(import veri\b|from veri import)", re.M)   # bülten veri katmanını kullanan dosya
 
 
@@ -271,7 +279,7 @@ def proje_dosyalari(kok):
     zaten PostgreSQL'de (psycopg, %s) — bu taşımanın konusu değil. sunucu/ Django ORM kullanır, taranmaz."""
     secilen = []
     for p in sorted(Path(kok).glob("*.py")):
-        if p.name == "sql_tarayici.py":
+        if p.name in KAPSAM_DISI:
             continue
         if p.name == "veri.py" or VERI_KULLANIR.search(p.read_text(encoding="utf-8")):
             secilen.append(str(p))

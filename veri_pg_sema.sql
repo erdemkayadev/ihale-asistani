@@ -75,3 +75,13 @@ CREATE INDEX IF NOT EXISTS ix_ilan_idare_trgm  ON bulten.ilanlar  USING gin (ida
 CREATE INDEX IF NOT EXISTS ix_sonuc_konu_trgm  ON bulten.sonuclar USING gin (konu_arama gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS ix_sonuc_idare_trgm ON bulten.sonuclar USING gin (idare_arama gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS ix_sonuc_firma_trgm ON bulten.sonuclar USING gin (yuklenici_arama gin_trgm_ops);
+
+-- Gölge okuma (geçiş dönemi, 2 hafta): PostgreSQL ile SQLite'ın farklı sonuç verdiği sorgular
+CREATE TABLE IF NOT EXISTS bulten.golge_farklar (
+    id           bigserial PRIMARY KEY,
+    zaman        timestamptz NOT NULL DEFAULT now(),
+    sql          text NOT NULL,
+    parametreler text,
+    pg_ozet      text,
+    sqlite_ozet  text
+);

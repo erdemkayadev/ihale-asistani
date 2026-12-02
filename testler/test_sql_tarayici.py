@@ -100,3 +100,14 @@ def test_sozluk_fstring_ve_kosullu_ifade(tmp_path):
            '    sql = f"SELECT ikn FROM t ORDER BY {SIRA[s]}" + (f" LIMIT {n}" if n else "")\n'
            '    return veri.sorgu(sql)\n')
     assert _kurallar(tmp_path, kod) == ["pk_esitlik_yok"]               # "bedel" dalı PK ile bitmiyor
+
+
+def test_sarmalayici_icindeki_sql(tmp_path):
+    """SQL'i ikinci argüman olarak alan sarmalayıcılar da taranır (denetim.satirlar(db, sql) kalıbı)."""
+    assert _kurallar(tmp_path, 'satirlar(db, "SELECT ikn FROM t")') == ["siralama_yok"]
+    assert _kurallar(tmp_path, 'print("SELECT kelimesi geçen düz metin", 1)') == []      # SQL değil: SELECT ile başlamıyor
+
+
+def test_denetim_sqlite_baglantisi_kullanmaz():
+    metin = (KOK / "denetim.py").read_text(encoding="utf-8")
+    assert "veri.baglan(" not in metin and "db.execute(" not in metin

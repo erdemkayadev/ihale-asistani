@@ -7,7 +7,10 @@ from decimal import Decimal                                         # PostgreSQL
 from pathlib import Path                                            # şema dosyasının yeri
 
 DB_YOLU = "ihaleler.db"
-KAYNAK = os.getenv("VERI_KAYNAGI", "sqlite")                        # "sqlite" | "postgres" (kanıt testi geçince postgres)
+KAYNAK = os.getenv("VERI_KAYNAGI", "postgres")                      # "postgres" (varsayılan, 2026-12-02 kanıt testi) | "sqlite"
+GOLGE = os.getenv("VERI_GOLGE") == "1"                              # gölge okuma: her okuma SQLite'ta da arka planda karşılaştırılır
+CIFT_YAZIM = os.getenv("VERI_CIFT_YAZIM") == "1"                    # gölge döneminde yeni bülten iki kaynağa da yazılır
+GOLGE_ZAMAN_ASIMI = 5                                               # sn: SQLite gölge sorgusu bundan uzunsa karşılaştırılmaz
 TURETILMIS = {                                                      # PostgreSQL'de önceden hesaplanan sütunlar: ad -> (kaynak, fonksiyon)
     "ilanlar": {"idare_arama": ("idare", "arama"), "konu_arama": ("konu", "arama"),
                 "idare_kucuk": ("idare", "kucuk"), "usul_kucuk": ("usul", "kucuk")},
@@ -153,12 +156,26 @@ def _havuz():
             baglanti.execute("SET search_path TO bulten")
             baglanti.commit()
         _havuz_nesnesi = ConnectionPool(pg_adresi(), min_size=1, max_size=4, configure=hazirla, open=True)
+        import atexit                                               # betik bitince havuz temiz kapansın (bekleme/uyarı olmasın)
+        atexit.register(_havuzu_kapat)
     return _havuz_nesnesi
+
+
+def _havuzu_kapat():
+    """Süreç biterken: bekleyen gölge işleri + havuz kapanır."""
+    global _havuz_nesnesi
+    if "golge_bekle" in globals():
+        golge_bekle()
+    if _havuz_nesnesi is not None:
+        _havuz_nesnesi.close()
+        _havuz_nesnesi = None
 
 
 def kaynak_sec(ad):
     """Kaynağı değiştirir ("sqlite" | "postgres" | "kapali") ve havuzu kapatır (testler ve kanıt testi için)."""
     global KAYNAK, _havuz_nesnesi
+    if "golge_bekle" in globals():
+        golge_bekle()                                               # arka planda havuzu kullanan gölge işi kalmasın
     if _havuz_nesnesi is not None:
         _havuz_nesnesi.close()
         _havuz_nesnesi = None
@@ -202,9 +219,10 @@ def baglan():
     return db
 
 
-def _yazma_sql(tablo):
+def _yazma_sql(tablo, pg=None):
     """INSERT ... ON CONFLICT DO UPDATE (iki kaynakta aynı). PostgreSQL'de türetilmiş sütunlar da yazılır."""
-    alanlar = ALANLAR[tablo] + (list(TURETILMIS[tablo]) if KAYNAK == "postgres" else [])
+    pg = KAYNAK == "postgres" if pg is None else pg
+    alanlar = ALANLAR[tablo] + (list(TURETILMIS[tablo]) if pg else [])
     guncelle = ", ".join(f"{a} = excluded.{a}" for a in alanlar if a not in ANAHTAR)
     sql = (f"INSERT INTO {tablo} ({', '.join(alanlar)}) VALUES ({', '.join('?' * len(alanlar))}) "
            f"ON CONFLICT ({', '.join(ANAHTAR)}) DO UPDATE SET {guncelle}")
@@ -212,8 +230,8 @@ def _yazma_sql(tablo):
 
 
 def _satirlar(tablo, alanlar, kayitlar):
-    """Kayıtları yazılacak satır listesine çevirir (PostgreSQL'de türetilmişlerle)."""
-    if KAYNAK == "postgres":
+    """Kayıtları yazılacak satır listesine çevirir (türetilmiş sütun istenmişse hesaplar)."""
+    if any(a in TURETILMIS[tablo] for a in alanlar):
         kayitlar = [turet(tablo, k) for k in kayitlar]
     return [[k.get(a) for a in alanlar] for k in kayitlar]
 
@@ -239,16 +257,24 @@ def dosyayi_yaz(dosya, tablo, kayitlar, bilgi):
     """Bir bülten PDF'inin kayıtlarını VE 'işlendi' işaretini TEK işlemde yazar: biri başarısızsa hiçbiri yazılmaz
     (yarım dosya kalmaz; sonraki çalıştırmada dosya yeniden okunur). bilgi: {bulten_tarihi, tur, sonuc}."""
     _kontrol()
-    alanlar, sql = _yazma_sql(tablo)
-    satirlar = _satirlar(tablo, alanlar, kayitlar)
-    isaret = (dosya, bilgi["bulten_tarihi"], bilgi["tur"], int(bilgi["sonuc"]), len(kayitlar))
-    if KAYNAK == "postgres":
-        with _havuz().connection() as c, c.transaction(), c.cursor() as k:   # tek işlem: hata olursa ikisi de geri alınır
-            k.executemany(_pg_sql(sql), satirlar)
-            k.execute(_pg_sql(ISARET_SQL), isaret)
+    if KAYNAK != "postgres":
+        _sqlite_dosyayi_yaz(dosya, tablo, kayitlar, bilgi)
         return
+    alanlar, sql = _yazma_sql(tablo, pg=True)
+    isaret = (dosya, bilgi["bulten_tarihi"], bilgi["tur"], int(bilgi["sonuc"]), len(kayitlar))
+    with _havuz().connection() as c, c.transaction(), c.cursor() as k:   # tek işlem: hata olursa ikisi de geri alınır
+        k.executemany(_pg_sql(sql), _satirlar(tablo, alanlar, kayitlar))
+        k.execute(_pg_sql(ISARET_SQL), isaret)
+        if CIFT_YAZIM:                                              # gölge dönemi: SQLite da güncel kalsın
+            _sqlite_dosyayi_yaz(dosya, tablo, kayitlar, bilgi)      # hata verirse PostgreSQL işlemi de geri alınır
+
+
+def _sqlite_dosyayi_yaz(dosya, tablo, kayitlar, bilgi):
+    """SQLite'a kayıtlar + işaret, tek işlem."""
+    alanlar, sql = _yazma_sql(tablo, pg=False)
+    isaret = (dosya, bilgi["bulten_tarihi"], bilgi["tur"], int(bilgi["sonuc"]), len(kayitlar))
     with baglan() as db:                                            # "with": hata olursa ikisi de geri alınır
-        db.executemany(sql, satirlar)
+        db.executemany(sql, _satirlar(tablo, alanlar, kayitlar))
         db.execute(ISARET_SQL, isaret)
 
 
@@ -271,9 +297,97 @@ def islendi_isaretle(dosya, bulten_tarihi, tur, sonuc, kayit):
 
 def sorgu(sql, parametreler=()):
     """Okuma sorgusu çalıştırır, satırları tuple listesi olarak döndürür. SQL tek biçimde (? yer tutucu) yazılır."""
+    return _calistir(sql, parametreler)[1]
+
+
+def sozluk_sorgu(sql, parametreler=()):
+    """Okuma sorgusu; satırlar {sütun adı: değer} sözlükleri."""
+    adlar, satirlar = _calistir(sql, parametreler)
+    return [dict(zip(adlar, s)) for s in satirlar]
+
+
+def _calistir(sql, parametreler):
+    """(sütun adları, satırlar). Gölge açıksa aynı sorgu arka planda SQLite'ta da koşar (kullanıcı beklemez)."""
     _kontrol()
     if KAYNAK == "postgres":
         with _havuz().connection() as c:
-            return [tuple(_sqlite_tipi(v) for v in s) for s in c.execute(_pg_sql(sql), list(parametreler)).fetchall()]
+            imlec = c.execute(_pg_sql(sql), list(parametreler))
+            adlar = [d.name for d in imlec.description]
+            satirlar = [tuple(_sqlite_tipi(v) for v in s) for s in imlec.fetchall()]
+        if GOLGE:
+            _golge_gonder(sql, list(parametreler), satirlar)
+        return adlar, satirlar
     with baglan() as db:
-        return db.execute(sql, parametreler).fetchall()
+        imlec = db.execute(sql, parametreler)
+        return [d[0] for d in imlec.description], imlec.fetchall()
+
+
+# ---------- gölge okuma (geçiş dönemi) ----------
+from collections import Counter                                     # noqa: E402  gölge sayaçları
+from concurrent.futures import ThreadPoolExecutor                    # noqa: E402  arka plan karşılaştırma
+import logging                                                      # noqa: E402
+import time                                                         # noqa: E402
+
+golge_sayac = Counter()                                             # karsilastirilan / fark / atlanan / hata
+_golge_havuz = ThreadPoolExecutor(max_workers=2, thread_name_prefix="golge")
+_golge_isler = []
+_log = logging.getLogger("veri.golge")
+_TURETILMIS_AD = re.compile(r"\b(\w+)_(arama|kucuk)\b")             # konu_arama -> arama_metni(konu)
+
+
+def _sqlite_karsiligi(sql):
+    """PostgreSQL'e özgü türetilmiş sütunları SQLite ifadesine çevirir (aynı Python fonksiyonu)."""
+    def cevir(m):
+        tam = m.group(0)
+        if not any(tam in t for t in TURETILMIS.values()):
+            return tam
+        return f"arama_metni({m.group(1)})" if m.group(2) == "arama" else f"tr_kucuk({m.group(1)})"
+    return _TURETILMIS_AD.sub(cevir, sql)
+
+
+def _sqlite_golge_sorgu(sql, parametreler, son_an):
+    """Gölge sorgusu SQLite'ta; süre dolunca SQLite kesilir (progress handler)."""
+    db = sqlite3.connect(Path(DB_YOLU).resolve().as_uri() + "?mode=ro", uri=True)
+    db.create_function("tr_kucuk", 1, tr_kucuk, deterministic=True)
+    db.create_function("arama_metni", 1, arama_metni, deterministic=True)
+    db.set_progress_handler(lambda: 1 if time.monotonic() > son_an else 0, 10_000)   # 1 = sorguyu kes
+    try:
+        return db.execute(_sqlite_karsiligi(sql), parametreler).fetchall()
+    finally:
+        db.close()
+
+
+def _golge_gonder(sql, parametreler, pg_satirlari):
+    """Karşılaştırmayı arka plana bırakır."""
+    _golge_isler.append(_golge_havuz.submit(_golge_karsilastir, sql, parametreler, pg_satirlari))
+
+
+def _golge_karsilastir(sql, parametreler, pg_satirlari):
+    """SQLite sonucu farklıysa bulten.golge_farklar'a ve loga yazar. Zaman aşımı/hata fark sayılmaz."""
+    bas = time.monotonic()
+    try:
+        sqlite_satirlari = _sqlite_golge_sorgu(sql, parametreler, bas + GOLGE_ZAMAN_ASIMI)
+    except sqlite3.OperationalError:                                # süre doldu (kesildi) ya da kilit
+        golge_sayac["atlanan"] += 1
+        return
+    except Exception:
+        golge_sayac["hata"] += 1
+        _log.exception("gölge sorgusu çalışmadı")
+        return
+    if time.monotonic() - bas > GOLGE_ZAMAN_ASIMI:
+        golge_sayac["atlanan"] += 1
+        return
+    golge_sayac["karsilastirilan"] += 1
+    if repr(sqlite_satirlari) == repr(pg_satirlari):
+        return
+    golge_sayac["fark"] += 1
+    _log.warning("GÖLGE FARKI: %s", sql[:300])
+    with _havuz().connection() as c:
+        c.execute(_pg_sql("INSERT INTO golge_farklar (sql, parametreler, pg_ozet, sqlite_ozet) VALUES (?, ?, ?, ?)"),
+                  (sql, repr(parametreler)[:2000], repr(pg_satirlari)[:4000], repr(sqlite_satirlari)[:4000]))
+
+
+def golge_bekle():
+    """Bekleyen gölge karşılaştırmalarının bitmesini bekler (testler, rapor)."""
+    while _golge_isler:
+        _golge_isler.pop().result()

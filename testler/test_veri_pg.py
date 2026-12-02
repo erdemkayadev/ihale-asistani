@@ -112,3 +112,18 @@ def test_havuz_az_baglanti(iki_kaynak):
     for _ in range(100):
         veri.sorgu("SELECT 1 /* sira: kume */")
     assert veri._havuz().get_stats()["pool_size"] <= 4
+
+
+def test_betik_kapanisinda_havuz_kapanir(pg_test_adresi):
+    """Komut satırı betiği PostgreSQL kullanıp çıkınca havuz temiz kapanır: bekleme ve 'couldn't stop thread' uyarısı yok."""
+    import os
+    import subprocess
+    import sys
+    import time
+    kod = "import veri; veri.kaynak_sec('postgres'); veri.sorgu('SELECT 1 /* sira: kume */')"
+    bas = time.perf_counter()
+    r = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "VERI_PG_ADRESI": pg_test_adresi, "PYTHONIOENCODING": "utf-8"})
+    assert r.returncode == 0, r.stderr[-500:]
+    assert "couldn't stop thread" not in r.stderr
+    assert time.perf_counter() - bas < 4

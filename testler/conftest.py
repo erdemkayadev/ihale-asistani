@@ -48,3 +48,15 @@ def iki_kaynak(pg_test_adresi, tmp_path, monkeypatch):
         c.execute("TRUNCATE bulten.ilanlar, bulten.sonuclar, bulten.islenen_dosyalar")
     yield veri.kaynak_sec
     veri.kaynak_sec("sqlite")
+
+
+@pytest.fixture(autouse=True)
+def _kaynak_geri_al():
+    """Her test sonunda veri kaynağı ve bayraklar testten önceki hâline döner (testler birbirini etkilemesin)."""
+    import veri
+    onceki = (veri.KAYNAK, veri.GOLGE, veri.CIFT_YAZIM)
+    yield
+    veri.golge_bekle()
+    if veri.KAYNAK != onceki[0]:
+        veri.kaynak_sec(onceki[0])
+    veri.GOLGE, veri.CIFT_YAZIM = onceki[1], onceki[2]
