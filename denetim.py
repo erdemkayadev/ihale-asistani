@@ -30,11 +30,9 @@ KONTROLLER = [
 ]
 
 
-def satirlar(db, sql, parametreler=()):
-    """Sorgu sonucunu {sütun adı: değer} sözlükleri listesi olarak döndürür."""
-    imlec = db.execute(sql, parametreler)
-    adlar = [d[0] for d in imlec.description]                       # sütun adları
-    return [dict(zip(adlar, satir)) for satir in imlec.fetchall()]
+def satirlar(sql, parametreler=()):
+    """Sorgu sonucunu {sütun adı: değer} sözlükleri listesi olarak döndürür (kaynaktan bağımsız: veri.py)."""
+    return veri.sozluk_sorgu(sql, parametreler)
 
 
 def pdf_adi(kayit, tablo):
@@ -76,7 +74,6 @@ if __name__ == "__main__":
     ap.add_argument("--adet", type=int, default=8, help="her gruptan kaç kayıt")
     ap.add_argument("--tohum", type=int, default=42, help="aynı tohum = her çalıştırmada aynı örnekler")
     arg = ap.parse_args()
-    db = veri.baglan()
     rastgele = random.Random(arg.tohum)
 
     with open(RAPOR, "w", encoding="utf-8") as f:
@@ -84,9 +81,9 @@ if __name__ == "__main__":
         f.write("=== 1. MANTIK KONTROLLERİ (tüm asıl kayıtlar) ===\n")
         print("=== Mantık kontrolleri ===")
         for tablo, ad, kosul in KONTROLLER:
-            toplam = db.execute(f"SELECT COUNT(*) FROM {tablo} WHERE ilan_turu = ?", (ASIL[tablo],)).fetchone()[0]
-            bulunan = satirlar(db, f"SELECT bulten_tarihi, tur, sira, ikn FROM {tablo} "
-                                   f"WHERE ilan_turu = ? AND ({kosul})", (ASIL[tablo],))
+            toplam = veri.sorgu(f"SELECT COUNT(*) FROM {tablo} WHERE ilan_turu = ?", (ASIL[tablo],))[0][0]
+            bulunan = satirlar(f"SELECT bulten_tarihi, tur, sira, ikn FROM {tablo} "
+                               f"WHERE ilan_turu = ? AND ({kosul}) ORDER BY {veri.PK}", (ASIL[tablo],))
             satir = f"{tablo:9} {ad:<55} {len(bulunan):>6} / {toplam}  (%{100 * len(bulunan) / toplam:.2f})"
             print(satir)
             f.write(satir + "\n")
@@ -98,13 +95,13 @@ if __name__ == "__main__":
         print("\n=== Örnek denetimi (her yeni PDF birkaç saniye sürer) ===")
         no = 0
         for tablo, tur, bas, son, grup in GRUPLAR:
-            anahtarlar = db.execute(f"SELECT bulten_tarihi, tur, ilan_turu, sira FROM {tablo} "
+            anahtarlar = veri.sorgu(f"SELECT bulten_tarihi, tur, ilan_turu, sira FROM {tablo} "
                                     "WHERE tur = ? AND ilan_turu = ? AND bulten_tarihi >= ? AND bulten_tarihi < ? "
-                                    "ORDER BY bulten_tarihi, sira", (tur, ASIL[tablo], bas, son)).fetchall()
+                                    f"ORDER BY {veri.PK}", (tur, ASIL[tablo], bas, son))
             for anahtar in rastgele.sample(anahtarlar, min(arg.adet, len(anahtarlar))):
                 no += 1
-                kayit = satirlar(db, f"SELECT * FROM {tablo} WHERE bulten_tarihi = ? AND tur = ? "
-                                     "AND ilan_turu = ? AND sira = ?", tuple(anahtar))[0]
+                kayit = satirlar(f"SELECT {', '.join(veri.ALANLAR[tablo])} FROM {tablo} WHERE bulten_tarihi = ? "
+                                 "AND tur = ? AND ilan_turu = ? AND sira = ? /* sira: kume */", tuple(anahtar))[0]   # anahtarla tek
                 pdf = pdf_adi(kayit, tablo)
                 print(f"[{no}] {grup}: {pdf} sıra {kayit['sira']}")
                 f.write(f"\n{'=' * 90}\n#{no}  {grup}  |  {pdf}  |  sıra {kayit['sira']}  |  İKN {kayit['ikn']}\n")

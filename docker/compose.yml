@@ -20,7 +20,6 @@ services:
       API_VERITABANI_URL: postgres://ihale:${PG_SIFRE}@db:5432/ihale_api
       API_MEDYA_KLASORU: /veri/medya
     volumes:
-      - ../ihaleler.db:/uygulama/ihaleler.db:ro          # bülten verisi: salt okunur
       - medya:/veri/medya                                # yüklenen şartnameler
     ports: ["127.0.0.1:8000:8000"]                       # önünde nginx (HTTPS) olmalı
     depends_on: {db: {condition: service_healthy}}
@@ -34,7 +33,6 @@ services:
       API_VERITABANI_URL: postgres://ihale:${PG_SIFRE}@db:5432/ihale_api
       API_MEDYA_KLASORU: /veri/medya
     volumes:
-      - ../ihaleler.db:/uygulama/ihaleler.db:ro
       - medya:/veri/medya
     command: sh -c "python sunucu/manage.py isci_kontrol && python sunucu/manage.py procrastinate worker --queues soru,zamanli"
     deploy: {replicas: 2}

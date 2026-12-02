@@ -36,12 +36,29 @@ _bulten = {"zaman": 0.0, "deger": None}                               # son bül
 
 
 def son_bulten():
-    """Veritabanındaki son bülten tarihi (10 dakikada bir okunur)."""
+    """Veritabanındaki son bülten tarihi (10 dakikada bir okunur). Okunamazsa (kesinti) None, 60 sn sonra yeniden
+    denenir: kesinti boyunca her mesaj bağlantı beklemesine takılmasın."""
     if time.time() - _bulten["zaman"] > 600:
         import araclar                                                # bülten veritabanı
-        _bulten["deger"] = araclar.kapsam().get("son_bulten")
-        _bulten["zaman"] = time.time()
+        try:
+            _bulten["deger"] = araclar.kapsam().get("son_bulten")
+            _bulten["zaman"] = time.time()
+        except Exception:
+            log.warning("son bülten tarihi okunamadı (bülten veritabanı kesintisi?)", exc_info=True)
+            _bulten["deger"], _bulten["zaman"] = None, time.time() - 600 + 60   # 60 sn sonra yeniden dene
     return _bulten["deger"]
+
+
+_son_bulten_gercek = son_bulten                                       # testler (son_bulten testte sabitlenir)
+
+
+def _guvenli(fonk):
+    """Güven izi alanı: hesaplanamazsa (bülten veritabanı kesintisi) None + log; cevabı ASLA hataya çevirmez."""
+    try:
+        return fonk()
+    except Exception:
+        log.warning("güven izi alanı hesaplanamadı: %s", getattr(fonk, "__name__", fonk), exc_info=True)
+        return None
 
 
 def gecmis(sohbet, haric):
@@ -89,7 +106,7 @@ def _isle(mesaj_id, cagir):
         sonuc = derin_temizle(sonuc)                                  # PostgreSQL NUL kabul etmez
         alanlar = {"veri": sonuc, "metin": sonuc.get("cevap", ""),
                    "iz": {"araclar": sonuc.get("araclar", []), "model": os.getenv("MODEL"), "cekirdek": cekirdek_surumu(),
-                          "son_bulten": son_bulten(), "belge_sha256": getattr(m, "iz_belge", None)}}
+                          "son_bulten": _guvenli(son_bulten), "belge_sha256": getattr(m, "iz_belge", None)}}
         if sonuc.get("hata"):                                         # OpenAI hatası: sade mesaj + hak iadesi
             alanlar.update(durum="hata", hata_kodu=str(sonuc["hata"])[:40], hak_iade=True)
         else:

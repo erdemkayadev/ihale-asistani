@@ -11,3 +11,4 @@ psycopg[binary]
 pgvector
 pywin32; sys_platform == "win32"
 holidays>=0.109
+psycopg_pool==3.3.3

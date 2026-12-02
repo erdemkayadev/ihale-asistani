@@ -8,12 +8,15 @@ Mevcut alanlar (OPENAI_API_KEY, MODEL, SARTNAME_MODEL, EMBED_MODEL, PG_SIFRE ...
 - `CEKIRDEK_SURUM` (isteğe bağlı: `git rev-parse --short HEAD`)
 
 ## İlk kurulum
-1. `ihaleler.db`'yi proje köküne kopyala (salt okunur bağlanır).
+1. Bülten verisi artık PostgreSQL'de (`ihale_api` içinde `bulten` şeması); `ihaleler.db` sunucuya KOPYALANMAZ.
 2. `docker compose -f docker/compose.yml --env-file .env up -d db`
 3. Mevzuat tablolarını yerelden taşı (yeniden dizinleme YOK, $0):
    yerelde `pg_dump -h 127.0.0.1 -p 5433 -U ihale -Fc ihale > ihale.dump`,
    sunucuda `docker compose -f docker/compose.yml exec -T db pg_restore -U ihale -d ihale < ihale.dump`
 4. `docker compose -f docker/compose.yml exec db createdb -U ihale ihale_api`
+   Bülten verisini yerelden taşı: yerelde `pg_dump -h 127.0.0.1 -p 5433 -U ihale -Fc -n bulten ihale_api > bulten.dump`,
+   sunucuda `docker compose -f docker/compose.yml exec -T db pg_restore -U ihale -d ihale_api < bulten.dump`
+   (yeniden okuma yok; ardından `python bulten_tasi.py --dogrula` yerelde SQLite yedeğine karşı TAMAM demeli).
 5. `docker compose -f docker/compose.yml run --rm web python sunucu/manage.py migrate`
 6. `docker compose -f docker/compose.yml run --rm web python sunucu/manage.py createcachetable`
 7. `docker compose -f docker/compose.yml run --rm web python sunucu/manage.py collectstatic --noinput`

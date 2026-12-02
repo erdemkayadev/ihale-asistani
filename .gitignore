@@ -19,3 +19,8 @@ mevzuat_testi_sonuc.txt
 sunucu/medya/
 sunucu/medya_test/
 sunucu/statik/
+bulten_tasi_rapor.txt
+veri_kanit_raporu.txt
+fark_avi_raporu.md
+.hypothesis/
+.env.yedek*

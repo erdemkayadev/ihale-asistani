@@ -68,6 +68,21 @@ alıntılı okuma.
 - Sonuç ilanlarında il yazmıyor; il, ilandaki İKN ya da tek ilde görünen idare adından bulunuyor. İl bazlı sayılar alt sınır.
 - 2025-10'dan beri bazı idareler "Yaklaşık Maliyeti"ni PDF'te boş bırakıyor (okuyucu hatası değil).
 - Bülten verisi otomatik güncellenmiyor (yeni bülten indirme/okuma elle çalıştırılıyor).
+- KAYNAK (2026-12-02): bülten verisi PostgreSQL'de (`ihale_api` veritabanı, `bulten` şeması; `veri.py` varsayılanı
+  `postgres`). `ihaleler.db` YEDEK (+ `ihaleler_yedek_20261202.db`); `VERI_KAYNAGI=sqlite` ile geri dönülebilir.
+  Tasarım specs/2026-12-02-bulten-postgresql-design.md, plan plans/2026-12-02-bulten-postgresql.md.
+- Sinsi fark avcısı (5 katman, $0): K1 `sql_tarayici.py` (pytest'te; yeni riskli SQL kırmızı olur), K2 `bulten_tasi.py`
+  (hücre hücre; `--dogrula`), K3 `veri_kanit_testi.py` (2.502 çağrı 0 fark), K4 `fark_avi.py` (Hypothesis), K5 gölge.
+- KURALLAR (bozma): SQL tek biçim (`?`); Türkçe arama `veri.ARAMA/KUCUK` (PostgreSQL'de önceden hesaplanmış *_arama /
+  *_kucuk sütunları, AYNI Python fonksiyonu); sonuca etki eden her sorguda kesin sıra (birincil anahtarın TAMAMI) ya
+  da `/* sira: kume */` / `/* sira: tekil */`; ondalık sütun SQL'de toplanmaz (Python fsum); firma il/tür eşitliği en
+  son sözleşme (`firma._en_cok`, Erdem onaylı); araç girdisi: tarih YYYY[-AA[-GG]] metin, en çok 20 ifade x 100 karakter,
+  kelimesi kalmayan konu/idare/firma -> sade hata; girdi NFC.
+- GÖLGE DÖNEMİ: başlangıç 2026-12-02, 2 hafta (`.env`: VERI_GOLGE=1, VERI_CIFT_YAZIM=1). Her okuma arka planda SQLite'ta
+  da koşar; fark `bulten.golge_farklar`, sayaçlar `bulten.golge_sayac`. Durum: `python -c "import veri;
+  print(veri.golge_durumu())"`. Kapanış (`kapanabilir`): fark 0 + en az 1.000 karşılaştırma + karşılaştırılamayan < %10.
+  Kapanınca: .env'den iki satır silinir (SQLite'a yazma durur); 30 gün sonra Erdem onayıyla SQLite kodu kaldırılır.
+  `bulten.py` gölgede iki kaynağa yazar (tek işlem). Kesintide bülten çağrısı 5 sn'de hata verir (havuz).
 
 ## Temel tasarım kararları (bozma)
 Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
@@ -152,6 +167,10 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
 .venv/Scripts/python.exe -m pytest testler -q                                                   # çekirdek pytest (kullanım sayacı, belge kaydı), ücretsiz
 cd sunucu && ../.venv/Scripts/python.exe -m pytest -q                                           # API (Django) testleri, ücretsiz, Docker ihale-pg açık
+.venv/Scripts/python.exe sql_tarayici.py                                                        # K1: riskli bülten SQL'i (0 olmalı)
+.venv/Scripts/python.exe bulten_tasi.py --dogrula                                               # K2: SQLite yedeği ile PostgreSQL hücre hücre
+.venv/Scripts/python.exe veri_kanit_testi.py [--hizli]                                          # K3: iki kaynak kanıt testi (~20 dk / 2,5 dk)
+FARK_AVI_ORNEK=3400 .venv/Scripts/python.exe -m pytest testler/test_fark_avi.py -q               # K4: derin rastgele fark avı (saatler)
 ```
 Kurallar:
 - GELİŞTİRİRKEN şartname modeli Luna (`SARTNAME_MODEL=gpt-6-luna` öneki; .env değişmez, load_dotenv mevcut ortam
@@ -199,7 +218,17 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
-## Durum (2026-12-01 sonu) — YENİ OTURUM BURADAN BAŞLASIN
+## Durum (2026-12-02) — YENİ OTURUM BURADAN BAŞLASIN
+- API omurgası main'de (PR #1). Bülten PostgreSQL taşıması dal `bulten-postgresql` (PR açıldı; birleştirme Erdem'de).
+  Testler: çekirdek 139/139, API 133/133, yerel testler, veri_testi 11/11 (PostgreSQL ile), tarayıcı 0, kanıt 0 fark,
+  zorlayıcı ajan 321 senaryo 0 fark. Gölge dönemi 2026-12-02'de başladı (2 hafta, ~2026-12-16 kontrol).
+- Sıradaki: gölge kapanışı -> günlük güncelleme hattı (kararlar specs/2026-12-02-gunluk-hat-kararlar.md) -> VPS.
+- Ertelenen küçükler (taşıma): tarayıcı .format()/join SQL'ini çözmez; fark_avi/veri_kanit_testi araclar.datetime ve
+  firma.ad_tablosu'nu geri almaz; bulten_ozet.py NULL il/usul biçimi; veri.KAYNAK süreç geneli (iş parçacığı başına
+  değil — canlıda tek kaynak olduğu için sorun yok; iki kaynağı paralel kullanan araç yazılırsa contextvar gerekir).
+- Bu oturumun OpenAI harcaması: Terra şartname testi ~$0,3 + API uçtan uca ~$0,05 + veri_testi 2 x ~$0,02.
+
+## Durum (2026-12-01 sonu)
 - Her şey commit'li ve PUSH EDİLDİ (2026-12-01, 05bc860; öncesinde Terra ui_testi 10/10).
   Sonraki push'larda da: Terra ile tam şartname testi (~$0,3) + Erdem'e sor. `.env` ve `*.db` asla commit edilmez.
 - Son test durumu (2026-12-01): kural_testi_yerel 12 bölüm hepsi geçti; mevzuat_testi_yerel hepsi geçti;

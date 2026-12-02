@@ -17,3 +17,14 @@ def _onbellek_temiz():
     cache.clear()
     yield
     cache.clear()
+
+
+
+@pytest.fixture(autouse=True)
+def _bulten_kapali(monkeypatch):
+    """API testlerinde bülten veritabanı KULLANILMAZ: kaynak kapalı (yanlışlıkla gerçek ihale_api.bulten'e bağlanan test
+    patlar), güven izindeki son bülten tarihi sabit."""
+    import veri
+    from sohbet import kopru
+    monkeypatch.setattr(veri, "KAYNAK", "kapali")
+    monkeypatch.setattr(kopru, "son_bulten", lambda: "2026-11-27")
