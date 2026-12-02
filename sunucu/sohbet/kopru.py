@@ -36,12 +36,20 @@ _bulten = {"zaman": 0.0, "deger": None}                               # son bül
 
 
 def son_bulten():
-    """Veritabanındaki son bülten tarihi (10 dakikada bir okunur)."""
+    """Veritabanındaki son bülten tarihi (10 dakikada bir okunur). Okunamazsa (kesinti) None, 60 sn sonra yeniden
+    denenir: kesinti boyunca her mesaj bağlantı beklemesine takılmasın."""
     if time.time() - _bulten["zaman"] > 600:
         import araclar                                                # bülten veritabanı
-        _bulten["deger"] = araclar.kapsam().get("son_bulten")
-        _bulten["zaman"] = time.time()
+        try:
+            _bulten["deger"] = araclar.kapsam().get("son_bulten")
+            _bulten["zaman"] = time.time()
+        except Exception:
+            log.warning("son bülten tarihi okunamadı (bülten veritabanı kesintisi?)", exc_info=True)
+            _bulten["deger"], _bulten["zaman"] = None, time.time() - 600 + 60   # 60 sn sonra yeniden dene
     return _bulten["deger"]
+
+
+_son_bulten_gercek = son_bulten                                       # testler (son_bulten testte sabitlenir)
 
 
 def _guvenli(fonk):

@@ -14,6 +14,7 @@ from pathlib import Path                                              # dosya yo
 KUME = "/* sira: kume */"                                             # sonucu küme/sözlük olarak kullanılan sorgu işareti
 TEKIL = "/* sira: tekil */"                                           # ORDER BY'ın son öğesi tekil anahtar (GROUP BY anahtarı)
 BILINMEYEN = "{…}"                                                    # çözülemeyen f-string parçası
+PK_SUTUNLARI = {"bulten_tarihi", "tur", "ilan_turu", "sira"}         # ilanlar/sonuclar birincil anahtarı
 NULL_OLAMAZ = {"bulten_tarihi", "tur", "ilan_turu", "sira", "ikn", "dosya"}   # birincil anahtar / NOT NULL sütunlar
 ONDALIK = re.compile(r"\b(SUM|AVG)\s*\(\s*[^)]*\b(yaklasik_maliyet|sozlesme_bedeli|kisim_yaklasik)\b", re.I)   # REAL sütun toplamı
 SQLITE_FONK = re.compile(r"\b(tr_kucuk|arama_metni|ifnull|group_concat|julianday|strftime)\s*\(", re.I)
@@ -159,7 +160,10 @@ def _ifade_kurallari(sql):
         if ogeler is None and not kume and not _tek_satir(temiz):
             kurallar.add("siralama_yok")
         if ogeler is not None:
-            if not kume and TEKIL not in sql and _oge_tabani(ogeler[-1]).split(".")[-1].lower() != "sira":
+            tabanlar = {_oge_tabani(o).split(".")[-1].lower() for o in ogeler}
+            tam_anahtar = PK_SUTUNLARI <= tabanlar or "dosya" in tabanlar          # birincil anahtarın TAMAMI sırada
+            if not kume and TEKIL not in sql and (_oge_tabani(ogeler[-1]).split(".")[-1].lower() not in ("sira", "dosya")
+                                                  or not tam_anahtar):
                 kurallar.add("pk_esitlik_yok")
             for oge in ogeler:
                 if re.search(r"\bNULLS\s+(FIRST|LAST)\b", oge, re.I):
@@ -229,8 +233,13 @@ def tara(yollar):
                 for alt in ast.walk(f):
                     fonksiyonu[id(alt)] = f                           # iç içe fonksiyonda en içteki kazanır (sonra yazılır)
         for d in ast.walk(agac):                                      # 1) SQL alan çağrılar: tam kurallar
-            if not (isinstance(d, ast.Call) and d.args):
+            if not isinstance(d, ast.Call):
                 continue
+            sql_anahtar = [k.value for k in d.keywords if k.arg == "sql"]   # sorgu(sql="...") biçimi
+            if not d.args and not sql_anahtar:
+                continue
+            if not d.args:
+                d = ast.Call(func=d.func, args=sql_anahtar, keywords=[], lineno=d.lineno, col_offset=d.col_offset)
             ad = d.func.attr if isinstance(d.func, ast.Attribute) else getattr(d.func, "id", None)
             if ad not in SORGU_ADLARI:                                # sarmalayıcı: 1. ya da 2. argüman SQL ise o da taranır
                 sqlli = [a for a in d.args[:2] if any(SQL_CUMLESI.match(y) for y in _yorumlar(a, yerel) if y != BILINMEYEN)]

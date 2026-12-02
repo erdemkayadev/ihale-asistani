@@ -85,3 +85,11 @@ CREATE TABLE IF NOT EXISTS bulten.golge_farklar (
     pg_ozet      text,
     sqlite_ozet  text
 );
+
+-- Gölge sayaçları (gün başına): kapanış ölçütü bunlardan hesaplanır (veri.golge_durumu)
+CREATE TABLE IF NOT EXISTS bulten.golge_sayac (
+    gun   date NOT NULL DEFAULT current_date,
+    ad    text NOT NULL,                                                 -- karsilastirilan / fark / atlanan / hata / kuyruk_dolu
+    adet  bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (gun, ad)
+);

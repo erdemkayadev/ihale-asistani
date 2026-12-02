@@ -20,6 +20,7 @@ def golge(iki_kaynak, pg_test_adresi, monkeypatch):
         c.execute("TRUNCATE bulten.golge_farklar")
     iki_kaynak("postgres")
     monkeypatch.setattr(veri, "GOLGE", True)
+    monkeypatch.setattr(veri, "CIFT_YAZIM", True)                     # gölge sadece çift yazımla anlamlı (SQLite güncel)
     veri.golge_sayac.clear()
     yield pg_test_adresi
     veri.golge_bekle()

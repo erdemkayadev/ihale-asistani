@@ -38,7 +38,7 @@ def _kurallar(tmp_path, kod):
     ('veri.sorgu("SELECT k FROM (SELECT 1 AS k) AS t WHERE k = 1 /* sira: kume */")', []),
     ('veri.sorgu("SELECT SUM(x IS NULL) FROM t /* sira: kume */")', ["bool_toplam"]),
     ('veri.sorgu("SELECT SUM(CASE WHEN x IS NULL THEN 1 ELSE 0 END) FROM t /* sira: kume */")', []),
-    ('alan = "ikn"\nveri.sorgu(f"SELECT {alan} FROM t ORDER BY a, tur, ilan_turu, sira")', ["nulls_yok"]),
+    ('alan = "ikn"\nveri.sorgu(f"SELECT {alan} FROM t ORDER BY a, tur, ilan_turu, sira")', ["nulls_yok", "pk_esitlik_yok"]),   # bulten_tarihi eksik: tekil değil
     ('alan = "ikn"\nveri.sorgu("SELECT " + alan + " FROM t /* sira: kume */")', []),        # birleştirme çözülür
     ('db.execute("SELECT ikn FROM t")', ["siralama_yok"]),                                   # execute de taranır
     ('kosul = ["arama_metni(konu) LIKE ?"]', ["sqlite_fonk"]),                              # SQL parçası sabiti

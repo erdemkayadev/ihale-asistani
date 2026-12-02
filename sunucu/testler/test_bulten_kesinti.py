@@ -31,3 +31,17 @@ def test_api_testi_bulten_veritabanina_baglanamaz():
     import veri
     with pytest.raises(RuntimeError):
         veri.sorgu("SELECT 1 /* sira: kume */")
+
+
+def test_son_bulten_hatasi_onbellege_alinir(monkeypatch):
+    """Bülten veritabanı kesikken son_bulten her mesajda yeniden denemez (her deneme bekletir): 60 sn None döner."""
+    import araclar
+    sayac = []
+
+    def patla():
+        sayac.append(1)
+        raise RuntimeError("kesinti")
+    monkeypatch.setattr(araclar, "kapsam", patla)
+    monkeypatch.setattr(kopru, "_bulten", {"zaman": 0.0, "deger": None})
+    assert kopru._son_bulten_gercek() is None and kopru._son_bulten_gercek() is None
+    assert len(sayac) == 1

@@ -268,6 +268,8 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
             return {"durum": e["tur"], "aranan": firma, "adaylar": e["adaylar"], "toplam": e["toplam"]}
         a, benzer = e["adaylar"][0]["anahtar"], e["benzer"]
     ad = gorunen_ad(a)
+    if araclar.tarih_hatasi(baslangic, bitis):                      # sayı/liste/bozuk tarih: sade hata
+        return {"hata": araclar.tarih_hatasi(baslangic, bitis)}
     aylar, uyarilar = araclar._donem(baslangic, bitis)
     if not aylar:
         return {"veri_yok": araclar.DONEM_YOK, "firma": ad, "kapsam": araclar.kapsam()["ozet"]}
