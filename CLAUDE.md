@@ -458,6 +458,19 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
 - Tebliğ yazıyla tutar ile rakam karşılaştırılmıyor (Ek tablo bölüm kontrolü var).
 - `esik`/`kurallar` önbelleği yeni tebliğ yüklenince ancak uygulama yeniden başlayınca yenilenir.
 
+## Veri kaynakları araştırması (2026-12-02) — yasal durum
+- Mevcut veride KULLANILMAYAN: istisna sonuçları 132.903 (çoğu 4734/3-g), çerçeve münferit 3.949, kapsam dışı 1.256
+  (araçlar sadece "İHALE SONUÇLARININ İLANLARI"); sonuçların sadece %68'i ille eşleşiyor. İkisi de $0 kod işi.
+- KİK Kurul kararları: SADECE EKAP v2 (ekapv2.kik.gov.tr/sorgulamalar/kurul-kararlari; tek sayfa uygulama, veri servisi
+  dinamik). Resmî Gazete'de uyuşmazlık kararı YOK. Otomatik çekme = EKAP tarama (Erdem kararı: YOK) -> KİK'ten yazılı
+  izin / veri paylaşımı ya da lisanslı veri tabanı (Lexpera ~78 bin karar, ücretli).
+- ÇŞB birim fiyatları (yfk.csb.gov.tr; yıllık 2024/2025, aylık Eylül 2025'ten): Erişim Beyanı "kaynak gösterilse dahi
+  ticari amaçla ... bilgisayar programlarında ... veri tabanlarında kullanılması yasaktır" -> YAZILI İZİN olmadan YOK.
+- TCMB EVDS (endeksler, API anahtarı ücretsiz): EVDS şartları kaynak göstererek kullanım der, TCMB genel şartları ticari
+  için yazılı izin der -> evds@tcmb.gov.tr'den yazılı teyit sonra.
+- Asgari ücret / SGK oranları: Resmî Gazete metni, doğrulamalı okunabilir (esik.py gibi). Yasal sorun yok.
+- Yasaklama kararları Resmî Gazete ilanlar bölümünde (doğrulanmadı, ileride bakılacak).
+
 ## Erdem'in verdiği kaynaklar (kural ve 2. yön için)
 - Uzmanlık tezi (Ülkü Boyraz, İLBANK 2018, "Mal ve Hizmet Alımlarında Şartnamelerin Önemi"): Kurul iptal nedenleri
   hep belge ÇELİŞKİSİ: idari-teknik şartname, idari şartname-ilan (teklif geçerlilik 60/45 gün, iş deneyimi, birim
