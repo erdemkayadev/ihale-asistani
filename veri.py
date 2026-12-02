@@ -9,6 +9,8 @@ from decimal import Decimal                                         # PostgreSQL
 from pathlib import Path                                            # şema dosyasının yeri
 
 DB_YOLU = "ihaleler.db"
+from dotenv import load_dotenv                                      # noqa: E402  ayarlar okunmadan ÖNCE .env yüklenir
+load_dotenv(Path(__file__).resolve().parent / ".env")               # (ajan.py veri'yi kendi load_dotenv'inden önce içe aktarır)
 KAYNAK = os.getenv("VERI_KAYNAGI", "postgres")                      # "postgres" (varsayılan, 2026-12-02 kanıt testi) | "sqlite"
 GOLGE = os.getenv("VERI_GOLGE") == "1"                              # gölge okuma: her okuma SQLite'ta da arka planda karşılaştırılır
 CIFT_YAZIM = os.getenv("VERI_CIFT_YAZIM") == "1"                    # gölge döneminde yeni bülten iki kaynağa da yazılır

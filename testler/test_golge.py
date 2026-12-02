@@ -106,3 +106,17 @@ def test_sozluk_sorgu(iki_kaynak):
         veri.dosyayi_yaz("d.pdf", "sonuclar", KAYITLAR[:1], BILGI)
         assert veri.sozluk_sorgu(f"SELECT ikn, konu FROM sonuclar ORDER BY {veri.PK}") == [
             {"ikn": "2026/1", "konu": "Perde-Alımı (Stor)"}]
+
+
+def test_env_anahtarlari_ice_aktarma_sirasindan_bagimsiz():
+    """ajan.py veri'yi load_dotenv()'den ÖNCE içe aktarıyor: veri.py .env'i kendisi yüklemezse gölge/kaynak anahtarları
+    uygulamada hiç okunmaz (gölge dönemi boşa geçer)."""
+    import os
+    import subprocess
+    import sys
+    kod = ("import ajan, veri; from dotenv import dotenv_values; d = dotenv_values('.env'); "
+           "print(veri.GOLGE == (d.get('VERI_GOLGE') == '1'), veri.CIFT_YAZIM == (d.get('VERI_CIFT_YAZIM') == '1'))")
+    ortam = {k: v for k, v in os.environ.items() if k not in ("VERI_GOLGE", "VERI_CIFT_YAZIM", "VERI_KAYNAGI")}
+    r = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, encoding="utf-8",
+                       env={**ortam, "PYTHONIOENCODING": "utf-8"})
+    assert r.stdout.strip() == "True True", r.stdout + r.stderr[-300:]

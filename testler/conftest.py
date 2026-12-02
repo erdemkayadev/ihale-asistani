@@ -55,6 +55,7 @@ def _kaynak_geri_al():
     """Her test sonunda veri kaynağı ve bayraklar testten önceki hâline döner (testler birbirini etkilemesin)."""
     import veri
     onceki = (veri.KAYNAK, veri.GOLGE, veri.CIFT_YAZIM)
+    veri.GOLGE = veri.CIFT_YAZIM = False                              # testler gerçek gölge istatistiğine karışmasın (isteyen açar)
     yield
     veri.golge_bekle()
     if veri.KAYNAK != onceki[0]:
