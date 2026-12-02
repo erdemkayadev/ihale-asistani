@@ -64,8 +64,8 @@ CEVAP BİÇİMİ (kullanıcı bunu okuyacak):
     Eksik okunan ay listelerini, "veri_yok", "araç", "araç çıktısı", parametre adları gibi teknik kelimeleri ASLA yazma.
 12. İstatistikte doğrulama için 2-3 örnek İKN ver. Veri yoksa İKN başlığı açma.
 13. Liste araçlarının (sonuc_listesi, acik_ihaleler, firma_siralamasi) sonucu kullanıcıya program tarafından ayrıca TABLO
-    olarak gösterilir. Satırları tekrar yazma; 2-3 cümle özet yaz. "eslesen_ihale" ihale sayısı, "eslesen_sozlesme"
-    sözleşme sayısıdır; karıştırma.
+    olarak gösterilir. Satırları tekrar yazma; 2-3 cümle özet yaz. "eslesen_ihale" ihale sayısı, "eslesen_ihalesiz_alim"
+    ihalesiz alım sayısı, "eslesen_sozlesme" toplam sözleşme sayısıdır; karıştırma.
 14. Hukuki tavsiye verme. Önemli kararlardan önce EKAP'tan ve ihale dokümanından doğrulanmasını hatırlat (tek cümle).
 15. Kısa yaz. Kalın yazıyı en fazla 2-3 yerde kullan. Cevabı "İstersen ... yapayım mı?" gibi bir teklif ya da soruyla
     bitirme; kullanıcı ne isterse kendisi sorar."""
@@ -132,7 +132,9 @@ ARAC_TANIMLARI = [
                                "description": "yeni: en yeni önce (varsayılan); bedel: sözleşme bedeli büyükten; "
                                               "yaklasik_maliyet: yaklaşık maliyeti büyükten"}}}},
     {"type": "function", "name": "firma_siralamasi",
-     "description": "En çok ihale kazanan ilk 10 firma: kazandığı ihale ve sözleşme sayısı, toplam TL bedel, örnek İKN. "
+     "description": "En çok ihale kazanan ilk 10 firma: kazandığı ihale ve sözleşme sayısı, toplam TL bedel, örnek İKN; "
+                    "ihalesiz alım (istisna / kapsam dışı) sayısı ayrı sütunda, ihalesiz alımlarda en çok alanlar "
+                    "'ihalesiz_ilk'te (alim=ihalesiz: sıralama ihalesiz alıma göre). "
                     "'En çok kim kazanıyor, rakipler kim, pazarın büyük oyuncuları' soruları için.",
      "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH, **_ALIM}}},
     {"type": "function", "name": "firma_profili",
@@ -188,7 +190,7 @@ def _araci_calistir(ad, parametreler, belge, kullanici_sorusu="", kullanici_meti
             return getattr(araclar, ad)(**parametreler)
         if ad == "firma_profili":
             import firma                                            # firma modülü (ad tablosu) sadece gerekince yüklensin
-            return firma.firma_profili(**parametreler)
+            return firma.firma_profili(**{k: v for k, v in parametreler.items() if k != "alim"})   # profil ikisini de gösterir
         if ad == "mevzuat_sor":
             import mevzuat                                          # PostgreSQL bağlantısı sadece gerekince
             from datetime import date as _date
@@ -301,28 +303,57 @@ def _soruda_mi(ifade, metin):
     return any(len(k) == 5 and any(_bir_harf_farkli(k, w) for w in kelimeler) for k in kokler)
 
 
-ALIM_ISTEGI = {                                                      # "alim" filtresi ancak kullanıcı açıkça isterse
-    "ihalesiz": (" istisna ", " istisnalar", " istisnali", " istisnadan", " istisna alim", " ihalesiz", " dmo ",
-                 " devlet malzeme", " kapsam disi", " 3-g", " 3/g", " 3 g "),   # "istisnai durum" sayılmaz
-    "ihale": ("ihale yoluyla", "ihaleyle", "ihale ile", "ihaleli", "sadece ihale", "istisna haric", "istisnalar haric",
-              "istisnasiz", "istisna disinda", "ihalesiz haric", "ihalesizler haric"),
-}
-ALIM_DISLAMA = ("haric", "disinda", "olmadan", "istisnasiz")         # "istisna hariç": ihalesiz İSTEMİYOR
+ALIM_DISLAMA = ("haric", "disinda", "olmadan")                       # "istisna hariç": ihalesiz İSTEMİYOR
+ALIM_IHALE = (("ihale", "yoluyla"), ("sadece", "ihale"), ("sadece", "ihaleyle"), ("yalnizca", "ihale"),
+              ("yalnizca", "ihaleyle"), ("ihaleli",), ("istisnasiz",))   # "sadece ihale yoluyla alınanlar"
+
+
+def _ihalesiz_anilan(t, i):
+    """t[i]'den başlayan ihalesiz alım adı varsa bittiği yer (son kelime sırası), yoksa None.
+    "istisna(lar/ya/lı)", "ihalesiz", "dmo", "devlet malzeme", "kapsam dışı alım/olan/sözleşme", "3 g", "3g".
+    "istisnai durum" ve "kapsam dışı soru" sayılmaz."""
+    w = t[i]
+    if (w.startswith("istisna") and not w.startswith(("istisnai", "istisnasiz"))) or w.startswith("ihalesiz") or w == "dmo":
+        return i
+    bend = i + 1 if w == "3" and t[i + 1:i + 2] == ["g"] else i if w == "3g" else None   # 4734/3-g: "3 g" ya da "3g"
+    if bend is not None and (t[i - 1:i] == ["4734"] or (len(t) > bend + 1 and
+                                                       t[bend + 1].startswith(("al", "ile", "kapsam", "istisna", "bend")))):
+        return bend                                                 # "son 3 g" (gün) sayılmaz
+    if w == "devlet" and t[i + 1:i + 2] == ["malzeme"]:
+        return i + 1
+    if w == "kapsam" and t[i + 1:i + 2] == ["disi"] and len(t) > i + 2 and \
+            t[i + 2].startswith(("al", "sozles", "kayit", "olan", "ihale")):
+        return i + 2
+    return None
+
+
+def alim_istegi(metin):
+    """Kullanıcının mesajı hangi alım türünü açıkça istiyor? Döner: {"ihalesiz", "ihale"} alt kümesi.
+    İhalesiz adının hemen ardından (2 kelime içinde) "hariç / dışında / olmadan / dahil değil" gelirse ihale isteğidir."""
+    t = (veri.arama_metni(metin) or "").translate(TURKCESIZ).split()   # "DMO'nun" -> "dmo nun"
+    istek = set()
+    for i in range(len(t)):
+        bit = _ihalesiz_anilan(t, i)
+        if bit is not None:
+            sonra = t[bit + 1:bit + 3]
+            dislama = any(w.startswith(ALIM_DISLAMA) for w in sonra) or sonra[:2] == ["dahil", "degil"]
+            istek.add("ihale" if dislama else "ihalesiz")
+        if any(tuple(t[i:i + len(k)]) == k for k in ALIM_IHALE):
+            istek.add("ihale")
+    return istek
 
 
 def alim_temizle(parametreler, metin):
-    """Model 'alim' filtresini kullanıcı açıkça istemeden verirse siler (varsayılan: hepsi; ihalesizler gizlenmesin).
-    Döner: (temiz parametreler, silinenler). Silinen kullanıcıya not olarak yazılmaz: sonuç zaten geniş (hepsi)."""
+    """Model 'alim' filtresini kullanıcı ŞİMDİKİ mesajında açıkça istemeden verirse siler (varsayılan: hepsi;
+    ihalesizler gizlenmesin, eski bir "DMO" sorusu sonraki sorulara taşınmasın). Döner: (temiz parametreler, silinenler).
+    Silinen kullanıcıya not olarak yazılmaz: sonuç zaten geniş (hepsi)."""
     alim = parametreler.get("alim")
-    if not alim or alim == "hepsi":
-        return {k: v for k, v in parametreler.items() if k != "alim"}, []
-    sade = " " + (veri.arama_metni(metin) or "").translate(TURKCESIZ) + " "   # noktalama boşluk: "DMO'nun" -> "dmo nun"
-    istendi = any(k in sade for k in ALIM_ISTEGI.get(alim, ()))
-    if alim == "ihalesiz" and any(d in sade for d in ALIM_DISLAMA):  # "istisna hariç" -> ihalesiz değil
-        istendi = False
-    if istendi:
+    temiz = {k: v for k, v in parametreler.items() if k != "alim"}
+    if alim is None or alim == "hepsi":
+        return temiz, []
+    if isinstance(alim, str) and alim in alim_istegi(metin):
         return dict(parametreler), []
-    return {k: v for k, v in parametreler.items() if k != "alim"}, [f"alim={alim}"]
+    return temiz, [f"alim={alim}"]
 
 
 def veri_notlari(cevap, silinenler, donem_yok):
@@ -624,7 +655,9 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 parametreler = mevzuat_parametreleri(parametreler, kullanici_metni)
             elif c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni, gecmis_metni)   # uydurma filtreleri at
-                parametreler, _ = alim_temizle(parametreler, kullanici_metni)   # uydurma alım türü (not yazılmaz)
+                parametreler, _ = alim_temizle(parametreler, soru)  # uydurma alım türü (sadece şimdiki mesaj; not yok)
+                if c.name == "firma_profili":                       # profil her zaman ikisini de gösterir
+                    parametreler.pop("alim", None)
             if c.name == "firma_profili" and "firma" in parametreler:   # model adı düzelttiyse kullanıcı onaylasın
                 parametreler = firma_onayi(parametreler, veri.arama_metni(soru), gecmis_metni)
                 if parametreler.get("tur") and not _soruda_mi(parametreler["tur"], kullanici_metni):

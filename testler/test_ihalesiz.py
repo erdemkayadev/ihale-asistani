@@ -63,7 +63,7 @@ def test_istatistik_orani_sadece_rekabetli():
 
 def test_istatistik_sadece_ihalesiz():
     s = araclar.sonuc_istatistigi(konu="tıbbi sarf", alim="ihalesiz")
-    assert s["oran_ortanca_yuzde"] is None and s["sozlesme_sayisi"] == 0
+    assert s["oran_ortanca_yuzde"] is None and s["sozlesme_sayisi"] is None
     assert s["ihalesiz"]["sozlesme_sayisi"] > 0
 
 
@@ -118,7 +118,7 @@ def test_alim_temizle_kalir_ihalesiz(soru):
     assert ajan.alim_temizle({"alim": "ihalesiz"}, soru) == ({"alim": "ihalesiz"}, [])
 
 
-@pytest.mark.parametrize("soru", ["sadece ihale yoluyla alınanlar", "istisna hariç", "ihaleyle alınanlar"])
+@pytest.mark.parametrize("soru", ["sadece ihale yoluyla alınanlar", "istisna hariç", "sadece ihaleyle alınanlar"])
 def test_alim_temizle_kalir_ihale(soru):
     assert ajan.alim_temizle({"alim": "ihale"}, soru)[0] == {"alim": "ihale"}
 
@@ -152,3 +152,110 @@ def test_iki_kaynak_ayni():
                     (firma.firma_profili, {"firma": "Polifarma"})]:
         a, b = fark_avi.iki_kaynakta(fonk, **k)
         assert a == b and "__hata__" not in a, fonk.__name__
+
+
+# ---------- zorlayıcı ajan bulguları (2026-12-02) ----------
+def test_profil_suzgec_ihale_ve_ihalesiz_ayri():
+    p = firma.firma_profili(firma="Aksel Ecza", konu="ilaç")
+    assert p["suzgec_ihale"] <= p["ihale_sayisi"] and p["suzgec_ihalesiz"] > 0   # 447 ihale + 812 ihalesiz (1259 değil)
+    satir = next(l for l in firma.ozet(p).splitlines() if "iş: ilaç" in l and "için" in l)
+    assert f"{p['suzgec_ihale']} ihale" in satir and f"{p['suzgec_ihalesiz']} ihalesiz alım" in satir
+
+
+@pytest.mark.parametrize("gecmis", [["ihalesiz alımları göster, iptal edilenler hariç"],
+                                    ["şimdi sadece DMO alımları", "istisna hariç oran neydi"],
+                                    ["istisnaya giren alımlar"], ["3g alımları"]])
+def test_alim_temizle_ihalesiz_kalir_baglam(gecmis):
+    assert ajan.alim_temizle({"alim": "ihalesiz"}, veri.arama_metni(" ".join(gecmis)))[0] == {"alim": "ihalesiz"}
+
+
+@pytest.mark.parametrize("soru", ["DMO hariç ilaç oranı", "istisnalar dahil değil", "kapsam dışı olanlar hariç",
+                                  "istisna olmadan", "ihalesizler hariç"])
+def test_alim_temizle_dislama_ihale_demek(soru):
+    assert ajan.alim_temizle({"alim": "ihale"}, veri.arama_metni(soru))[0] == {"alim": "ihale"}
+    assert ajan.alim_temizle({"alim": "ihalesiz"}, veri.arama_metni(soru))[0] == {}
+
+
+def test_idare_dmo_hepsini_bulur():
+    a = araclar.sonuc_istatistigi(idare="dmo")["ihalesiz"]["alim_sayisi"]
+    b = araclar.sonuc_istatistigi(idare="devlet malzeme ofisi")["ihalesiz"]["alim_sayisi"]
+    assert a == b
+
+
+@pytest.mark.parametrize("deger", [["ihale"], 5, True])
+def test_alim_tipi_hata(deger):
+    assert "hata" in araclar.sonuc_listesi(alim=deger)
+    assert ajan.alim_temizle({"alim": deger}, "istisna")[0] == {}
+
+
+def test_ozet_metni_ihalesizi_kapsar():
+    metin = firma.ozet(firma.firma_profili(firma="Polifarma"))
+    assert "sadece kazandığı ihaleleri kapsar" not in metin and "TL sözleşmeler" in metin
+
+
+# ---------- kod inceleme bulguları (2026-12-02) ----------
+def test_siralama_ihale_sayisina_gore():
+    hepsi = araclar.firma_siralamasi()["firmalar"]
+    ihale = araclar.firma_siralamasi(alim="ihale")["firmalar"]
+    assert [f["ihale_sayisi"] for f in hepsi] == [f["ihale_sayisi"] for f in ihale]   # "en çok ihale kazanan" korunur
+    assert {f["yuklenici"] for f in hepsi} == {f["yuklenici"] for f in ihale}   # eşitlikte sıra farklı olabilir
+    assert [f["ihale_sayisi"] for f in hepsi] == sorted((f["ihale_sayisi"] for f in hepsi), reverse=True)
+
+
+def test_siralama_ihalesiz_liderleri_ayri():
+    s = araclar.firma_siralamasi(konu="ilaç")
+    assert s["ihalesiz_ilk"] and s["ihalesiz_ilk"][0]["ihalesiz_alim"] >= s["ihalesiz_ilk"][-1]["ihalesiz_alim"]
+    i = araclar.firma_siralamasi(konu="ilaç", alim="ihalesiz")["firmalar"]
+    assert [f["ihalesiz_alim"] for f in i] == sorted((f["ihalesiz_alim"] for f in i), reverse=True)
+
+
+def test_liste_eslesen_ihale_rekabetli():
+    s = araclar.sonuc_listesi(konu="ilaç")
+    i = araclar.sonuc_listesi(konu="ilaç", alim="ihale")
+    assert s["eslesen_ihale"] == i["eslesen_ihale"] and s["eslesen_ihalesiz_alim"] > 0
+
+
+def test_profil_dagilimlari_ayri():
+    p = firma.firma_profili(firma="Medifar")
+    assert sum(n for _, n in p["idareler"]) <= p["ihale_sayisi"] and sum(p["turler"].values()) == p["ihale_sayisi"]
+    assert p["ihalesiz_idareler"] and p["ihalesiz_idareler"][0][1] <= p["ihalesiz_alim"]
+    metin = firma.ozet(p)
+    assert "İhalesiz alımlarda en çok" in metin
+
+
+def test_profil_ortaklik_ihalesi_rekabetli():
+    p = firma.firma_profili(firma="Alermak")
+    if p.get("durum") == "profil":
+        assert p["ortaklik_ihale"] == 0
+
+
+def test_istatistik_ihalesiz_modunda_ihale_alanlari_yok():
+    s = araclar.sonuc_istatistigi(konu="ilaç", alim="ihalesiz")
+    assert s["sozlesme_sayisi"] is None and s["ihale_sayisi"] is None
+    assert not any("ihaleyle yapılmış alım yok" in u for u in s["uyarilar"])
+
+
+@pytest.mark.parametrize("soru", ["ihale ile ilgili bir sorum var", "ihaleyle ilgili ne biliyorsun",
+                                  "kapsam dışı soru sorabilir miyim"])
+def test_alim_temizle_gundelik_soz_istek_degil(soru):
+    for a in ("ihale", "ihalesiz"):
+        assert ajan.alim_temizle({"alim": a}, veri.arama_metni(soru))[0] == {}
+
+
+def test_firma_profili_alim_cokmez():
+    assert "hata" not in ajan._araci_calistir("firma_profili", {"firma": "Polifarma", "alim": "ihalesiz"}, None)
+
+
+def test_istisnasiz_ihalesiz_istegi_degil():
+    assert ajan.alim_temizle({"alim": "ihalesiz"}, "istisnasız ihaleler")[0] == {}
+    assert ajan.alim_temizle({"alim": "ihale"}, "istisnasız ihaleler")[0] == {"alim": "ihale"}
+
+
+def test_ihalesiz_blogu_tl_notu():
+    assert "sadece TL" in araclar.sonuc_istatistigi(konu="ilaç")["ihalesiz"]["not"]
+
+
+@pytest.mark.parametrize("soru,beklenen", [("son 3 g içinde", {}), ("4734 3/g alımları", {"alim": "ihalesiz"}),
+                                          ("3-g ile yapılan alımlar", {"alim": "ihalesiz"}), ("3g alımları", {"alim": "ihalesiz"})])
+def test_3g_baglamli(soru, beklenen):
+    assert ajan.alim_temizle({"alim": "ihalesiz"}, soru)[0] == beklenen

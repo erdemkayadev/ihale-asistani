@@ -26,7 +26,7 @@ IHALESIZ = ("İSTİSNA SONUÇLARININ İLANLARI", "KAPSAM DIŞI SONUÇLARININ İL
 ALIMLAR = {"hepsi": REKABETLI + IHALESIZ, "ihale": REKABETLI, "ihalesiz": IHALESIZ}       # araçların "alim" filtresi
 IHALESIZ_NOTU = ("İhalesiz alımlar (istisna ve kapsam dışı; ör. Devlet Malzeme Ofisi ilaç ve tıbbi sarf alımları) ayrı "
                  "sayıldı: ihale yapılmadığı ve yaklaşık maliyet çoğu zaman işin tamamını gösterdiği için oran ve teklif "
-                 "istatistiğine katılmadı.")
+                 "istatistiğine katılmadı. Toplam bedele sadece TL sözleşmeler dahil.")
 ASIL_ILAN = "İHALE İLANLARI"
 TURLER = ["Mal", "Hizmet", "Yapım", "Danışmanlık"]
 # Usul adı iki tabloda farklı yazılıyor ("açık ihale" / "Açık", "pazarlık" / "Pazarlık (MD 21 F)"); hepsi bu başlangıçlarla eşleşir
@@ -156,6 +156,8 @@ def _filtre(tablo, tur=None, usul=None, il=None, konu=None, idare=None, yuklenic
     if haric:
         for k in _kelimeler(haric, kelime_basi=True):               # bu kelimelerden biri geçen konular atılır ('storage' gibi)
             kosul.append(f"{veri.ARAMA('konu')} NOT LIKE ?"); param.append(k)
+    if idare and veri.arama_metni(str(idare)).split() == ["dmo"]:   # DMO adı çoğu kayıtta kısaltmasız yazılı
+        idare = "devlet malzeme ofisi"
     if idare:
         if not _kelimeler(idare):
             return None, None, f"İdare adı anlaşılamadı: {str(idare)[:50]!r}.", notlar
@@ -196,8 +198,8 @@ def _donem(baslangic, bitis):
 def alim_kosulu(alim):
     """alim filtresi -> (SQL koşulu, parametreler, hata). None: 'hepsi'."""
     alim = alim or "hepsi"
-    if alim not in ALIMLAR:
-        return None, None, f"Geçersiz alım türü: {alim}. Seçenekler: {', '.join(ALIMLAR)}"
+    if not isinstance(alim, str) or alim not in ALIMLAR:          # liste / sayı gibi yanlış tip: sade hata
+        return None, None, f"Geçersiz alım türü: {str(alim)[:30]}. Seçenekler: {', '.join(ALIMLAR)}"
     turler = list(ALIMLAR[alim])
     return f"ilan_turu IN ({','.join('?' * len(turler))})", turler, None
 
@@ -290,7 +292,7 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
     if not kayitlar and not ihalesiz:
         return {"veri_yok": "Bu filtrelere uyan sonuçlanmış ihale bulunamadı.", "donem": _araliklar(aylar)}
 
-    oranlar, dislanan = [], {"doviz_ya_da_bedel_yok": 0, "kisimli_kisim_maliyeti_yok": 0, "supheli_oran": 0, "ihalesiz": 0}
+    oranlar, dislanan = [], {"doviz_ya_da_bedel_yok": 0, "kisimli_kisim_maliyeti_yok": 0, "supheli_oran": 0}
     for r in kayitlar:
         oran, neden = _oran(r)
         r["oran"] = oran
@@ -326,7 +328,10 @@ def sonuc_istatistigi(tur=None, usul=None, il=None, konu=None, haric=None, idare
     }
     if ihalesiz:
         sonuc["ihalesiz"] = _ihalesiz_ozeti(ihalesiz)
-    if not kayitlar:
+    if alim == "ihalesiz":                                          # ihale istatistiği istenmedi: "0 sözleşme" denmesin
+        for k in ("sozlesme_sayisi", "ihale_sayisi", "oran_dayandigi_sozlesme", "oran_disi_birakilan"):
+            sonuc[k] = None
+    elif not kayitlar:
         sonuc["uyarilar"].append("Bu filtrelerde ihaleyle yapılmış alım yok; oran ve teklif istatistiği hesaplanamadı.")
     elif len(oranlar) < AZ_VERI:
         sonuc["uyarilar"].append(f"Oran sadece {len(oranlar)} kayda dayanıyor; temkinli yorumlanmalı.")
@@ -356,7 +361,9 @@ def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     ak, ap, _ = alim_kosulu(alim)
     sayim = veri.sorgu(f"SELECT ikn, ilan_turu FROM sonuclar WHERE {ak}" + "".join(f" AND {k}" for k in kosul)
                        + " /* sira: kume */", ap + param)            # sadece sayılır
-    toplam, ihale = len(sayim), len({_ihale_kodu(i) for i, _ in sayim})
+    toplam = len(sayim)
+    ihale = len({_ihale_kodu(i) for i, t in sayim if t not in IHALESIZ})          # ihaleyle yapılan alım (ihale) sayısı
+    ihalesiz_alim = len({_ihale_kodu(i) for i, t in sayim if t in IHALESIZ})
     dagilim = {}
     for _, t in sayim:
         dagilim[ALIM_TURLERI[t]] = dagilim.get(ALIM_TURLERI[t], 0) + 1
@@ -380,7 +387,7 @@ def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     if any(t in dagilim for t in ("İstisna", "Kapsam dışı")):
         uyarilar.append("Listede ihalesiz alımlar (istisna / kapsam dışı) da var; bunlarda yaklaşık maliyet işin tamamını "
                         "gösterdiği için yaklaşık maliyet ve oran yazılmadı.")
-    return {"eslesen_sozlesme": toplam, "eslesen_ihale": ihale, "alim_dagilimi": dict(sorted(dagilim.items())),
+    return {"eslesen_sozlesme": toplam, "eslesen_ihale": ihale, "eslesen_ihalesiz_alim": ihalesiz_alim, "alim_dagilimi": dict(sorted(dagilim.items())),
             "gosterilen": len(liste), "siralama": sirala, "sonuclar": liste, "uyarilar": uyarilar}
 
 
@@ -445,7 +452,16 @@ def firma_siralamasi(tur=None, usul=None, il=None, konu=None, haric=None, idare=
             f["ornek"].append(r["ikn"])
     for f in firmalar.values():
         f["bedel"] = math.fsum(f["bedeller"])
-    sirali = sorted(firmalar.values(), key=lambda f: (-(len(f["ihaleler"]) + len(f["ihalesiz"])), -f["bedel"]))[:10]
+    if alim == "ihalesiz":                                          # sadece ihalesiz: ihalesiz alım sayısına göre
+        anahtar_ = lambda f: (-len(f["ihalesiz"]), -f["bedel"])
+    else:                                                           # "en çok ihale kazanan": ihale sayısı önce
+        anahtar_ = lambda f: (-len(f["ihaleler"]), -len(f["ihalesiz"]), -f["bedel"])
+    sirali = sorted(firmalar.values(), key=anahtar_)[:10]
+    ihalesiz_ilk = []                                               # ihalesiz alımlarda (DMO vb.) en çok alanlar
+    if alim == "hepsi":
+        ihalesiz_ilk = [{"yuklenici": max(f["adlar"], key=f["adlar"].get), "ihalesiz_alim": len(f["ihalesiz"])}
+                        for f in sorted((f for f in firmalar.values() if f["ihalesiz"]),
+                                        key=lambda f: (-len(f["ihalesiz"]), -f["bedel"]))[:5]]
     liste = [{"sira": i + 1, "yuklenici": max(f["adlar"], key=f["adlar"].get), "ihale_sayisi": len(f["ihaleler"]),
               "ihalesiz_alim": len(f["ihalesiz"]),
               "sozlesme_sayisi": f["sozlesme"], "toplam_bedel_try": round(f["bedel"], 2),
@@ -456,7 +472,9 @@ def firma_siralamasi(tur=None, usul=None, il=None, konu=None, haric=None, idare=
     return {"donem": _araliklar(aylar), "sozlesme_sayisi": len(kayitlar),
             "ihale_sayisi": len({_ihale_kodu(r["ikn"]) for r in kayitlar if r["ilan_turu"] not in IHALESIZ}),
             "ihalesiz_alim_sayisi": len({_ihale_kodu(r["ikn"]) for r in kayitlar if r["ilan_turu"] in IHALESIZ}),
-            "firma_sayisi": len(firmalar), "firmalar": liste,
+            "firma_sayisi": len(firmalar), "firmalar": liste, "ihalesiz_ilk": ihalesiz_ilk,
             "uyarilar": uyarilar + (["İhalesiz alımlar (istisna ve kapsam dışı; ör. Devlet Malzeme Ofisi ilaç ve "
-                                     "tıbbi sarf alımları) ayrı sütunda sayıldı; sıralama ikisinin toplamına göre."]
+                                     "tıbbi sarf alımları) ayrı sütunda sayıldı; sıralama "
+                                     + ("ihalesiz alım sayısına göre." if alim == "ihalesiz" else
+                                        "ihale sayısına göre, ihalesiz alımlarda en çok alan firmalar ayrıca verildi.")]
                                     if any(r["ilan_turu"] in IHALESIZ for r in kayitlar) else [])}

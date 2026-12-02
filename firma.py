@@ -313,20 +313,26 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
             k = araclar._ihale_kodu(r["ikn"])
             teklif[k] = max(teklif.get(k, 0), r["teklif_sayisi"])
     sinir = (date.today() - timedelta(days=30 * AY_SAYISI_SON)).isoformat()   # son 6 ay
-    idare, tur = Counter(), Counter()
-    for k, r in {araclar._ihale_kodu(r["ikn"]): r for r in reversed(kayitlar)}.items():   # ihale başına bir kayıt
+    idare, tur, ihalesiz_idare = Counter(), Counter(), Counter()  # dağılımlar ihale sayısını tutar; ihalesiz ayrı
+    for k, r in {araclar._ihale_kodu(r["ikn"]): r for r in reversed(ihaleli)}.items():   # ihale başına bir kayıt
         idare[r["idare"] or "-"] += 1
         tur[r["tur"] or "-"] += 1
+    for k, r in {araclar._ihale_kodu(r["ikn"]): r for r in reversed(ihalesiz)}.items():  # alım başına bir kayıt
+        ihalesiz_idare[r["idare"] or "-"] += 1
     ortak = [y for k, f in tablo.items() if f["ortaklik"] and f" {a} " in f" {k} " for y in f["adlar"]]   # firmanın ortaklıkları
     ortaklik_ihale = 0
     if ortak:
         ok_, op = _yazim_kosulu(ortak)
-        ortaklik_ihale = len({araclar._ihale_kodu(r["ikn"]) for r in araclar._sonuclari_getir([ok_], op, aylar)})
+        ortaklik_ihale = len({araclar._ihale_kodu(r["ikn"])
+                              for r in araclar._sonuclari_getir([ok_], op, aylar, alim="ihale")})   # metin "ihale" der
     if ihaleli and len(oranlar) < araclar.AZ_VERI:
         uyarilar.append(f"Oran sadece {len(oranlar)} sözleşmeye dayanıyor; temkinli yorumlanmalı.")
     return {
         "durum": "profil", "anahtar": a, "firma": ad, "benzer": benzer, "suzgec": suzgec,
-        "suzgec_ihale": len({araclar._ihale_kodu(r["ikn"]) for r in suzulmus}) if suzgec else None,
+        "suzgec_ihale": len({araclar._ihale_kodu(r["ikn"]) for r in suzulmus
+                             if r["ilan_turu"] not in araclar.IHALESIZ}) if suzgec else None,
+        "suzgec_ihalesiz": len({araclar._ihale_kodu(r["ikn"]) for r in suzulmus
+                                if r["ilan_turu"] in araclar.IHALESIZ}) if suzgec else None,
         "donem": araclar._araliklar(aylar),
         "ihale_sayisi": len(kodlar), "sozlesme_sayisi": len(ihaleli),
         "toplam_bedel_try": _toplam(ihaleli),
@@ -338,7 +344,8 @@ def firma_profili(firma=None, konu=None, baslangic=None, bitis=None, anahtar_=No
         "oran_dayandigi_sozlesme": len(oranlar),
         "tek_teklif_ihale": sum(t == 1 for t in teklif.values()), "teklif_bilinen_ihale": len(teklif),
         "idareler": [[ad_, n] for ad_, n in idare.most_common(ILK)],
-        "iller": [[il, n] for il, n in _iller(kayitlar).most_common(ILK)],
+        "iller": [[il, n] for il, n in _iller(ihaleli).most_common(ILK)],
+        "ihalesiz_idareler": [[ad_, n] for ad_, n in ihalesiz_idare.most_common(3)],
         "turler": dict(tur), "ortaklik_ihale": ortaklik_ihale,
         "sonuclar": [_satir(r) for r in (suzulmus or kayitlar)[:TABLO_SINIRI]],   # süzgece uyan yoksa son sözleşmeler
         "uyarilar": notlar + uyarilar,
@@ -436,13 +443,14 @@ def ozet(ham):
         satirlar.append("- Bu dönemde ihale yoluyla kazandığı sözleşme yok.")
     if p.get("ihalesiz_alim"):
         satirlar.append(f"- **İhalesiz alım** (istisna / kapsam dışı; ör. Devlet Malzeme Ofisi): {p['ihalesiz_alim']} alımda "
-                        f"{p['ihalesiz_sozlesme']} sözleşme, toplam {_tl(p['ihalesiz_bedel_try'])}. Bunlarda ihale yapılmadığı "
+                        f"{p['ihalesiz_sozlesme']} sözleşme, toplam {_tl(p['ihalesiz_bedel_try'])} (TL sözleşmeler). Bunlarda ihale yapılmadığı "
                         "için oran hesaplanmadı.")
     satirlar.append(f"- Son 6 ayda {p['son_6_ay_ihale']} ihale / alım.")
     if p.get("suzgec"):                                             # sorulan il / iş: profil tam, bu ayrı satır
         alt = " (il her ihalede bulunamadığı için alt sınır)" if "il:" in p["suzgec"] else ""
-        satirlar.append(f"- **{p['suzgec']}** için: {p['suzgec_ihale']} ihale{alt}; aşağıdaki tablo bunları gösteriyor."
-                        if p["suzgec_ihale"] else
+        ihalesiz_ek = f" + {p['suzgec_ihalesiz']} ihalesiz alım" if p.get("suzgec_ihalesiz") else ""
+        satirlar.append(f"- **{p['suzgec']}** için: {p['suzgec_ihale']} ihale{ihalesiz_ek}{alt}; aşağıdaki tablo "
+                        "bunları gösteriyor." if p["suzgec_ihale"] or ihalesiz_ek else
                         f"- **{p['suzgec']}** için kazandığı ihale yok{alt}; tabloda son kazandığı sözleşmeler var.")
     if p["oran_ortanca_yuzde"] is not None:
         satirlar.append(f"- Kazanan teklif / yaklaşık maliyet: ortanca **{_yuzde(p['oran_ortanca_yuzde'])}** "
@@ -452,16 +460,21 @@ def ozet(ham):
                         "(teklif sayısı bilinenler içinde).")   # ek uyumu derdi olmasın diye sayılar ekten ayrı
     if p["idareler"]:
         satirlar.append("- En çok kazandığı idareler: " + "; ".join(f"{a} ({n})" for a, n in p["idareler"]) + ".")
+    if p.get("ihalesiz_idareler"):
+        satirlar.append("- İhalesiz alımlarda en çok: " + "; ".join(f"{a} ({n})" for a, n in p["ihalesiz_idareler"]) + ".")
     if p["iller"]:
         satirlar.append("- İller: " + ", ".join(f"{il} ({n})" for il, n in p["iller"]) +
                         " (il her ihalede bulunamadığı için alt sınır).")
-    satirlar.append("- İş türü: " + ", ".join(f"{t} {n}" for t, n in sorted(p["turler"].items(), key=lambda x: -x[1])) + ".")
+    if p["turler"]:                                                 # ihalesi olmayan firmada (ör. sadece DMO) yazılmaz
+        satirlar.append("- İş türü: " + ", ".join(f"{t} {n}" for t, n in sorted(p["turler"].items(), key=lambda x: -x[1]))
+                        + ".")
     if p["ortaklik_ihale"]:
         satirlar.append(f"- Ayrıca {p['ortaklik_ihale']} ihaleyi iş ortaklığıyla kazandı (yukarıdaki sayılara dahil değil).")
     satirlar += [f"- ⚠️ {u}" for u in p.get("uyarilar", [])]
     if p.get("benzer"):
         satirlar.append(f"\nBenzer adlı {p['benzer']} firma daha var; başkasını kastettiyseniz adı farklı yazın.")
-    tablo_metni = (f"{p['suzgec']} için kazandığı sözleşmeler" if p.get("suzgec_ihale") else "Son kazandığı sözleşmeler")
-    satirlar.append(f"\n{tablo_metni} aşağıdaki tabloda. Bu bilgiler sadece kazandığı ihaleleri kapsar; "
-                    "kaybettiği teklifler bültende yer almaz.")
+    tablo_metni = (f"{p['suzgec']} için kazandığı sözleşmeler" if p.get("suzgec_ihale") or p.get("suzgec_ihalesiz")
+                   else "Son kazandığı sözleşmeler")
+    satirlar.append(f"\n{tablo_metni} aşağıdaki tabloda. Bu bilgiler sadece kazandığı ihaleleri ve ihalesiz alımları "
+                    "kapsar; kaybettiği teklifler bültende yer almaz.")
     return "\n".join(satirlar)

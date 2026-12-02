@@ -64,7 +64,7 @@ bedel = math.fsum(r[0] or 0 for r in veri.sorgu("SELECT sozlesme_bedeli " + sql 
                                                  "/* sira: kume */", par))   # toplam Python'da (SQL toplamı kaynağa göre farklı)
 assert abs(p["toplam_bedel_try"] - bedel) < 1                               # toplam TL bedel
 assert len(p["sonuclar"]) <= firma.TABLO_SINIRI and p["sonuclar"]           # tablo dolu, en çok 20
-toplam_is = p["ihale_sayisi"] + p["ihalesiz_alim"]                          # dağılımlar ihale + ihalesiz alım
+toplam_is = p["ihale_sayisi"]                                               # dağılımlar ihale sayısını tutar (ihalesiz ayrı)
 assert sum(n for _, n in p["idareler"]) <= toplam_is and len(p["idareler"]) <= firma.ILK
 assert sum(p["turler"].values()) == toplam_is                               # iş türü dağılımı toplamı tutar
 assert p["oran_ortanca_yuzde"] is None or 40 <= p["oran_ortanca_yuzde"] <= 130
