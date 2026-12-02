@@ -464,6 +464,11 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
 - KİK Kurul kararları: SADECE EKAP v2 (ekapv2.kik.gov.tr/sorgulamalar/kurul-kararlari; tek sayfa uygulama, veri servisi
   dinamik). Resmî Gazete'de uyuşmazlık kararı YOK. Otomatik çekme = EKAP tarama (Erdem kararı: YOK) -> KİK'ten yazılı
   izin / veri paylaşımı ya da lisanslı veri tabanı (Lexpera ~78 bin karar, ücretli).
+- KİK karar servisi (2026-12-02, Erdem onayıyla keşif): POST https://ekapv2.kik.gov.tr/b_ihalearaclari/api/KurulKararlari/
+  GetKurulKararlari | GetKurulKararlariDk | GetKurulKararlariMk (JSON). KORUMA: her istek Cloudflare Turnstile insan
+  doğrulaması (b_han/api/human-verification) + uygulamaya gömülü anahtarla AES şifreleme; jetonsuz ilk istek 429
+  API_QUOTA_EXCEEDED "KURUM_IP_KOTASI ... SIGN_IN" (anonim kota 0). Turnstile çözme / hesapla toplu çekim / IP değiştirme
+  YAPILMADI ve YAPILMAZ (kasıtlı koruma aşımı). Yol: KİK'e resmî başvuru (API/protokol); izin gelirse teknik iş kısa.
 - ÇŞB birim fiyatları (yfk.csb.gov.tr; yıllık 2024/2025, aylık Eylül 2025'ten): Erişim Beyanı "kaynak gösterilse dahi
   ticari amaçla ... bilgisayar programlarında ... veri tabanlarında kullanılması yasaktır" -> YAZILI İZİN olmadan YOK.
 - TCMB EVDS (endeksler, API anahtarı ücretsiz): EVDS şartları kaynak göstererek kullanım der, TCMB genel şartları ticari
