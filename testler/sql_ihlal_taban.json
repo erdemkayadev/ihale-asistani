@@ -1,0 +1,152 @@
+[
+ [
+  "araclar.py",
+  "nulls_yok",
+  "SELECT substr(bulten_tarihi, 1, 7), COUNT(DISTINCT bulten_tarihi) FROM islenen_d"
+ ],
+ [
+  "araclar.py",
+  "pk_esitlik_yok",
+  "SELECT substr(bulten_tarihi, 1, 7), COUNT(DISTINCT bulten_tarihi) FROM islenen_d"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "tr_kucuk(usul) LIKE ?"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "arama_metni(konu) LIKE ?"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "arama_metni(konu) NOT LIKE ?"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "arama_metni(idare) LIKE ?"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "arama_metni(yuklenici) LIKE ?"
+ ],
+ [
+  "araclar.py",
+  "sqlite_fonk",
+  "(ikn IN (SELECT ikn FROM ilanlar WHERE il = ?) OR tr_kucuk(idare) IN (SELECT k F"
+ ],
+ [
+  "araclar.py",
+  "pk_esitlik_yok",
+  "SELECT {…} FROM sonuclar WHERE {…} ORDER BY CASE WHEN COALESCE(para_birimi, 'TRY"
+ ],
+ [
+  "araclar.py",
+  "siralama_yok",
+  "SELECT ikn FROM sonuclar WHERE ilan_turu = 'İHALE SONUÇLARININ İLANLARI'{…}"
+ ],
+ [
+  "araclar.py",
+  "nulls_yok",
+  "SELECT {…} FROM ilanlar WHERE {…} ORDER BY ihale_tarihi"
+ ],
+ [
+  "araclar.py",
+  "pk_esitlik_yok",
+  "SELECT {…} FROM ilanlar WHERE {…} ORDER BY ihale_tarihi"
+ ],
+ [
+  "araclar.py",
+  "siralama_yok",
+  "SELECT ikn, ilan_turu FROM ilanlar WHERE ikn IN ({…}) AND ilan_turu IN ('İHALE D"
+ ],
+ [
+  "bulten_ozet.py",
+  "siralama_yok",
+  "SELECT tur, COUNT(*), MIN(bulten_tarihi), MAX(bulten_tarihi) FROM {…} GROUP BY t"
+ ],
+ [
+  "bulten_ozet.py",
+  "nulls_yok",
+  "SELECT il, COUNT(*) FROM ilanlar WHERE ilan_turu = 'İHALE İLANLARI' GROUP BY il "
+ ],
+ [
+  "bulten_ozet.py",
+  "pk_esitlik_yok",
+  "SELECT il, COUNT(*) FROM ilanlar WHERE ilan_turu = 'İHALE İLANLARI' GROUP BY il "
+ ],
+ [
+  "bulten_ozet.py",
+  "siralama_yok",
+  "SELECT tur, usul, sozlesme_bedeli / yaklasik_maliyet, teklif_sayisi FROM sonucla"
+ ],
+ [
+  "firma.py",
+  "siralama_yok",
+  "SELECT yuklenici, ikn, tur, idare FROM sonuclar WHERE ilan_turu = ? AND yuklenic"
+ ],
+ [
+  "firma.py",
+  "siralama_yok",
+  "SELECT ikn, il FROM ilanlar WHERE il IS NOT NULL"
+ ],
+ [
+  "firma.py",
+  "siralama_yok",
+  "SELECT k, i FROM (SELECT tr_kucuk(idare) AS k, COUNT(DISTINCT il) AS n, MAX(il) "
+ ],
+ [
+  "firma.py",
+  "sqlite_fonk",
+  "SELECT k, i FROM (SELECT tr_kucuk(idare) AS k, COUNT(DISTINCT il) AS n, MAX(il) "
+ ],
+ [
+  "firma.py",
+  "takma_adsiz_alt_sorgu",
+  "SELECT k, i FROM (SELECT tr_kucuk(idare) AS k, COUNT(DISTINCT il) AS n, MAX(il) "
+ ],
+ [
+  "firma.py",
+  "siralama_yok",
+  "SELECT ikn, il FROM ilanlar WHERE il IS NOT NULL AND ikn IN ({…})"
+ ],
+ [
+  "firma.py",
+  "siralama_yok",
+  "SELECT DISTINCT yuklenici FROM sonuclar WHERE ilan_turu = ? AND {…} AND {…}"
+ ],
+ [
+  "firma_testi.py",
+  "siralama_yok",
+  "SELECT ikn FROM sonuclar WHERE ilan_turu = ? AND yuklenici IN ({…}) AND substr(b"
+ ],
+ [
+  "firma_testi.py",
+  "siralama_yok",
+  "SELECT ikn FROM sonuclar WHERE ilan_turu = ? AND yuklenici IN ({…}) AND substr(b"
+ ],
+ [
+  "kalite.py",
+  "nulls_yok",
+  "SELECT tur, substr(bulten_tarihi, 1, 7), COUNT(*), {…} FROM {…} WHERE ilan_turu "
+ ],
+ [
+  "kalite.py",
+  "pk_esitlik_yok",
+  "SELECT tur, substr(bulten_tarihi, 1, 7), COUNT(*), {…} FROM {…} WHERE ilan_turu "
+ ],
+ [
+  "kalite.py",
+  "siralama_yok",
+  "SELECT il, COUNT(*) FROM ilanlar WHERE ilan_turu = 'İHALE İLANLARI' GROUP BY il"
+ ],
+ [
+  "veri.py",
+  "siralama_yok",
+  "SELECT 1 FROM islenen_dosyalar WHERE dosya = ?"
+ ]
+]
