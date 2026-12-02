@@ -83,6 +83,8 @@ alıntılı okuma.
   print(veri.golge_durumu())"`. Kapanış (`kapanabilir`): fark 0 + en az 1.000 karşılaştırma + karşılaştırılamayan < %10.
   Kapanınca: .env'den iki satır silinir (SQLite'a yazma durur); 30 gün sonra Erdem onayıyla SQLite kodu kaldırılır.
   `bulten.py` gölgede iki kaynağa yazar (tek işlem). Kesintide bülten çağrısı 5 sn'de hata verir (havuz).
+- Erdem'in pgAdmin bağlantısı: kullanıcı `ihale_okuyucu` (SADECE OKUMA: SELECT yetkisi + oturum salt okunur;
+  şifre `.env` PG_OKUYUCU_SIFRE), 127.0.0.1:5433, veritabanları ihale_api (bülten+API) ve ihale (mevzuat).
 
 ## Temel tasarım kararları (bozma)
 Model talimata güvenilir uymadığı için kritik çıktıları KOD üretir:
