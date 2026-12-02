@@ -96,6 +96,19 @@ def arama_metni(metin):
     return " " + re.sub(r"[^0-9a-zçğıöşüâîû]+", " ", tr_kucuk(metin))
 
 
+PK = "bulten_tarihi, tur, ilan_turu, sira"                           # birincil anahtar: her ORDER BY bununla biter (kesin sıra)
+
+
+def ARAMA(sutun):
+    """Kelime başı arama ifadesi: SQLite'ta arama_metni(x); PostgreSQL'de önceden hesaplanmış x_arama sütunu (Görev 3)."""
+    return f"arama_metni({sutun})"
+
+
+def KUCUK(sutun):
+    """Türkçe küçük harf ifadesi: SQLite'ta tr_kucuk(x); PostgreSQL'de x_kucuk sütunu (Görev 3)."""
+    return f"tr_kucuk({sutun})"
+
+
 def baglan():
     """Veritabanına bağlanır; tablolar yoksa kurar, eksik sütunları ekler."""
     db = sqlite3.connect(DB_YOLU)
@@ -117,10 +130,24 @@ def kayitlari_yaz(tablo, kayitlar):
         db.executemany(sql, [[k.get(a) for a in alanlar] for k in kayitlar])
 
 
+def dosyayi_yaz(dosya, tablo, kayitlar, bilgi):
+    """Bir bülten PDF'inin kayıtlarını VE 'işlendi' işaretini TEK işlemde yazar: biri başarısızsa hiçbiri yazılmaz
+    (yarım dosya kalmaz; sonraki çalıştırmada dosya yeniden okunur). bilgi: {bulten_tarihi, tur, sonuc}."""
+    alanlar = ALANLAR[tablo]
+    guncelle = ", ".join(f"{a} = excluded.{a}" for a in alanlar if a not in ANAHTAR)
+    sql = (f"INSERT INTO {tablo} ({', '.join(alanlar)}) VALUES ({', '.join('?' * len(alanlar))}) "
+           f"ON CONFLICT ({', '.join(ANAHTAR)}) DO UPDATE SET {guncelle}")
+    with baglan() as db:                                            # "with": hata olursa ikisi de geri alınır
+        db.executemany(sql, [[k.get(a) for a in alanlar] for k in kayitlar])
+        db.execute("INSERT INTO islenen_dosyalar VALUES (?, ?, ?, ?, ?) ON CONFLICT (dosya) DO UPDATE SET "
+                   "kayit = excluded.kayit", (dosya, bilgi["bulten_tarihi"], bilgi["tur"], int(bilgi["sonuc"]), len(kayitlar)))
+
+
 def islenmis_mi(dosya):
     """Bu PDF daha önce okundu mu?"""
     with baglan() as db:
-        return db.execute("SELECT 1 FROM islenen_dosyalar WHERE dosya = ?", (dosya,)).fetchone() is not None
+        return db.execute("SELECT 1 FROM islenen_dosyalar WHERE dosya = ? /* sira: kume */",   # anahtarla tek satır
+                          (dosya,)).fetchone() is not None
 
 
 def islendi_isaretle(dosya, bulten_tarihi, tur, sonuc, kayit):

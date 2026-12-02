@@ -1,5 +1,6 @@
 """Firma profili testi (ücretsiz, model çağırmaz): ad eşleştirme, profil rakamları, ajan bağlantısı.
 Çalıştır: PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe firma_testi.py"""
+import math                                                         # hassas toplam (fsum)
 import time                                                                 # eşleştirme hızını ölçmek için
 import firma                                                                # test edilen modül
 
@@ -56,10 +57,11 @@ aylar = araclar.kapsam()["tam_aylar"]
 sql = (f"FROM sonuclar WHERE ilan_turu = ? AND yuklenici IN ({','.join('?' * len(yazimlar))}) "
        f"AND substr(bulten_tarihi, 1, 7) IN ({','.join('?' * len(aylar))})")
 par = [araclar.ASIL_SONUC] + yazimlar + aylar
-ikn = [r[0] for r in veri.sorgu("SELECT ikn " + sql, par)]
+ikn = [r[0] for r in veri.sorgu("SELECT ikn " + sql + " /* sira: kume */", par)]   # sadece sayılır
 assert p["sozlesme_sayisi"] == len(ikn)                                     # sözleşme sayısı
 assert p["ihale_sayisi"] == len({i.split("-")[0] for i in ikn})            # ihale sayısı (kısımlar bir)
-bedel = veri.sorgu("SELECT SUM(sozlesme_bedeli) " + sql + " AND COALESCE(para_birimi, 'TRY') = 'TRY'", par)[0][0] or 0
+bedel = math.fsum(r[0] or 0 for r in veri.sorgu("SELECT sozlesme_bedeli " + sql + " AND COALESCE(para_birimi, 'TRY') = 'TRY' "
+                                                 "/* sira: kume */", par))   # toplam Python'da (SQL toplamı kaynağa göre farklı)
 assert abs(p["toplam_bedel_try"] - bedel) < 1                               # toplam TL bedel
 assert len(p["sonuclar"]) <= firma.TABLO_SINIRI and p["sonuclar"]           # tablo dolu, en çok 20
 assert sum(n for _, n in p["idareler"]) <= p["ihale_sayisi"] and len(p["idareler"]) <= firma.ILK
@@ -82,7 +84,7 @@ assert o["durum"] == "profil" and o["ihale_sayisi"] == p["ihale_sayisi"]
 uye = firma.anahtar("1461 Yapı Grup İnşaat Sanayi Ticaret Limited Şirketi")   # veride ortaklıkla kazanmış bir firma
 ort_yazim = [y for k, f in firma.ad_tablosu().items() if f["ortaklik"] and f" {uye} " in f" {k} " for y in f["adlar"]]
 ort_ikn = veri.sorgu(f"SELECT ikn FROM sonuclar WHERE ilan_turu = ? AND yuklenici IN ({','.join('?' * len(ort_yazim))}) "
-                     f"AND substr(bulten_tarihi, 1, 7) IN ({','.join('?' * len(aylar))})",
+                     f"AND substr(bulten_tarihi, 1, 7) IN ({','.join('?' * len(aylar))}) /* sira: kume */",
                      [araclar.ASIL_SONUC] + ort_yazim + aylar)
 beklenen = len({r[0].split("-")[0] for r in ort_ikn})                       # ortaklıkla kazandığı ihale (doğrudan sayım)
 assert beklenen >= 1                                                        # örnek gerçekten ortaklıkla kazanmış

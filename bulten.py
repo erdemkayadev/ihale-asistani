@@ -186,7 +186,6 @@ if __name__ == "__main__":
         if ad_turu and DOSYA_TURU.get(ad_turu.group(1)) != bilgi["tur"]:
             print(f"[{sira}/{len(yeni)}] {pdf.name}: UYARI dosya adı {ad_turu.group(1)}, içerik {bilgi['tur']} diyor. Yazılmadı.")
             continue
-        veri.kayitlari_yaz("sonuclar" if bilgi["sonuc"] else "ilanlar", kayitlar)
-        veri.islendi_isaretle(pdf.name, bilgi["bulten_tarihi"], bilgi["tur"], bilgi["sonuc"], len(kayitlar))
+        veri.dosyayi_yaz(pdf.name, "sonuclar" if bilgi["sonuc"] else "ilanlar", kayitlar, bilgi)   # kayıt + işaret tek işlem
         print(f"[{sira}/{len(yeni)}] {pdf.name}: {bilgi['tur']} {'sonuç' if bilgi['sonuc'] else 'ilan'} bülteni, "
               f"{bilgi['bulten_tarihi']}, {len(kayitlar)} kayıt")

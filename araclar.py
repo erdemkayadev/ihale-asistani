@@ -45,8 +45,9 @@ def _araliklar(aylar):
 
 def kapsam():
     """Hangi aylar istatistik için yeterince okunmuş? Araçlar her hesaptan önce buna bakar."""
-    satirlar = veri.sorgu("SELECT substr(bulten_tarihi, 1, 7), COUNT(DISTINCT bulten_tarihi) "
-                          "FROM islenen_dosyalar GROUP BY 1 ORDER BY 1")
+    satirlar = veri.sorgu("SELECT substr(bulten_tarihi, 1, 7) AS ay, COUNT(DISTINCT bulten_tarihi) "
+                          "FROM islenen_dosyalar GROUP BY ay /* sira: kume */")   # ay tekil; sıra Python'da
+    satirlar = sorted(satirlar)                                     # ay sırası (kesin, kaynaktan bağımsız)
     tam = [ay for ay, gun in satirlar if gun >= TAM_AY_ESIGI]
     eksik = [ay for ay, gun in satirlar if gun < TAM_AY_ESIGI]
     son = veri.sorgu("SELECT MAX(bulten_tarihi) FROM islenen_dosyalar")[0][0]
@@ -110,17 +111,17 @@ def _filtre(tablo, tur=None, usul=None, il=None, konu=None, idare=None, yuklenic
     if usul:
         if usul not in USULLER:
             return None, None, f"Geçersiz usul: {usul}. Seçenekler: {', '.join(USULLER)}", notlar
-        kosul.append("tr_kucuk(usul) LIKE ?"); param.append(USULLER[usul])
+        kosul.append(f"{veri.KUCUK('usul')} LIKE ?"); param.append(USULLER[usul])
     if konu:
         k = _kelimeler(konu, kelime_basi=True)                      # kelimelerden HERHANGİ biri, kelime başında geçsin (VEYA)
-        kosul.append("(" + " OR ".join("arama_metni(konu) LIKE ?" for _ in k) + ")"); param += k
+        kosul.append("(" + " OR ".join(f"{veri.ARAMA('konu')} LIKE ?" for _ in k) + ")"); param += k
     if haric:
         for k in _kelimeler(haric, kelime_basi=True):               # bu kelimelerden biri geçen konular atılır ('storage' gibi)
-            kosul.append("arama_metni(konu) NOT LIKE ?"); param.append(k)
+            kosul.append(f"{veri.ARAMA('konu')} NOT LIKE ?"); param.append(k)
     if idare:
-        kosul.append("arama_metni(idare) LIKE ?"); param += _kelimeler(idare)[:1]
+        kosul.append(f"{veri.ARAMA('idare')} LIKE ?"); param += _kelimeler(idare)[:1]
     if yuklenici and tablo == "sonuclar":
-        kosul.append("arama_metni(yuklenici) LIKE ?"); param += _kelimeler(yuklenici)[:1]
+        kosul.append(f"{veri.ARAMA('yuklenici')} LIKE ?"); param += _kelimeler(yuklenici)[:1]
     if il:
         ad = _il_bul(il)
         if not ad:
@@ -130,9 +131,10 @@ def _filtre(tablo, tur=None, usul=None, il=None, konu=None, idare=None, yuklenic
         else:
             # Sonuç ilanında il yazmıyor. İl iki yoldan bulunur: aynı İKN'nin ihale ilanı, ya da ilanlarda
             # SADECE bu ilde görünen bir idare adı ("İL SAĞLIK MÜDÜRLÜĞÜ" gibi birçok ilde olan adlar kullanılmaz).
-            kosul.append("(ikn IN (SELECT ikn FROM ilanlar WHERE il = ?) OR tr_kucuk(idare) IN ("
-                         "SELECT k FROM (SELECT tr_kucuk(idare) AS k, COUNT(DISTINCT il) AS n, MAX(il) AS i "
-                         "FROM ilanlar WHERE il IS NOT NULL AND idare IS NOT NULL GROUP BY k) WHERE n = 1 AND i = ?))")
+            kosul.append(f"(ikn IN (SELECT ikn FROM ilanlar WHERE il = ?) OR {veri.KUCUK('idare')} IN ("
+                         f"SELECT k FROM (SELECT {veri.KUCUK('idare')} AS k, COUNT(DISTINCT il) AS n, MAX(il) AS i "
+                         "FROM ilanlar WHERE il IS NOT NULL AND idare IS NOT NULL GROUP BY k) AS tek_il "
+                         "WHERE n = 1 AND i = ?))")
             param += [ad, ad]
             notlar.append("Sonuç ilanlarında il yazmadığı için il, idarenin ihale ilanından bulundu; "
                           "eşleşmeyen sonuçlar bu sayıya dahil değil, gerçek sayı daha yüksek olabilir.")
@@ -174,9 +176,10 @@ SONUC_ALANLARI = ["ikn", "idare", "konu", "bulten_tarihi", "ihale_tarihi", "usul
 YAKLASIK_SQL = ("CASE WHEN COALESCE(para_birimi, 'TRY') != 'TRY' THEN NULL "
                 "WHEN COALESCE(kisimli, 0) = 0 THEN yaklasik_maliyet "
                 "WHEN kisim_yaklasik > 0 AND kisim_yaklasik < yaklasik_maliyet - 0.01 THEN kisim_yaklasik END")
-SIRALAMA = {"yeni": "bulten_tarihi DESC",                           # varsayılan: en yeni sonuç ilanı önce
-            "bedel": "CASE WHEN COALESCE(para_birimi, 'TRY') = 'TRY' THEN sozlesme_bedeli END DESC NULLS LAST",
-            "yaklasik_maliyet": f"{YAKLASIK_SQL} DESC NULLS LAST"}
+SIRALAMA = {"yeni": "bulten_tarihi DESC, tur, ilan_turu, sira",     # varsayılan: en yeni sonuç ilanı önce; eşitse anahtar
+            "bedel": "CASE WHEN COALESCE(para_birimi, 'TRY') = 'TRY' THEN sozlesme_bedeli END DESC NULLS LAST, "
+                     "bulten_tarihi DESC, tur, ilan_turu, sira",
+            "yaklasik_maliyet": f"{YAKLASIK_SQL} DESC NULLS LAST, bulten_tarihi DESC, tur, ilan_turu, sira"}
 
 
 def _kendi_yaklasik(r):
@@ -268,7 +271,7 @@ def sonuc_listesi(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     if bitis:
         kosul.append("bulten_tarihi <= ?"); param.append(bitis)
     ikn_listesi = [r[0] for r in veri.sorgu(f"SELECT ikn FROM sonuclar WHERE ilan_turu = '{ASIL_SONUC}'"
-                                             + "".join(f" AND {k}" for k in kosul), param)]
+                                             + "".join(f" AND {k}" for k in kosul) + " /* sira: kume */", param)]   # sadece sayılır
     toplam, ihale = len(ikn_listesi), len({_ihale_kodu(i) for i in ikn_listesi})
     kayitlar = _sonuclari_getir(kosul, param, sinir=LISTE_SINIRI, siralama=sirala)
     liste = []
@@ -300,7 +303,7 @@ def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     param = [simdi] + param
     alanlar = ["ikn", "tur", "idare", "il", "konu", "ihale_tarihi", "usul", "bulten_tarihi"]
     satirlar = veri.sorgu(f"SELECT {', '.join(alanlar)} FROM ilanlar WHERE {' AND '.join(kosul)} "
-                          f"ORDER BY ihale_tarihi", param)
+                          f"ORDER BY ihale_tarihi NULLS FIRST, bulten_tarihi DESC, tur, ilan_turu, sira", param)   # aynı İKN: en yeni bülten
     tekil = {}
     for s in satirlar:                                              # aynı İKN birden fazla bültende olabilir: birini tut
         tekil.setdefault(s[0], dict(zip(alanlar, s)))
@@ -309,7 +312,8 @@ def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     if ilanlar:                                                     # takip edilecek ihalede düzeltme ya da iptal ilanı var mı?
         ikn_listesi = [i["ikn"] for i in ilanlar]
         degisen = veri.sorgu("SELECT ikn, ilan_turu FROM ilanlar WHERE ikn IN (" + ",".join("?" * len(ikn_listesi)) + ") "
-                             "AND ilan_turu IN ('İHALE DÜZELTME İLANLARI', 'İHALE İPTAL İLANLARI')", ikn_listesi)
+                             "AND ilan_turu IN ('İHALE DÜZELTME İLANLARI', 'İHALE İPTAL İLANLARI') "
+                             "ORDER BY bulten_tarihi, tur, ilan_turu, sira", ikn_listesi)   # son ilan uyarıyı belirler
         for ikn, tur_adi in degisen:
             tekil[ikn]["uyari"] = "İPTAL EDİLMİŞ" if "İPTAL" in tur_adi else "Düzeltme ilanı var, EKAP'tan kontrol et"
     if not konu and len(tekil) > 200:                               # konu verilmemiş: kullanıcı büyük ihtimalle belli bir iş arıyordu

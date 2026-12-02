@@ -12,8 +12,10 @@ from dataclasses import dataclass                                     # ihlal ka
 from pathlib import Path                                              # dosya yolları
 
 KUME = "/* sira: kume */"                                             # sonucu küme/sözlük olarak kullanılan sorgu işareti
+TEKIL = "/* sira: tekil */"                                           # ORDER BY'ın son öğesi tekil anahtar (GROUP BY anahtarı)
 BILINMEYEN = "{…}"                                                    # çözülemeyen f-string parçası
 NULL_OLAMAZ = {"bulten_tarihi", "tur", "ilan_turu", "sira", "ikn", "dosya"}   # birincil anahtar / NOT NULL sütunlar
+ONDALIK = re.compile(r"\b(SUM|AVG)\s*\(\s*[^)]*\b(yaklasik_maliyet|sozlesme_bedeli|kisim_yaklasik)\b", re.I)   # REAL sütun toplamı
 SQLITE_FONK = re.compile(r"\b(tr_kucuk|arama_metni|ifnull|group_concat|julianday|strftime)\s*\(", re.I)
 SQL_IZI = re.compile(r"\b(LIKE|SELECT|IS NULL|IS NOT NULL|COUNT\(|CASE WHEN)\b|\bIN \(", re.I)   # metin SQL parçası mı
 TOPLAMA = re.compile(r"^\s*(COUNT|MAX|MIN|SUM|AVG)\s*\(", re.I)       # tek satır dönen toplama ifadesi
@@ -156,12 +158,15 @@ def _ifade_kurallari(sql):
         if ogeler is None and not kume and not _tek_satir(temiz):
             kurallar.add("siralama_yok")
         if ogeler is not None:
-            if not kume and _oge_tabani(ogeler[-1]).split(".")[-1].lower() != "sira":
+            if not kume and TEKIL not in sql and _oge_tabani(ogeler[-1]).split(".")[-1].lower() != "sira":
                 kurallar.add("pk_esitlik_yok")
             for oge in ogeler:
                 if re.search(r"\bNULLS\s+(FIRST|LAST)\b", oge, re.I):
                     continue
-                if _oge_tabani(oge).split(".")[-1].lower() not in NULL_OLAMAZ:
+                taban = _oge_tabani(oge)
+                if re.match(r"COUNT\s*\(", taban, re.I):                 # sayım asla NULL değil
+                    continue
+                if taban.split(".")[-1].lower() not in NULL_OLAMAZ:
                     kurallar.add("nulls_yok")
     kurallar |= _parca_kurallari(temiz, tam=True)
     return kurallar
@@ -172,6 +177,8 @@ def _parca_kurallari(sql, tam):
     kurallar = set()
     if SQLITE_FONK.search(sql):
         kurallar.add("sqlite_fonk")
+    if ONDALIK.search(sql):                                           # SQLite telafili, PostgreSQL düz toplar: son basamak farkı
+        kurallar.add("real_toplam")
     for m in re.finditer(r"\bSUM\s*\(", sql, re.I):
         son = _kapanis(sql, m.end() - 1)
         ic = sql[m.end():son] if son > 0 else ""

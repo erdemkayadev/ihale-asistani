@@ -4,19 +4,19 @@ from veri import sorgu                                              # veritaban�
 print("=== Veritabanında ne var ===")
 for tablo in ["ilanlar", "sonuclar"]:
     for tur, adet, ilk, son in sorgu(f"SELECT tur, COUNT(*), MIN(bulten_tarihi), MAX(bulten_tarihi) "
-                                     f"FROM {tablo} GROUP BY tur"):
+                                     f"FROM {tablo} GROUP BY tur ORDER BY tur /* sira: tekil */"):
         print(f"{tablo:9} {tur:12} {adet:6} kayıt  ({ilk} → {son})")
 
 print("\n=== Yeni ihaleler: en çok ilan çıkan 5 il ===")
 for il, adet in sorgu("SELECT il, COUNT(*) FROM ilanlar WHERE ilan_turu = 'İHALE İLANLARI' "
-                      "GROUP BY il ORDER BY COUNT(*) DESC LIMIT 5"):
+                      "GROUP BY il ORDER BY COUNT(*) DESC, il NULLS FIRST LIMIT 5 /* sira: tekil */"):   # eşitlikte il adı
     print(f"{il:12} {adet}")
 
 print("\n=== Sonuçlar: kazanan teklif, yaklaşık maliyetin yüzde kaçı? ===")
 print("(Sadece tek sözleşmeli, TL'li ihaleler. Kısımlı ihalelerde iki sayı karşılaştırılamaz.)")
 satirlar = sorgu("SELECT tur, usul, sozlesme_bedeli / yaklasik_maliyet, teklif_sayisi FROM sonuclar "
                  "WHERE ilan_turu = 'İHALE SONUÇLARININ İLANLARI' AND kisimli = 0 "
-                 "AND para_birimi = 'TRY' AND yaklasik_maliyet > 0")
+                 "AND para_birimi = 'TRY' AND yaklasik_maliyet > 0 /* sira: kume */")   # sadece ortanca/sayım
 for tur in ["Mal", "Hizmet", "Yapım"]:
     for ad in ["Açık", "Pazarlık"]:
         grup = [s for s in satirlar if s[0] == tur and s[1].startswith(ad)]   # bu tür + bu usul

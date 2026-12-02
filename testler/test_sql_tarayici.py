@@ -42,6 +42,11 @@ def _kurallar(tmp_path, kod):
     ('alan = "ikn"\nveri.sorgu("SELECT " + alan + " FROM t /* sira: kume */")', []),        # birleştirme çözülür
     ('db.execute("SELECT ikn FROM t")', ["siralama_yok"]),                                   # execute de taranır
     ('kosul = ["arama_metni(konu) LIKE ?"]', ["sqlite_fonk"]),                              # SQL parçası sabiti
+    ('veri.sorgu("SELECT SUM(sozlesme_bedeli) FROM sonuclar")', ["real_toplam"]),           # ondalık toplam: kaynağa göre farklı
+    ('veri.sorgu("SELECT AVG(yaklasik_maliyet) FROM sonuclar")', ["real_toplam"]),
+    ('veri.sorgu("SELECT SUM(teklif_sayisi) FROM sonuclar")', []),                          # tamsayı toplamı kesin
+    ('veri.sorgu("SELECT il, COUNT(*) FROM t GROUP BY il ORDER BY COUNT(*) DESC, il NULLS FIRST /* sira: tekil */")', []),
+    ('veri.sorgu("SELECT il, COUNT(*) FROM t GROUP BY il ORDER BY COUNT(*) DESC, il /* sira: tekil */")', ["nulls_yok"]),
 ])
 def test_kurallar(tmp_path, kod, beklenen):
     assert _kurallar(tmp_path, kod) == beklenen
