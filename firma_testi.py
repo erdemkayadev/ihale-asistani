@@ -54,9 +54,9 @@ p = firma.firma_profili("imicryl")
 assert p["durum"] == "profil", p
 yazimlar = list(firma.ad_tablosu()[p["anahtar"]]["adlar"])                  # firmanın bütün yazımları
 aylar = araclar.kapsam()["tam_aylar"]
-sql = (f"FROM sonuclar WHERE ilan_turu = ? AND yuklenici IN ({','.join('?' * len(yazimlar))}) "
+sql = (f"FROM sonuclar WHERE ilan_turu IN (?, ?) AND yuklenici IN ({','.join('?' * len(yazimlar))}) "
        f"AND substr(bulten_tarihi, 1, 7) IN ({','.join('?' * len(aylar))})")
-par = [araclar.ASIL_SONUC] + yazimlar + aylar
+par = list(araclar.REKABETLI) + yazimlar + aylar                           # ihale sayıları: ihale + çerçeve (ihalesiz ayrı)
 ikn = [r[0] for r in veri.sorgu("SELECT ikn " + sql + " /* sira: kume */", par)]   # sadece sayılır
 assert p["sozlesme_sayisi"] == len(ikn)                                     # sözleşme sayısı
 assert p["ihale_sayisi"] == len({i.split("-")[0] for i in ikn})            # ihale sayısı (kısımlar bir)
@@ -64,8 +64,9 @@ bedel = math.fsum(r[0] or 0 for r in veri.sorgu("SELECT sozlesme_bedeli " + sql 
                                                  "/* sira: kume */", par))   # toplam Python'da (SQL toplamı kaynağa göre farklı)
 assert abs(p["toplam_bedel_try"] - bedel) < 1                               # toplam TL bedel
 assert len(p["sonuclar"]) <= firma.TABLO_SINIRI and p["sonuclar"]           # tablo dolu, en çok 20
-assert sum(n for _, n in p["idareler"]) <= p["ihale_sayisi"] and len(p["idareler"]) <= firma.ILK
-assert sum(p["turler"].values()) == p["ihale_sayisi"]                       # iş türü dağılımı ihale sayısını tutar
+toplam_is = p["ihale_sayisi"] + p["ihalesiz_alim"]                          # dağılımlar ihale + ihalesiz alım
+assert sum(n for _, n in p["idareler"]) <= toplam_is and len(p["idareler"]) <= firma.ILK
+assert sum(p["turler"].values()) == toplam_is                               # iş türü dağılımı toplamı tutar
 assert p["oran_ortanca_yuzde"] is None or 40 <= p["oran_ortanca_yuzde"] <= 130
 metin = firma.ozet(p)
 assert "Imıcryl" in metin or "IMICRYL" in metin, metin                     # firma adı geçiyor

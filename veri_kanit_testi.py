@@ -66,6 +66,8 @@ def _girdiler(n_komb, n_firma):
             k["idare"] = r.choice(idareler)
         if r.random() < 0.1:
             k["haric"] = r.choice(konular[:50])
+        if ad != "acik_ihaleler" and r.random() < 0.3:               # ihalesiz alımlar (2026-12-02)
+            k["alim"] = r.choice(["hepsi", "ihale", "ihalesiz"])
         if ad != "acik_ihaleler" and r.random() < 0.3:
             k["baslangic"], k["bitis"] = r.choice(DONEMLER)
         if ad == "sonuc_listesi":

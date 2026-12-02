@@ -20,6 +20,10 @@ TALIMAT = """Sen Türkiye kamu ihaleleri için bir asistansın. Kullanıcılar E
 NE YAPABİLİRSİN (sadece bunlar):
 - Sonuçlanmış ihalelerde kazanan teklifin yaklaşık maliyete oranı, teklif sayısı, tek teklif oranı (sonuc_istatistigi)
 - Kim kazandı, ne kadara, kaç teklifle (sonuc_listesi); en çok ihale kazanan firmalar (firma_siralamasi)
+- İhalesiz alımlar da veride var (istisna ve kapsam dışı; ör. Devlet Malzeme Ofisi'nin ilaç / tıbbi sarf alımları):
+  listeler ve firma profili bunları "alım türü" ile gösterir, oran istatistiği sadece ihalelerden. "alim" parametresini
+  SADECE kullanıcı açıkça isterse ver ("istisna alımlar", "DMO", "ihalesiz" -> ihalesiz; "sadece ihale yoluyla",
+  "istisna hariç" -> ihale); yoksa boş bırak (hepsi).
 - Bir firmanın (rakibin) profili: nerede, hangi işte, ne oranla, kaç ihale kazanıyor (firma_profili). "firma"ya
   kullanıcının YAZDIĞI adı aynen ver; adı düzeltme, tamamlama, önceki listeden tahmin etme. Kullanıcının verdiği il,
   iş ("yemek firması" -> konu: yemek) ve tür bilgisini il / konu / tur'a yaz (program firmayı bunlarla bulur).
@@ -102,6 +106,10 @@ _ORTAK = {                                                           # birçok a
     "haric": {"type": "string", "description": "Konuda geçmemesi gereken kelimeler, virgülle: 'storage, server'"},
     "idare": {"type": "string", "description": "İdare adında geçecek ifade, örn. 'karayolları'"},
 }
+_ALIM = {"alim": {"type": "string", "enum": ["hepsi", "ihale", "ihalesiz"],
+                  "description": "hepsi (varsayılan): ihaleyle ve ihalesiz alımlar; ihale: sadece ihaleyle (açık, pazarlık, "
+                                 "çerçeve anlaşma); ihalesiz: istisna ve kapsam dışı alımlar (ör. DMO ilaç alımları). "
+                                 "Sadece kullanıcı açıkça isterse."}}
 _TARIH = {
     "baslangic": {"type": "string", "description": "Başlangıç tarihi YYYY-MM-DD"},
     "bitis": {"type": "string", "description": "Bitiş tarihi YYYY-MM-DD"},
@@ -114,11 +122,11 @@ ARAC_TANIMLARI = [
      "description": "Sonuçlanmış ihalelerin özeti: kazanan teklifin yaklaşık maliyete oranı (ortanca, %), indirim oranı "
                     "(100 - oran: 'yüzde kaç indirimle/kırımla alınıyor' sorusu için indirim_ortanca_yuzde'yi ver), "
                     "teklif sayısı, tek teklif oranı. 'Ne kadara gider, kaç teklif gelir, rekabet nasıl' soruları için.",
-     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH}}},
+     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH, **_ALIM}}},
     {"type": "function", "name": "sonuc_listesi",
      "description": "Tek tek sonuçlanmış ihaleler: kim kazandı, ne kadara, yaklaşık maliyeti, kaç teklifle. En fazla 20 satır. "
                     "Firma ya da idare geçmişi, örnek ihaleler, 'en büyük / en yüksek bedelli ihale' için.",
-     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH,
+     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH, **_ALIM,
                     "yuklenici": {"type": "string", "description": "Kazanan firma adında geçecek ifade"},
                     "sirala": {"type": "string", "enum": ["yeni", "bedel", "yaklasik_maliyet"],
                                "description": "yeni: en yeni önce (varsayılan); bedel: sözleşme bedeli büyükten; "
@@ -126,7 +134,7 @@ ARAC_TANIMLARI = [
     {"type": "function", "name": "firma_siralamasi",
      "description": "En çok ihale kazanan ilk 10 firma: kazandığı ihale ve sözleşme sayısı, toplam TL bedel, örnek İKN. "
                     "'En çok kim kazanıyor, rakipler kim, pazarın büyük oyuncuları' soruları için.",
-     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH}}},
+     "parameters": {"type": "object", "properties": {**_ORTAK, **_TARIH, **_ALIM}}},
     {"type": "function", "name": "firma_profili",
      "description": "Tek bir firmanın (rakibin) kazandığı ihalelerin profili: kaç ihale, oran/indirim, tek teklif, en çok "
                     "kazandığı idare ve iller, iş türü, son sözleşmeleri. 'X firması nasıl, X nerede kazanıyor, rakibim X'i "
@@ -203,14 +211,15 @@ LISTE_ARACLARI = {                                                  # araç adı
     "sonuc_listesi": ("sonuclar", [("ikn", "İKN"), ("yuklenici", "Kazanan"), ("sozlesme_bedeli", "Bedel"),
                                    ("yaklasik_maliyet", "Yaklaşık maliyet"),
                                    ("oran_yuzde", "Oran %"), ("teklif_sayisi", "Teklif"), ("sonuc_ilani", "Sonuç ilanı"),
-                                   ("konu", "Konu"), ("idare", "İdare"), ("usul", "Usul")]),
+                                   ("konu", "Konu"), ("idare", "İdare"), ("alim_turu", "Alım"), ("usul", "Usul")]),
     "firma_profili": ("sonuclar", [("ikn", "İKN"), ("sozlesme_bedeli", "Bedel"), ("yaklasik_maliyet", "Yaklaşık maliyet"),
                                    ("oran_yuzde", "Oran %"), ("teklif_sayisi", "Teklif"), ("sonuc_ilani", "Sonuç ilanı"),
-                                   ("konu", "Konu"), ("idare", "İdare"), ("usul", "Usul")]),   # kazanan zaten belli
+                                   ("konu", "Konu"), ("idare", "İdare"), ("alim_turu", "Alım"),
+                                   ("usul", "Usul")]),              # kazanan zaten belli
     "acik_ihaleler": ("ilanlar", [("ikn", "İKN"), ("ihale_tarihi", "Teklif tarihi"), ("konu", "Konu"), ("il", "İl"),
                                   ("idare", "İdare"), ("usul", "Usul"), ("uyari", "Uyarı")]),
     "firma_siralamasi": ("firmalar", [("sira", "Sıra"), ("yuklenici", "Firma"), ("ihale_sayisi", "İhale"),
-                                      ("sozlesme_sayisi", "Sözleşme"), ("toplam_bedel_try", "Toplam bedel"),
+                                      ("ihalesiz_alim", "İhalesiz alım"), ("sozlesme_sayisi", "Sözleşme"), ("toplam_bedel_try", "Toplam bedel"),
                                       ("ornek_ikn", "Örnek İKN")]),
     "sartname_sor": ("istenen_belgeler", [("bent", "Bent"), ("kisa", "İstenen belge / şart")]),   # "hangi belgeler" sorusu
 }
@@ -290,6 +299,30 @@ def _soruda_mi(ifade, metin):
         return True
     kelimeler = {w[:5] for w in metin.split() if len(w) >= 5}       # sorudaki kelimelerin kökleri
     return any(len(k) == 5 and any(_bir_harf_farkli(k, w) for w in kelimeler) for k in kokler)
+
+
+ALIM_ISTEGI = {                                                      # "alim" filtresi ancak kullanıcı açıkça isterse
+    "ihalesiz": (" istisna ", " istisnalar", " istisnali", " istisnadan", " istisna alim", " ihalesiz", " dmo ",
+                 " devlet malzeme", " kapsam disi", " 3-g", " 3/g", " 3 g "),   # "istisnai durum" sayılmaz
+    "ihale": ("ihale yoluyla", "ihaleyle", "ihale ile", "ihaleli", "sadece ihale", "istisna haric", "istisnalar haric",
+              "istisnasiz", "istisna disinda", "ihalesiz haric", "ihalesizler haric"),
+}
+ALIM_DISLAMA = ("haric", "disinda", "olmadan", "istisnasiz")         # "istisna hariç": ihalesiz İSTEMİYOR
+
+
+def alim_temizle(parametreler, metin):
+    """Model 'alim' filtresini kullanıcı açıkça istemeden verirse siler (varsayılan: hepsi; ihalesizler gizlenmesin).
+    Döner: (temiz parametreler, silinenler). Silinen kullanıcıya not olarak yazılmaz: sonuç zaten geniş (hepsi)."""
+    alim = parametreler.get("alim")
+    if not alim or alim == "hepsi":
+        return {k: v for k, v in parametreler.items() if k != "alim"}, []
+    sade = " " + (veri.arama_metni(metin) or "").translate(TURKCESIZ) + " "   # noktalama boşluk: "DMO'nun" -> "dmo nun"
+    istendi = any(k in sade for k in ALIM_ISTEGI.get(alim, ()))
+    if alim == "ihalesiz" and any(d in sade for d in ALIM_DISLAMA):  # "istisna hariç" -> ihalesiz değil
+        istendi = False
+    if istendi:
+        return dict(parametreler), []
+    return {k: v for k, v in parametreler.items() if k != "alim"}, [f"alim={alim}"]
 
 
 def veri_notlari(cevap, silinenler, donem_yok):
@@ -591,6 +624,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 parametreler = mevzuat_parametreleri(parametreler, kullanici_metni)
             elif c.name != "sartname_sor":
                 parametreler, silinen = filtreleri_temizle(parametreler, kullanici_metni, gecmis_metni)   # uydurma filtreleri at
+                parametreler, _ = alim_temizle(parametreler, kullanici_metni)   # uydurma alım türü (not yazılmaz)
             if c.name == "firma_profili" and "firma" in parametreler:   # model adı düzelttiyse kullanıcı onaylasın
                 parametreler = firma_onayi(parametreler, veri.arama_metni(soru), gecmis_metni)
                 if parametreler.get("tur") and not _soruda_mi(parametreler["tur"], kullanici_metni):

@@ -26,6 +26,7 @@ def iki_kaynak_hazir():
 
 
 KELIMELER = None
+ALIM_ST = st.sampled_from([None, None, "hepsi", "ihale", "ihalesiz"])     # ihalesiz alımlar (2026-12-02)
 
 
 def _kelimeler():
@@ -53,7 +54,8 @@ def _filtre_st():
 def test_sonuc_istatistigi(data):
     k = data.draw(_filtre_st())
     bas, son = data.draw(fark_avi.donem_st)
-    _ayni("sonuc_istatistigi", araclar.sonuc_istatistigi, **k, baslangic=bas, bitis=son)
+    alim = data.draw(ALIM_ST)
+    _ayni("sonuc_istatistigi", araclar.sonuc_istatistigi, **k, baslangic=bas, bitis=son, alim=alim)
 
 
 @AYAR
@@ -63,7 +65,8 @@ def test_sonuc_listesi(data):
     bas, son = data.draw(fark_avi.donem_st)
     sirala = data.draw(st.sampled_from(["yeni", "bedel", "yaklasik_maliyet", None]))
     yk = data.draw(st.one_of(st.none(), st.sampled_from(["ltd", "anonim", "İNŞAAT", "gida", "temizlik", "ı"])))
-    _ayni("sonuc_listesi", araclar.sonuc_listesi, **k, baslangic=bas, bitis=son, sirala=sirala, yuklenici=yk)
+    alim = data.draw(ALIM_ST)
+    _ayni("sonuc_listesi", araclar.sonuc_listesi, **k, baslangic=bas, bitis=son, sirala=sirala, yuklenici=yk, alim=alim)
 
 
 @AYAR
@@ -71,7 +74,8 @@ def test_sonuc_listesi(data):
 def test_firma_siralamasi(data):
     k = data.draw(_filtre_st())
     bas, son = data.draw(fark_avi.donem_st)
-    _ayni("firma_siralamasi", araclar.firma_siralamasi, **k, baslangic=bas, bitis=son)
+    alim = data.draw(ALIM_ST)
+    _ayni("firma_siralamasi", araclar.firma_siralamasi, **k, baslangic=bas, bitis=son, alim=alim)
 
 
 @AYAR

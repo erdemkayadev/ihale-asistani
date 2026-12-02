@@ -96,7 +96,7 @@ def test_polifarma_profili():
     assert p["ihale_sayisi"] == 0 and p["ihalesiz_alim"] > 0 and p["ihalesiz_sozlesme"] >= p["ihalesiz_alim"]
     assert p["oran_ortanca_yuzde"] is None
     metin = firma.ozet(p)
-    assert "ihalesiz" in metin.lower() and "ihale yoluyla kazandığı sözleşme yok" in metin
+    assert "İhalesiz alım" in metin and "ihale yoluyla kazandığı sözleşme yok" in metin
 
 
 def test_iki_turlu_firma_profili():
@@ -112,7 +112,8 @@ def test_aday_etiketi_ihalesiz():
 
 # ---------- Task 4: ajan ----------
 @pytest.mark.parametrize("soru", ["DMO ilaç alımlarını kim kazanıyor", "istisna alımlar", "ihalesiz alımlarda kim var",
-                                  "kapsam dışı alımlar", "kapsam disi alimlar"])
+                                  "kapsam dışı alımlar", "kapsam disi alimlar", " 3 g alımları kim aldı",
+                                  "DMO'nun ilaç alımları", "istisnalar"])
 def test_alim_temizle_kalir_ihalesiz(soru):
     assert ajan.alim_temizle({"alim": "ihalesiz"}, soru) == ({"alim": "ihalesiz"}, [])
 
@@ -120,6 +121,12 @@ def test_alim_temizle_kalir_ihalesiz(soru):
 @pytest.mark.parametrize("soru", ["sadece ihale yoluyla alınanlar", "istisna hariç", "ihaleyle alınanlar"])
 def test_alim_temizle_kalir_ihale(soru):
     assert ajan.alim_temizle({"alim": "ihale"}, soru)[0] == {"alim": "ihale"}
+
+
+@pytest.mark.parametrize("soru", ["istisnai bir durum var mı ilaç ihalesinde", "istisna hariç ilaç alımları"])
+def test_alim_temizle_ihalesiz_istenmedi(soru):
+    import veri as v
+    assert ajan.alim_temizle({"alim": "ihalesiz"}, v.arama_metni(soru))[0] == {}
 
 
 @pytest.mark.parametrize("parametre", [{"alim": "ihale"}, {"alim": "ihalesiz"}])
