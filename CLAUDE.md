@@ -219,7 +219,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
 ## Durum (2026-12-02) — YENİ OTURUM BURADAN BAŞLASIN
-- API omurgası main'de (PR #1). Bülten PostgreSQL taşıması dal `bulten-postgresql` (PR açıldı; birleştirme Erdem'de).
+- API omurgası main'de (PR #1). Bülten PostgreSQL taşıması main'de (PR #2, 2026-12-02).
   Testler: çekirdek 139/139, API 133/133, yerel testler, veri_testi 11/11 (PostgreSQL ile), tarayıcı 0, kanıt 0 fark,
   zorlayıcı ajan 321 senaryo 0 fark. Gölge dönemi 2026-12-02'de başladı (2 hafta, ~2026-12-16 kontrol).
 - Sıradaki: gölge kapanışı -> günlük güncelleme hattı (kararlar specs/2026-12-02-gunluk-hat-kararlar.md) -> VPS.

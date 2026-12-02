@@ -18,3 +18,5 @@ sunucu/statik/
 .pytest_cache/
 .streamlit/secrets.toml
 ciktilar/
+.env.*
+!.env.example
