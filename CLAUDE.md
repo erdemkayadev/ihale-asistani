@@ -1,5 +1,5 @@
 # ihale-asistani — proje notları (Claude Code için)
-Son güncelleme: 2026-12-01. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
+Son güncelleme: 2026-12-04. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
 
 ## Kullanıcı ve çalışma kuralları
 - Kullanıcı: Erdem. Türkçe, kısa ve doğrudan yaz. Kodu sen yaz; kodda her satıra kısa Türkçe açıklama yorumu koy.
@@ -41,7 +41,7 @@ alıntılı okuma.
   veri_notlari, teklifi_sil, acik_ozeti.
 - `araclar.py`: Veritabanı araçları (model SQL yazmaz). Dönem metni Türkçe ay adlarıyla ("Haziran 2024 – Kasım 2026").
 - `rag.py`: Şartname okuma, madde bulma, alıntı doğrulama, ihale kartı, iş deneyimi tespiti (kodla), liste özeti.
-- `firma.py`: Firma / rakip profili. Ad eşleştirme (bellekte ad tablosu, ilk çağrıda ~2 sn), profil hesabı, profil metni
+- `firma.py`: Firma / rakip profili. Ad eşleştirme (bellekte ad tablosu: ilk çağrıda ~8 sn, işçi başına ~613 MB), profil hesabı, profil metni
   (`ozet`, kod yazar).
 - `veri.py`, `bulten.py`, `bulten_indir.py`: SQL yardımcıları, bülten PDF okuyucu, bülten indirici.
 - `toplu_kontrol.py`: Model çağırmadan 10 şartnamede kodun iş deneyimi tespitini basar (ücretsiz).
@@ -225,7 +225,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
-## Durum (2026-12-02 gece) — YENİ OTURUM BURADAN BAŞLASIN
+## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
 - SIRADAKİ İŞ (ÖNCELİKLİ, hattın ön koşulu): bülten okuyucu 5 bölüm başlığını tanımıyor (13(b)/1 KAPSAMINDAKİ ...
   x4, KİK yazım hatası "İHLE İLANLARI"); binlerce kayıt yanlış ilan_turu, 61 dosyada 83 kayıt silinmiş, 13(b)/1 açık
   ihaleler kullanıcıya görünmüyor. Teşhis + plan: specs/2026-12-04-bulten-bolum-duzeltme-design.md. UYGULANMADI.
@@ -243,16 +243,28 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   "X hariç" = ihale); firma_siralamasi ihale sayısına göre + `ihalesiz_ilk` (Erdem onayı; toplamla sıralama "en çok ihale"
   sorusunu bozuyordu); profil: ihale sayıları/dağılımlar ihaleli, ihalesiz ayrı satır; idare "dmo" -> "devlet malzeme
   ofisi". Testler: testler/test_ihalesiz.py (62). Alt ajanlar: zorlayıcı 112 kontrol + inceleme 1 kritik/4 önemli ->
-  düzeltildi. Çekirdek 208/208, API 133/133, K3 0 fark, firma_testi, veri_testi 11/11 (~$0,02). PR açılmadı (Erdem'e sor).
+  düzeltildi. Çekirdek 208/208, API 133/133, K3 0 fark, firma_testi, veri_testi 11/11 (~$0,02). Erdem isteğiyle PR'sız
+  doğrudan main'e push edildi (2026-12-03, c5f00e2).
   Ertelenen: ad_tablosu ilk çağrı ~8 sn (465 bin satır; eskiden ~5); "istisna" sonrası kısa takip ("peki Sivas'ta?")
   alim'i taşımaz (hepsi döner, bilerek); ipucu etiketi "Ankara (30 ihale)" ihalesizleri de sayar; bulten_ozet/kalite/
   denetim sadece ASIL_SONUC. Disk: C: ~25 GB boş; belgeler/bulten 12 GB PDF, iki gereksiz SQLite kopyası 640 MB, Docker
   ~3,4 GB silinebilir — Erdem "sonra konuşuruz" dedi, DOKUNMA.
 - Test süresi: tam set ~40 dk (kanıt 20 dk + pytest/fark avı 29 dk). Geliştirmede hızlı set kullan, tam seti arka planda.
-- API omurgası main'de (PR #1). Bülten PostgreSQL taşıması main'de (PR #2, 2026-12-02).
-  Testler: çekirdek 139/139, API 133/133, yerel testler, veri_testi 11/11 (PostgreSQL ile), tarayıcı 0, kanıt 0 fark,
-  zorlayıcı ajan 321 senaryo 0 fark. Gölge dönemi 2026-12-02'de başladı (2 hafta, ~2026-12-16 kontrol).
-- Sıradaki: gölge kapanışı -> günlük güncelleme hattı (kararlar specs/2026-12-02-gunluk-hat-kararlar.md) -> VPS.
+- API omurgası main'de (PR #1). Bülten PostgreSQL taşıması main'de (PR #2, 2026-12-02). Gölge dönemi 2026-12-02'de
+  erken kapatıldı (yukarıda "Veri" bölümü).
+- SIRA (Erdem, 2026-12-04): (1) bülten okuyucu düzeltmesi (13(b)/1) -> (2) uygulama + veriyi sunucuya taşı ->
+  (3) günlük hat (tasarımdaki inceleme soruları Erdem'e sorulacak) -> (4) Kurul kararları (izin gelirse / elle).
+- KURUL KARARLARI (2026-12-03): ücretsiz toplu kaynak YOK (ihale.gov.tr ekapv2'ye yönlendiriyor; açık veri/API yok;
+  ticari: KİKARAR ~70 bin karar ücretli, Lexpera, Kazancı). İhalelere Yönelik Başvurular Hakkında Yönetmelik m.24/2:
+  "Kurumun internet sayfasında yayımlanan Kurul kararlarına erişim ücretsizdir" (Resmî Gazete'de YOK; 4734'ün eski
+  "RG'de yayımlattırılır" hükmü artık geçerli değil). e-Devlet girişli tarayıcıyı programla sürme denendi: Cloudflare
+  otomasyonu "Doğrulama başarısız" ile reddetti; gizlenme (stealth, Scrapling vb.) ile aşma YAPILMAZ (Claude reddetti,
+  kalıcı). Yol: KİK'e erişim izni başvurusu (taslak docs/kik_basvuru.md; bilgi edinme DEĞİL, m.42) / KİKARAR'dan fiyat /
+  Erdem'in elle indirdiği kararlar -> `belgeler/kik_kararlari/` (git dışı). Mevzuat şeması kararları zaten destekliyor
+  (mevzuat_belge.tur='karar'; bugün 1 kayıt: R katsayısı 2026/DK.D-25). Toplu dizinleme tahmini 10 bin karar ~$1,25
+  (karar uzunluğu ölçülmedi) -> günlük $0,25 sınırı dışında, Erdem onayıyla.
+- YASAKLAMA KARARLARI Resmî Gazete'de (4734 m.58, 4735 m.26: "Resmi Gazetede yayımlanmak üzere ... gönderilir"):
+  "yasaklı firma" özelliği EKAP'sız yapılabilir (RG arşivi açık). Yapılmadı.
 - Ertelenen küçükler (taşıma): tarayıcı .format()/join SQL'ini çözmez; fark_avi/veri_kanit_testi araclar.datetime ve
   firma.ad_tablosu'nu geri almaz; bulten_ozet.py NULL il/usul biçimi; veri.KAYNAK süreç geneli (iş parçacığı başına
   değil — canlıda tek kaynak olduğu için sorun yok; iki kaynağı paralel kullanan araç yazılırsa contextvar gerekir).
@@ -526,15 +538,15 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   Kurul'un iptal/düzeltici işlem sebebi saydığı çelişki ve aykırılıklar + şikayet süresi) sonra; henüz karar yok.
 
 ## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
-1. (YAPILDI 2026-12-01) Push.
-2. (YAPILDI 2026-12-01, dal sinir-deger) Kural motoru konu 5: sınır değer. Kalan: main'e birleştirme + push (Erdem onayı).
-3. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18) — geçmiş tarihli sorular ve geçmiş dönem eşik tutarları için.
-4. Günlük güncelleme hattı (Erdem'in "her gün güncel" şartı): bülten + mevzuat + tebliğ indir -> testler -> kural
-   önbellekleri yenile -> kapanan kural varsa Erdem'e haber. Sunucu/API ile birlikte.
-5. API (FastAPI önerildi; Erdem "Django daha yaygın" dedi, alternatif Django + Django Ninja; KARAR VERİLMEDİ) ->
-   hesaplar + kayıtlı sohbetler -> web -> mobil.
-6. 2. yön: şartname denetimi. 7. DeepEval/promptfoo ile kalıcı değerlendirme seti (isteğe bağlı).
-8. Satıştan önce: bir ihale uzmanı docs/kurallar.md ve örnek seti onaylasın; bilişim/KVKK avukatı (1 saat).
+1. Bülten okuyucu düzeltmesi (13(b)/1 başlıkları; plan specs/2026-12-04-bulten-bolum-duzeltme-design.md).
+2. Uygulama + veriyi Veridyen sunucusuna taşı (Docker compose; bülten 885 MB + mevzuat DB; günlük pg_dump yedeği
+   sunucu dışına).
+3. Günlük güncelleme hattı (specs/2026-12-03-gunluk-hat-design.md; önce inceleme soruları Erdem'e).
+4. Kurul kararları (izin/elle) ve yasaklı firma (Resmî Gazete).
+5. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18). 6. Web -> mobil (API hazır: Django + Ninja).
+7. 2. yön: şartname denetimi. 8. firma.ad_tablosu'nu PostgreSQL trigram'a taşı (613 MB / 8 sn).
+9. Satıştan önce: bir ihale uzmanı docs/kurallar.md ve örnek seti onaylasın; bilişim/KVKK avukatı (1 saat).
+(Yapılanlar: push, sınır değer, API omurgası, PostgreSQL taşıması, ihalesiz alımlar, sunucu kiralama + güvenlik.)
 
 ## Veritabanı ve altyapı
 - KARAR (Erdem, 2026-11-30): "C seçeneği", her adım kendi testiyle: (1) PostgreSQL + pgvector Docker — YAPILDI;
@@ -552,10 +564,12 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   (yapılmadı). 2022 öncesi ve "değişiklik yapılmasına dair" belgeler dizinlenmez. Türkçe 2,56 karakter/token.
 
 ## Ürün / API / yasal notlar
-- Çatı: FastAPI önerildi (çekirdek bağımsız Python modülleri; web + mobil aynı API). Alternatif Django + Ninja.
+- Çatı: Django 5.2 + Ninja (KARAR VERİLDİ ve yapıldı, PR #1).
 - Yönetim paneli: FastAPI'de SQLAdmin + özel ekranlar (bülten durumu, OpenAI maliyeti, kullanım, KVKK talepleri,
   devre dışı kurallar).
-- Sunucu: Erdem'in Türk firmasından sunucusu var. API satışı yok; kendi web sitesi + mobil uygulama.
+- Sunucu: Veridyen gnCloud S-5 (2026-12-03; ayrıntı "Durum"). Radore'den vazgeçildi (Erdem: internette çok şikayet);
+  isimtescil'de VDS paket yükseltmesi yok. isimtescil cPanel hosting (erzadesign) e-posta/tanıtım için kalabilir.
+  API satışı yok; kendi web sitesi + mobil uygulama.
 - Bülten: sunucuda her gün otomatik indir -> oku -> testlerden geçir -> ekle (hata varsa ekleme, haber ver). EKAP
   sitesini otomatik tarama / Cloudflare aşma YOK; resmi bülten indirme yolu.
 - Hesap/giriş ve ödeme: sonra.
