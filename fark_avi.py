@@ -1,4 +1,6 @@
-"""Rastgele fark avı (sinsi fark avcısı K4): Hypothesis bütün araçlar için girdi üretir (tuhaf Türkçe yazım, büyük/küçük
+"""EMEKLİ (Erdem kararı, 2026-12-04): PostgreSQL donmuş SQLite arşiviyle karşılaştırılıyordu; bülten okuyucu düzeltmesiyle 351 dosya yeniden yazıldı, iki kaynak bilerek farklı. Dosya iz için duruyor.
+
+Rastgele fark avı (sinsi fark avcısı K4): Hypothesis bütün araçlar için girdi üretir (tuhaf Türkçe yazım, büyük/küçük
 harf, karaktersiz, yazım hatası, uç tarih, olmayan il, tek harf...), her girdiyi SQLite ve PostgreSQL'de çalıştırır.
 Fark bulursa Hypothesis girdiyi otomatik EN KÜÇÜK hâline indirger; rapor fark_avi_raporu.md'ye yazılır.
 "Çözücü" yok (bilinçli): en küçük örnek + sınıf + iki ham çıktı verilir, düzeltme önce testle yapılır. Model yok, $0.

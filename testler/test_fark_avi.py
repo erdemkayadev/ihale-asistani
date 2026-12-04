@@ -1,6 +1,8 @@
 """Rastgele fark avı (K4). Varsayılan 300 örnek/araç (hızlı); FARK_AVI_ORNEK=20000 ile derin koşu. Model yok.
 Fark bulunursa: fark_avi_raporu.md'de en küçük girdi + sınıf; o girdi testler/fark_avi_bulunanlar.py'ye kalıcı eklenir."""
 import pytest
+
+pytest.skip("EMEKLİ (Erdem kararı, 2026-12-04): PostgreSQL donmuş SQLite arşiviyle karşılaştırılıyordu; bülten okuyucu düzeltmesiyle 351 dosya yeniden yazıldı, iki kaynak bilerek farklı. Dosya iz için duruyor.", allow_module_level=True)   # K3/K4 emekli
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 

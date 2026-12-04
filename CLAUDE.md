@@ -73,7 +73,8 @@ alıntılı okuma.
   `postgres`). `ihaleler.db` YEDEK (+ `ihaleler_yedek_20261202.db`); `VERI_KAYNAGI=sqlite` ile geri dönülebilir.
   Tasarım specs/2026-12-02-bulten-postgresql-design.md, plan plans/2026-12-02-bulten-postgresql.md.
 - Sinsi fark avcısı (5 katman, $0): K1 `sql_tarayici.py` (pytest'te; yeni riskli SQL kırmızı olur), K2 `bulten_tasi.py`
-  (hücre hücre; `--dogrula`), K3 `veri_kanit_testi.py` (2.502 çağrı 0 fark), K4 `fark_avi.py` (Hypothesis), K5 gölge.
+  (hücre hücre; `--dogrula`), K3 `veri_kanit_testi.py` (2.502 çağrı 0 fark), K4 `fark_avi.py` (Hypothesis), K5 gölge. K3/K4/K5 EMEKLİ
+  (2026-12-04, Erdem: bülten düzeltmesiyle PostgreSQL bilerek SQLite arşivinden farklı; pytest atlar, betik --zorla ister).
 - KURALLAR (bozma): SQL tek biçim (`?`); Türkçe arama `veri.ARAMA/KUCUK` (PostgreSQL'de önceden hesaplanmış *_arama /
   *_kucuk sütunları, AYNI Python fonksiyonu); sonuca etki eden her sorguda kesin sıra (birincil anahtarın TAMAMI) ya
   da `/* sira: kume */` / `/* sira: tekil */`; ondalık sütun SQL'de toplanmaz (Python fsum); firma il/tür eşitliği en
@@ -177,8 +178,9 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 cd sunucu && ../.venv/Scripts/python.exe -m pytest -q                                           # API (Django) testleri, ücretsiz, Docker ihale-pg açık
 .venv/Scripts/python.exe sql_tarayici.py                                                        # K1: riskli bülten SQL'i (0 olmalı)
 .venv/Scripts/python.exe bulten_tasi.py --dogrula                                               # K2: SQLite yedeği ile PostgreSQL hücre hücre
-.venv/Scripts/python.exe veri_kanit_testi.py [--hizli]                                          # K3: iki kaynak kanıt testi (~20 dk / 2,5 dk)
-FARK_AVI_ORNEK=3400 .venv/Scripts/python.exe -m pytest testler/test_fark_avi.py -q               # K4: derin rastgele fark avı (saatler)
+.venv/Scripts/python.exe -m pytest testler/test_bulten_bolum.py -q                               # bülten okuyucu bölüm testleri (~1 dk, PDF'li)
+.venv/Scripts/python.exe bulten_yeniden_oku.py                                                  # okuyucu değişirse: tara -> plan -> uygula --onay
+# K3 veri_kanit_testi / K4 test_fark_avi EMEKLİ (2026-12-04)
 ```
 Kurallar:
 - GELİŞTİRİRKEN şartname modeli Luna (`SARTNAME_MODEL=gpt-6-luna` öneki; .env değişmez, load_dotenv mevcut ortam
@@ -248,8 +250,8 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   - Testler: testler/test_bulten_bolum.py (PDF'li olanlar PDF yoksa atlanır). Alt ajanlar: inceleme 2 önemli + 3 küçük,
     zorlayıcı 131 kontrol (4 önemli) -> düzeltildi. Çekirdek pytest 229/229 (iki kaynak K3/K4 hariç), API 133/133,
     firma_testi, sql_tarayici 0, veri_testi 11/11 (~$0,02).
-  - AÇIK KARAR (Erdem'e sorulacak): K3 `veri_kanit_testi` / K4 `test_fark_avi` (PostgreSQL vs donmuş SQLite) yeniden
-    yazılan 351 dosyanın tarihlerinde FARK verir (beklenen). Öneri: emekliye ayır; alternatif: bu tarihleri dışla.
+  - K3 `veri_kanit_testi` / K4 `test_fark_avi` EMEKLİ (Erdem kararı 2026-12-04): PostgreSQL artık bilerek SQLite
+    arşivinden farklı. pytest modül düzeyinde atlar; betik `--zorla` olmadan çalışmaz.
   - Ertelenen: bulten_ozet/kalite/denetim sadece "İHALE İLANLARI"/"İHALE SONUÇLARININ İLANLARI" sayar; "çerçeve
     anlaşma ilanı/sonucu" türleri (4+2 ilan, 0 sonuç) araçlarda görünmez (eskiden de); işaretsiz başlık ilk satırı önceki
     bölüm adının önekiyse ikinci ağ susar (KİK'te işaret hep var; varsayımsal).
@@ -562,7 +564,7 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   Kurul'un iptal/düzeltici işlem sebebi saydığı çelişki ve aykırılıklar + şikayet süresi) sonra; henüz karar yok.
 
 ## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
-1. (YAPILDI 2026-12-04) Bülten okuyucu düzeltmesi. Açık: K3/K4 kararı (Durum bölümü).
+1. (YAPILDI 2026-12-04) Bülten okuyucu düzeltmesi (K3/K4 emekli).
 2. Uygulama + veriyi Veridyen sunucusuna taşı (Docker compose; bülten 885 MB + mevzuat DB; günlük pg_dump yedeği
    sunucu dışına).
 3. Günlük güncelleme hattı (specs/2026-12-03-gunluk-hat-design.md; önce inceleme soruları Erdem'e).

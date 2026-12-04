@@ -1,4 +1,6 @@
-"""Senaryolu kanıt testi (sinsi fark avcısı K3): bütün bülten araçları aynı girdilerle SQLite'ta ve PostgreSQL'de
+"""EMEKLİ (Erdem kararı, 2026-12-04): PostgreSQL donmuş SQLite arşiviyle karşılaştırılıyordu; bülten okuyucu düzeltmesiyle 351 dosya yeniden yazıldı, iki kaynak bilerek farklı. Dosya iz için duruyor.
+
+Senaryolu kanıt testi (sinsi fark avcısı K3): bütün bülten araçları aynı girdilerle SQLite'ta ve PostgreSQL'de
 (PostgreSQL İKİ KEZ: tekrar kararlılığı) çalışır; çıktılar karakteri karakterine karşılaştırılır. Model yok, $0.
 Kullanım: python veri_kanit_testi.py [--hizli]   (rapor: veri_kanit_raporu.txt)
 Hedef: 0 fark, 0 tekrar farkı. Tek fark varsa geçiş YOK (spec §5.5)."""
@@ -142,6 +144,8 @@ def _ilk_fark(a, b):
     return f"...{a[max(0, i - 120):i + 200]}\n   pg: ...{b[max(0, i - 120):i + 200]}"
 
 
+if __name__ == "__main__" and "--zorla" not in sys.argv:            # emekli: yanlışlıkla koşulmasın
+    sys.exit("veri_kanit_testi EMEKLİ (2026-12-04). Yine de koşmak için: --zorla")
 if __name__ == "__main__":
     hizli = "--hizli" in sys.argv
     sonuc = kanit(*((150, 30) if hizli else (1600, 500)))

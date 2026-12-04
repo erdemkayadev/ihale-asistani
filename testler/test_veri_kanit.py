@@ -2,6 +2,8 @@
 Tam koşu: python veri_kanit_testi.py (1.600 çağrı + 500 firma)."""
 import pytest
 
+pytest.skip("EMEKLİ (Erdem kararı, 2026-12-04): PostgreSQL donmuş SQLite arşiviyle karşılaştırılıyordu; bülten okuyucu düzeltmesiyle 351 dosya yeniden yazıldı, iki kaynak bilerek farklı. Dosya iz için duruyor.", allow_module_level=True)   # K3/K4 emekli
+
 import veri
 import veri_kanit_testi
 
