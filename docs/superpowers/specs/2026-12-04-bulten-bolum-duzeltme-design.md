@@ -1,6 +1,6 @@
 # Bülten okuyucu: tanınmayan bölüm başlıkları — teşhis ve düzeltme planı
 
-Tarih: 2026-12-04. Durum: TEŞHİS BİTTİ, UYGULANMADI (Erdem: "profesyonel şekilde düzelt, hata istemiyorum";
+Tarih: 2026-12-04. Durum: UYGULANDI (2026-12-04; sonuç CLAUDE.md "Durum"). Eski durum: TEŞHİS BİTTİ, UYGULANMADI (Erdem: "profesyonel şekilde düzelt, hata istemiyorum";
 kota yenilenince uygulanacak). Günlük hattın ÖN KOŞULU: düzeltilmeden hat her gün aynı hatayı üretir.
 
 ## Bulgu (doğrulandı)

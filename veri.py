@@ -281,8 +281,51 @@ def dosyayi_yaz(dosya, tablo, kayitlar, bilgi):
     with _havuz().connection() as c, c.transaction(), c.cursor() as k:   # tek işlem: hata olursa ikisi de geri alınır
         k.executemany(_pg_sql(sql), _satirlar(tablo, alanlar, kayitlar))
         k.execute(_pg_sql(ISARET_SQL), isaret)
+        _sayi_dogrula(k, tablo, bilgi, kayitlar)               # okunan = yazılan, değilse işlem geri alınır
         if CIFT_YAZIM:                                              # gölge dönemi: SQLite da güncel kalsın
             _sqlite_dosyayi_yaz(dosya, tablo, kayitlar, bilgi)      # hata verirse PostgreSQL işlemi de geri alınır
+
+
+def _sayi_dogrula(k, tablo, bilgi, kayitlar):
+    """Her (bülten tarihi, tür) grubu için tablodaki satır sayısı = okunan kayıt sayısı mı? Değilse hata (geri alma).
+    Gruplar kayıtların kendisinden (kayıt yoksa bilgi'nin grubu, beklenen 0)."""
+    beklenen = {(bilgi["bulten_tarihi"], bilgi["tur"]): 0} if not kayitlar else {}
+    for r in kayitlar:
+        g = (r["bulten_tarihi"], r["tur"])
+        beklenen[g] = beklenen.get(g, 0) + 1
+    for (tarih, tur), n in sorted(beklenen.items()):
+        k.execute(_pg_sql(f"SELECT COUNT(*) FROM {tablo} WHERE bulten_tarihi = ? AND tur = ? /* sira: tekil */"),
+                  (tarih, tur))
+        yazilan = k.fetchone()[0]
+        if yazilan != n:                                            # tekrar eden anahtar ya da eski artık satır
+            raise ValueError(f"{tablo} {tarih} {tur}: okunan {n}, tabloda {yazilan}")
+
+
+YENIDEN_ISARET_SQL = ISARET_SQL.replace("SET kayit = excluded.kayit",   # yeniden okumada işaretin bütün alanları düzelir
+                                        "SET kayit = excluded.kayit, sonuc = excluded.sonuc, "
+                                        "bulten_tarihi = excluded.bulten_tarihi, tur = excluded.tur")
+
+
+def dosyayi_yeniden_yaz(dosya, tablo, kayitlar, bilgi):
+    """Bir bülten dosyasını YENİDEN yazar (okuyucu düzeltmesi sonrası), TEK işlemde: o (bülten tarihi, tür) için
+    tablodaki BÜTÜN satırlar silinir, yeni kayıtlar + işaret yazılır, sayı doğrulanır; hata olursa hiçbir şey değişmez.
+    Bir (tarih, tür, tablo) grubunu tek dosya doldurur (ilan bülteni -> ilanlar, sonuç bülteni -> sonuclar).
+    Sadece PostgreSQL (SQLite donmuş arşiv). Döner: {"silinen": n, "yazilan": len}."""
+    _kontrol()
+    if KAYNAK != "postgres":
+        raise RuntimeError("yeniden yazma sadece PostgreSQL'de (SQLite donmuş arşiv)")
+    if not kayitlar:                                                # grubu sessizce boşaltma
+        raise ValueError(f"{dosya}: boş kayıt listesi, yeniden yazılmadı")
+    alanlar, sql = _yazma_sql(tablo, pg=True)
+    isaret = (dosya, bilgi["bulten_tarihi"], bilgi["tur"], int(bilgi["sonuc"]), len(kayitlar))
+    with _havuz().connection() as c, c.transaction(), c.cursor() as k:   # tek işlem
+        k.execute(_pg_sql(f"DELETE FROM {tablo} WHERE bulten_tarihi = ? AND tur = ?"),
+                  (bilgi["bulten_tarihi"], bilgi["tur"]))
+        silinen = k.rowcount
+        k.executemany(_pg_sql(sql), _satirlar(tablo, alanlar, kayitlar))
+        k.execute(_pg_sql(YENIDEN_ISARET_SQL), isaret)
+        _sayi_dogrula(k, tablo, bilgi, kayitlar)
+    return {"silinen": silinen, "yazilan": len(kayitlar)}
 
 
 def _sqlite_dosyayi_yaz(dosya, tablo, kayitlar, bilgi):

@@ -17,17 +17,29 @@ DONEM_YOK ="İstenen dönemde tam okunmuş ay yok."   # ajan bu mesajı görünc
 ASIL_SONUC = "İHALE SONUÇLARININ İLANLARI"
 # Sonuç kayıt türleri (bülten bölümü -> ekranda görünen ad). İhalesiz alımlarda (istisna, kapsam dışı) yaklaşık maliyet
 # çoğu zaman işin TAMAMININ maliyeti (DMO: tek İKN, firmalara kalem kalem iş): oran ve teklif istatistiğine girmez.
+ESKI_MUNFERIT = "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME"           # eski okuyucunun kesik etiketi (aşağıda)
+# Adlar KİK'in TAM bölüm başlığı (bulten.BILINEN; 2026-12-04 düzeltmesinden önce münferit adı kesik okunuyordu).
+# 13(b)/1: 4734 m.13/b-1 kapsamında ilan edilen ihaleler; ihale ile yapılan alım, rekabetli sayılır.
 ALIM_TURLERI = {"İHALE SONUÇLARININ İLANLARI": "İhale",
-                "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME": "Çerçeve anlaşma",
+                "13(b)/1 KAPSAMINDAKİ İHALE SONUÇLARININ İLANLARI": "İhale (13/b-1)",
+                "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME SONUÇLARININ İLANI": "Çerçeve anlaşma",
+                "13(b)/1 KAPSAMINDAKİ ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME SONUÇLARININ İLANI":
+                    "Çerçeve anlaşma (13/b-1)",
                 "İSTİSNA SONUÇLARININ İLANLARI": "İstisna",
-                "KAPSAM DIŞI SONUÇLARININ İLANLARI": "Kapsam dışı"}
-REKABETLI = ("İHALE SONUÇLARININ İLANLARI", "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME")   # ihaleyle yapılan alımlar
+                "KAPSAM DIŞI SONUÇLARININ İLANLARI": "Kapsam dışı",
+                # ESKİ OKUMA (2026-12-04 öncesi): 13(b)/1 sonuçları bu kesik adla yazılmıştı (3.949 kayıt, 2024-06..08).
+                # SQLite donmuş arşivi bu adı tutuyor; yeniden okuma öncesi PostgreSQL de. Araçlardan düşmesin.
+                ESKI_MUNFERIT: "İhale (13/b-1)"}
+REKABETLI = tuple(t for t in ALIM_TURLERI if "İSTİSNA" not in t and "KAPSAM DIŞI" not in t)   # ihaleyle yapılan alımlar
 IHALESIZ = ("İSTİSNA SONUÇLARININ İLANLARI", "KAPSAM DIŞI SONUÇLARININ İLANLARI")          # ihale yapılmadan
 ALIMLAR = {"hepsi": REKABETLI + IHALESIZ, "ihale": REKABETLI, "ihalesiz": IHALESIZ}       # araçların "alim" filtresi
 IHALESIZ_NOTU = ("İhalesiz alımlar (istisna ve kapsam dışı; ör. Devlet Malzeme Ofisi ilaç ve tıbbi sarf alımları) ayrı "
                  "sayıldı: ihale yapılmadığı ve yaklaşık maliyet çoğu zaman işin tamamını gösterdiği için oran ve teklif "
                  "istatistiğine katılmadı. Toplam bedele sadece TL sözleşmeler dahil.")
 ASIL_ILAN = "İHALE İLANLARI"
+ASIL_ILANLAR = (ASIL_ILAN, "13(b)/1 KAPSAMINDAKİ İHALE İLANLARI")   # açık ihale aramasında asıl ilanlar
+DEGISIKLIK_ILANLARI = ("İHALE DÜZELTME İLANLARI", "İHALE İPTAL İLANLARI",   # açık ilanda uyarı: düzeltme / iptal
+                       "13(b)/1 KAPSAMINDAKİ İHALE DÜZELTME İLANLARI", "13(b)/1 KAPSAMINDAKİ İHALE İPTAL İLANLARI")
 TURLER = ["Mal", "Hizmet", "Yapım", "Danışmanlık"]
 # Usul adı iki tabloda farklı yazılıyor ("açık ihale" / "Açık", "pazarlık" / "Pazarlık (MD 21 F)"); hepsi bu başlangıçlarla eşleşir
 USULLER = {"açık": "açık%", "pazarlık": "pazarlık%", "belli istekliler": "belli%"}
@@ -397,8 +409,8 @@ def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     if hata:
         return {"hata": hata}
     simdi = datetime.now().strftime("%Y-%m-%d %H:%M")
-    kosul = [f"ilan_turu = '{ASIL_ILAN}'", "ihale_tarihi >= ?"] + kosul
-    param = [simdi] + param
+    kosul = ["ilan_turu IN (" + ",".join("?" * len(ASIL_ILANLAR)) + ")", "ihale_tarihi >= ?"] + kosul
+    param = [*ASIL_ILANLAR, simdi] + param
     alanlar = ["ikn", "tur", "idare", "il", "konu", "ihale_tarihi", "usul", "bulten_tarihi"]
     satirlar = veri.sorgu(f"SELECT {', '.join(alanlar)} FROM ilanlar WHERE {' AND '.join(kosul)} "
                           f"ORDER BY ihale_tarihi NULLS FIRST, bulten_tarihi DESC, tur, ilan_turu, sira", param)   # aynı İKN: en yeni bülten
@@ -410,8 +422,9 @@ def acik_ihaleler(tur=None, usul=None, il=None, konu=None, haric=None, idare=Non
     if ilanlar:                                                     # takip edilecek ihalede düzeltme ya da iptal ilanı var mı?
         ikn_listesi = [i["ikn"] for i in ilanlar]
         degisen = veri.sorgu("SELECT ikn, ilan_turu FROM ilanlar WHERE ikn IN (" + ",".join("?" * len(ikn_listesi)) + ") "
-                             "AND ilan_turu IN ('İHALE DÜZELTME İLANLARI', 'İHALE İPTAL İLANLARI') "
-                             "ORDER BY bulten_tarihi, tur, ilan_turu, sira", ikn_listesi)   # son ilan uyarıyı belirler
+                             "AND ilan_turu IN (" + ",".join("?" * len(DEGISIKLIK_ILANLARI)) + ") "
+                             "ORDER BY bulten_tarihi, tur, ilan_turu, sira",
+                             ikn_listesi + list(DEGISIKLIK_ILANLARI))   # son ilan uyarıyı belirler
         for ikn, tur_adi in degisen:
             tekil[ikn]["uyari"] = "İPTAL EDİLMİŞ" if "İPTAL" in tur_adi else "Düzeltme ilanı var, EKAP'tan kontrol et"
     if not konu and len(tekil) > 200:                               # konu verilmemiş: kullanıcı büyük ihtimalle belli bir iş arıyordu

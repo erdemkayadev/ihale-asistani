@@ -25,3 +25,7 @@ veri_kanit_raporu.txt
 fark_avi_raporu.md
 .hypothesis/
 .env.yedek*
+
+# veritabanı yedekleri (pg_dump)
+yedekler/
+*.dump

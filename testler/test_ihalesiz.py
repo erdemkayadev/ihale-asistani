@@ -31,14 +31,22 @@ def _satir(**k):
 # ---------- Task 1: temel kurallar ----------
 def test_alim_turleri_sabit():
     assert set(araclar.ALIM_TURLERI) == {"İHALE SONUÇLARININ İLANLARI", ISTISNA, "KAPSAM DIŞI SONUÇLARININ İLANLARI",
-                                         "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME"}
+                                         "ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME SONUÇLARININ İLANI",
+                                         "13(b)/1 KAPSAMINDAKİ İHALE SONUÇLARININ İLANLARI",
+                                         "13(b)/1 KAPSAMINDAKİ ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME SONUÇLARININ İLANI",
+                                         araclar.ESKI_MUNFERIT}     # eski kesik ad (SQLite arşivi)
     assert set(araclar.REKABETLI) | set(araclar.IHALESIZ) == set(araclar.ALIM_TURLERI)
+    assert not set(araclar.REKABETLI) & set(araclar.IHALESIZ)
+    import bulten                                                   # araç adları okuyucunun bildiği tam başlıklar olmalı
+    assert set(araclar.ALIM_TURLERI) - {araclar.ESKI_MUNFERIT} <= bulten.BILINEN
+    assert set(araclar.ASIL_ILANLAR) | set(araclar.DEGISIKLIK_ILANLARI) <= bulten.BILINEN
 
 
 def test_oran_ihalesiz_yok():
     assert araclar._oran(_satir(sozlesme_bedeli=90, yaklasik_maliyet=100)) == (None, "ihalesiz")   # aralıkta olsa da yok
-    assert araclar._oran(_satir(sozlesme_bedeli=90, yaklasik_maliyet=100,
-                                ilan_turu="ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME"))[0] == 0.9
+    for tur in ("ÇERÇEVE ANLAŞMA İHALESİ MÜNFERİT SÖZLEŞME SONUÇLARININ İLANI",
+                "13(b)/1 KAPSAMINDAKİ İHALE SONUÇLARININ İLANLARI"):
+        assert araclar._oran(_satir(sozlesme_bedeli=90, yaklasik_maliyet=100, ilan_turu=tur))[0] == 0.9
 
 
 def test_kendi_yaklasik_ihalesiz_bos():

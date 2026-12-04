@@ -64,6 +64,7 @@ alıntılı okuma.
 - Tam okunmuş aylar: Haziran 2024 – Kasım 2026, son bülten 2026-11-27 (`araclar.kapsam()` "Eksik aylar: yok").
 - Yaklaşık 327.265 sonuç ve 140.756 ilan kaydı (bu rakamın sayım tanımı bilinmiyor). Ham tablo sayımı (2026-11-30):
   sonuclar 465.011 satır / 223.073 farklı İKN; ilanlar 171.997 satır / 152.338 farklı İKN. 2024-06 öncesi kırıntı kayıt yok (`[0, 0, 0]`, 2026-11-29).
+  Bülten düzeltmesi sonrası (2026-12-04): sonuclar 464.874 / 223.034 İKN; ilanlar 172.217 / 152.512 İKN.
 - Denetim: 80 rastgele örneğin 80'i PDF ile uyuşuyor.
 - Sonuç ilanlarında il yazmıyor; il, ilandaki İKN ya da tek ilde görünen idare adından bulunuyor. İl bazlı sayılar alt sınır.
 - 2025-10'dan beri bazı idareler "Yaklaşık Maliyeti"ni PDF'te boş bırakıyor (okuyucu hatası değil).
@@ -226,9 +227,32 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
 ## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
-- SIRADAKİ İŞ (ÖNCELİKLİ, hattın ön koşulu): bülten okuyucu 5 bölüm başlığını tanımıyor (13(b)/1 KAPSAMINDAKİ ...
-  x4, KİK yazım hatası "İHLE İLANLARI"); binlerce kayıt yanlış ilan_turu, 61 dosyada 83 kayıt silinmiş, 13(b)/1 açık
-  ihaleler kullanıcıya görünmüyor. Teşhis + plan: specs/2026-12-04-bulten-bolum-duzeltme-design.md. UYGULANMADI.
+- BÜLTEN OKUYUCU DÜZELTMESİ YAPILDI (2026-12-04; spec specs/2026-12-04-bulten-bolum-duzeltme-design.md):
+  - Başlık = "N. BAŞLIK" (+ en çok 2 devam satırı, arada boş satır olabilir) + "N.1. ... BÜLTENİ" işareti; ilan_turu
+    KİK'in TAM başlığı (`bulten.BILINEN`, 26 başlık); `YAZIM_HATASI` ("İHLE"); tanınmayan -> "BİLİNMEYEN: ..." + red.
+  - İkinci ağ `bulten.bolum_denetimi`: her büyük harfli başlık adayı / her işaret tanınmış bir başlığa karşılık gelmeli
+    (bozuk ilk başlık + ARADA İLAN OLMADAN tanınan kopya kabul: "41.", "İLANLARI1.", "L İLANLARI", "Dizin1.").
+  - `kontrol_et`: kayıt yok, (ilan_turu, sira) tekrarı, bölümde sıra 1..n değil, bilinmeyen bölüm -> red.
+    `dosya_kontrol`: dosya adı (tür, _SONUC) içerikle aynı mı + ikinci ağ. Bülten ilan/sonuç türü BÖLÜMLERDEN okunur
+    (KİK 03.06.2025 MAL ilan bülteninin sayfa başlıkları yanlışlıkla "Sonuç İlanları" diyordu).
+  - `veri.dosyayi_yaz` ve `dosyayi_yeniden_yaz` (tek işlem: grup sil + yaz + işaret): her (tarih, tür) grubunda
+    okunan = tabloda, değilse geri alma. Kalıcı araç `bulten_yeniden_oku.py tara|plan|uygula --onay`.
+  - Uygulandı: yedek `yedekler/bulten_once_13b_20261204.dump` (git dışı, geri yükleyip doğrulandı); 351 dosya yeniden
+    yazıldı, 83 kayıp kayıt geri geldi, 2.841 "çerçeve iptal" -> 13(b)/1 ihale ilanı, 3.949 kesik "münferit" -> 13(b)/1
+    ihale sonucu, 03.06.2025 Mal 137 ilan sonuclar'dan ilanlar'a. islenen_dosyalar toplamı = tablo satırları (637.091).
+    13(b)/1 bölümü SADECE 2024-06..2024-08 bültenlerinde var (bugün açık 13(b)/1 ilanı yok).
+  - Bilinen PDF kusuru: BULTEN_02102024_HIZMET_SONUC sıra 326'nın İKN satırı PDF metninde yok (eskiden de okunmuyordu;
+    yeni kapı bu dosyayı reddeder, veritabanındaki eski hâli duruyor). Günlük hatta böyle dosya "elle bak" olur.
+  - Araçlar: `araclar.ALIM_TURLERI` tam adlar + 13(b)/1 ("İhale (13/b-1)", rekabetli) + `ESKI_MUNFERIT` (SQLite
+    arşivi eski kesik adı tutuyor, düşmesin); `acik_ihaleler` `ASIL_ILANLAR` / `DEGISIKLIK_ILANLARI` (13(b)/1 dahil).
+  - Testler: testler/test_bulten_bolum.py (PDF'li olanlar PDF yoksa atlanır). Alt ajanlar: inceleme 2 önemli + 3 küçük,
+    zorlayıcı 131 kontrol (4 önemli) -> düzeltildi. Çekirdek pytest 229/229 (iki kaynak K3/K4 hariç), API 133/133,
+    firma_testi, sql_tarayici 0, veri_testi 11/11 (~$0,02).
+  - AÇIK KARAR (Erdem'e sorulacak): K3 `veri_kanit_testi` / K4 `test_fark_avi` (PostgreSQL vs donmuş SQLite) yeniden
+    yazılan 351 dosyanın tarihlerinde FARK verir (beklenen). Öneri: emekliye ayır; alternatif: bu tarihleri dışla.
+  - Ertelenen: bulten_ozet/kalite/denetim sadece "İHALE İLANLARI"/"İHALE SONUÇLARININ İLANLARI" sayar; "çerçeve
+    anlaşma ilanı/sonucu" türleri (4+2 ilan, 0 sonuç) araçlarda görünmez (eskiden de); işaretsiz başlık ilk satırı önceki
+    bölüm adının önekiyse ikinci ağ susar (KİK'te işaret hep var; varsayımsal).
 - SUNUCU (2026-12-03): Veridyen gnCloud S-5 (4 çekirdek/8 GB/160 GB NVMe, Ubuntu 24.04, İstanbul MARS), aylık $33,09+KDV.
   Erişim: `ssh -p 35342 root@185.149.103.142` SADECE anahtarla (Erdem'in `~/.ssh/id_ed25519`; şifreyle SSH kapalı:
   /etc/ssh/sshd_config.d/99-guvenlik.conf + 50-cloud-init.conf'ta satır yorumda). ufw: yalnız 35342/80/443. Docker 29.10
@@ -252,7 +276,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
 - Test süresi: tam set ~40 dk (kanıt 20 dk + pytest/fark avı 29 dk). Geliştirmede hızlı set kullan, tam seti arka planda.
 - API omurgası main'de (PR #1). Bülten PostgreSQL taşıması main'de (PR #2, 2026-12-02). Gölge dönemi 2026-12-02'de
   erken kapatıldı (yukarıda "Veri" bölümü).
-- SIRA (Erdem, 2026-12-04): (1) bülten okuyucu düzeltmesi (13(b)/1) -> (2) uygulama + veriyi sunucuya taşı ->
+- SIRA (Erdem, 2026-12-04): (1) bülten okuyucu düzeltmesi (13(b)/1) YAPILDI -> (2) uygulama + veriyi sunucuya taşı ->
   (3) günlük hat (tasarımdaki inceleme soruları Erdem'e sorulacak) -> (4) Kurul kararları (izin gelirse / elle).
 - KURUL KARARLARI (2026-12-03): ücretsiz toplu kaynak YOK (ihale.gov.tr ekapv2'ye yönlendiriyor; açık veri/API yok;
   ticari: KİKARAR ~70 bin karar ücretli, Lexpera, Kazancı). İhalelere Yönelik Başvurular Hakkında Yönetmelik m.24/2:
@@ -538,7 +562,7 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
   Kurul'un iptal/düzeltici işlem sebebi saydığı çelişki ve aykırılıklar + şikayet süresi) sonra; henüz karar yok.
 
 ## Sıradaki işler (öncelik sırasıyla; Erdem'e sorarak seç)
-1. Bülten okuyucu düzeltmesi (13(b)/1 başlıkları; plan specs/2026-12-04-bulten-bolum-duzeltme-design.md).
+1. (YAPILDI 2026-12-04) Bülten okuyucu düzeltmesi. Açık: K3/K4 kararı (Durum bölümü).
 2. Uygulama + veriyi Veridyen sunucusuna taşı (Docker compose; bülten 885 MB + mevzuat DB; günlük pg_dump yedeği
    sunucu dışına).
 3. Günlük güncelleme hattı (specs/2026-12-03-gunluk-hat-design.md; önce inceleme soruları Erdem'e).

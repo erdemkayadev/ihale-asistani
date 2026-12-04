@@ -54,7 +54,8 @@ p = firma.firma_profili("imicryl")
 assert p["durum"] == "profil", p
 yazimlar = list(firma.ad_tablosu()[p["anahtar"]]["adlar"])                  # firmanın bütün yazımları
 aylar = araclar.kapsam()["tam_aylar"]
-sql = (f"FROM sonuclar WHERE ilan_turu IN (?, ?) AND yuklenici IN ({','.join('?' * len(yazimlar))}) "
+sql = (f"FROM sonuclar WHERE ilan_turu IN ({','.join('?' * len(araclar.REKABETLI))}) "   # rekabetli türler
+       f"AND yuklenici IN ({','.join('?' * len(yazimlar))}) "
        f"AND substr(bulten_tarihi, 1, 7) IN ({','.join('?' * len(aylar))})")
 par = list(araclar.REKABETLI) + yazimlar + aylar                           # ihale sayıları: ihale + çerçeve (ihalesiz ayrı)
 ikn = [r[0] for r in veri.sorgu("SELECT ikn " + sql + " /* sira: kume */", par)]   # sadece sayılır
