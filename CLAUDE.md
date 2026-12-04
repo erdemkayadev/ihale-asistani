@@ -226,6 +226,16 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
 ## Durum (2026-12-02 gece) — YENİ OTURUM BURADAN BAŞLASIN
+- SIRADAKİ İŞ (ÖNCELİKLİ, hattın ön koşulu): bülten okuyucu 5 bölüm başlığını tanımıyor (13(b)/1 KAPSAMINDAKİ ...
+  x4, KİK yazım hatası "İHLE İLANLARI"); binlerce kayıt yanlış ilan_turu, 61 dosyada 83 kayıt silinmiş, 13(b)/1 açık
+  ihaleler kullanıcıya görünmüyor. Teşhis + plan: specs/2026-12-04-bulten-bolum-duzeltme-design.md. UYGULANMADI.
+- SUNUCU (2026-12-03): Veridyen gnCloud S-5 (4 çekirdek/8 GB/160 GB NVMe, Ubuntu 24.04, İstanbul MARS), aylık $33,09+KDV.
+  Erişim: `ssh -p 35342 root@185.149.103.142` SADECE anahtarla (Erdem'in `~/.ssh/id_ed25519`; şifreyle SSH kapalı:
+  /etc/ssh/sshd_config.d/99-guvenlik.conf + 50-cloud-init.conf'ta satır yorumda). ufw: yalnız 35342/80/443. Docker 29.10
+  + Compose kurulu. Dışarı SMTP 25/587/465 AÇIK (test edildi). Panel konsolu root şifresiyle acil giriş (Erdem ayarlayacak).
+  Uygulama/veri HENÜZ TAŞINMADI. Günlük hat tasarımı: specs/2026-12-03-gunluk-hat-design.md (inceleme soruları
+  cevaplanmadı: tatil/bülten yok ayrımı, mevzuat tarama sıklığı, .doc çevirisi sunucuda yok, maliyet kapısında yarım
+  dizin, özet e-postası her gün mü, kural_surumu nerede, aralık tür bazında, TZ, _bulten_yok.json kalıcı birim).
 - İHALESİZ ALIMLAR (dal `ihalesiz-alimlar`, spec/plan 2026-12-02-ihalesiz-alimlar): istisna 132.903 (çoğu DMO ilaç/tıbbi
   sarf, 4734/3-g), kapsam dışı 1.256, çerçeve münferit 3.949 kayıt artık araçlarda. Kurallar (bozma): oran/indirim/teklif
   SADECE ihale + çerçeveden (`araclar.REKABETLI`); ihalesiz satırda oran ve yaklaşık maliyet YOK (DMO'da YM tüm işin);
