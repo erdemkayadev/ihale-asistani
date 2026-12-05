@@ -43,7 +43,7 @@ def belgeleri_yaz(db, sinir=None):
     dokler = [d for b in mh.guncel_belgeler(katalog) for d in mh.dokumanlar(b)]
     yerel = mh.yerel_belgeler()                                     # elle konan R katsayısı kararı
     yerel_idler = {d["id"] for d in yerel}                          # eski yıl kapatması sadece bunlara
-    dokler += yerel
+    dokler += yerel + mh.ekap_notlari() + mh.teknoloji_listesi() + mh.gerekce_belgeleri()   # + notlar, liste, gerekçeler
     yeni_b = yeni_p = 0
     for d in dokler[:sinir] if sinir else dokler:
         parcalar = mh.parcala(d["metin"], d)

@@ -1,5 +1,5 @@
 # ihale-asistani — proje notları (Claude Code için)
-Son güncelleme: 2026-12-04. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
+Son güncelleme: 2026-12-05. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
 
 ## Kullanıcı ve çalışma kuralları
 - Kullanıcı: Erdem. Türkçe, kısa ve doğrudan yaz. Kodu sen yaz; kodda her satıra kısa Türkçe açıklama yorumu koy.
@@ -227,6 +227,32 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   belge yükleme maliyet sınırına bakmaz; mesaj listesi ?sonra= yoksa en eski 50 (sonraki bilgisi yok); silinmiş
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
+
+## Mevzuat ekleri (2026-12-05): EKAP notları, teknoloji listesi, kanun gerekçeleri
+- Yeni mevzuat_belge.tur değerleri (mevzuat_hazirla.py okur, mevzuat_yukle.py yükler; parçalama/etiket türe göre):
+  - 'not' = `docs/ekap_notlari.docx` (git'te): KİK EKAP kılavuzlarından KENDİ CÜMLELERİMİZLE 22 not, her notta "Kaynak: KİK
+    … kılavuzu (tarih)". TELİF: kılavuz metni birebir saklanmaz/kopyalanmaz (kılavuzlar yasaklıyor; Erdem onayı). Etiket
+    "KİK kılavuzlarından derleme, <derleme tarihi>"; yürürlük = docx'teki "Derleme tarihi". Docx değişince yükle.
+  - 'liste' = Orta ve Yüksek Teknolojili Sanayi Ürünleri Listesi (`belgeler/mevzuat/teknoloji_listesi/liste.pdf` +
+    bilgi.json, git dışı; dosya tarihi 13.01.2023, KİK'te GÜNCELLİĞİ TEYİT EDİLMEDİ — Erdem bakacak). 3142 satır, sıra
+    bitişik değilse yüklenmez. Arama: `mevzuat.liste_sorusu_mu` (yerli…avantaj / fiyat avantajı / yüksek teknoloji /
+    teknoloji listesi / cpv); sorulan CPV (noktalı yazım dahil) en başa, ürün adı eşleşmesi asıl maddelerden sonra,
+    en çok 3 liste parçası + Kanun 63 dayanağı her zaman. Not kodla eklenir (dosya tarihi + "bulunamaması listede
+    olmadığı anlamına gelmez, CPV ile kontrol"; ürün bulunamazsa tarihsiz not).
+  - 'gerekce' = 4734/4735 gerekçeli metinleri (belgeler/mevzuat/metin/kanun_473x_Gerekceli__0.txt). Paragraf maddesine
+    bağlanır ("(4734/33)", 3 haneli KHK "(678/31)", "(4734/Geçici md.4)", işaretsiz "Gerekçe madde 9"); kanun madde
+    metni alınmaz. SADECE `gerekce_sorusu_mu` (neden / niye / niçin / gerekçesi / mantığı / amacı ne / hangi nedenle /
+    sebebi ne; "gerekçeli karar", "neden olur", "mücbir sebep", "amacıyla" DEĞİL) sorularında aranır.
+- Yönlendirme (bozma): kural motoru HER ZAMAN önce; "neden" sorusunda kural cevap verdiyse model ayrıca çağrılır ve
+  SADECE kanun gerekçesine dayanan açıklaması "**Gerekçe:**" başlığıyla kural cevabının arkasına eklenir
+  (`_gerekce_ekle_cevaba`; SON_NOT bir kez). Gerekçedeki oran/tutar sayı doğrulamasında KAYNAK SAYILMAZ (4734/43
+  gerekçesi taslaktaki %10'u söylüyor); modele de "sayıları madde metninden ver" notu gider. GEREKCE_NOTU kodla eklenir.
+- İş deneyimi tetiğine "geçersiz / kabul edilmedi / reddedildi" eklendi (önceden model yoluna düşüyordu).
+- Testler: testler/test_ekap_notlari.py, test_teknoloji_listesi.py, test_gerekce.py (ücretsiz; DB ve metin dosyası
+  yoksa atlanır). Alt ajanlar: zorlayıcı (61 soru, sahte vektörle 27 -> 46; kalan N grubu sahte vektörden, gerçek
+  vektörle notlar bulunuyor; K grubunda harness modeli çağırınca "model" yazıyor, cevap kuralda) + inceleme (K1 yönlendirme,
+  K2 eski oran, liste tetiği, kayıp gerekçeler, docx tarihleri) -> düzeltildi.
+- Eksik: Doğrudan Temin Tebliği (2026) mevzuat DB'de YOK.
 
 ## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
 - BÜLTEN OKUYUCU DÜZELTMESİ YAPILDI (2026-12-04; spec specs/2026-12-04-bulten-bolum-duzeltme-design.md):

@@ -91,7 +91,8 @@ def _vektor(metin):
 SECIM = """SELECT p.id, p.belge_id, b.ad, p.madde, p.fikra, p.bolum, p.metin, p.atiflar, b.is_turu, b.tur,
                   b.yururluk_bas, b.rg_tarih, b.rg_sayi, b.kaynak_url, p.sira, b.guncel
            FROM mevzuat_parca p JOIN mevzuat_belge b ON b.id = p.belge_id"""
-SUZGEC = "b.is_turu = ANY(%(turler)s) AND b.yururluk_bas <= %(tarih)s AND (b.yururluk_son IS NULL OR b.yururluk_son > %(tarih)s)"
+SUZGEC = ("b.is_turu = ANY(%(turler)s) AND b.yururluk_bas <= %(tarih)s AND (b.yururluk_son IS NULL OR b.yururluk_son > %(tarih)s)"
+          " AND (b.tur <> 'gerekce' OR %(gerekce)s)")              # kanun gerekçeleri sadece "neden" sorusunda
 ALANLAR = ["id", "belge_id", "ad", "madde", "fikra", "bolum", "metin", "atiflar", "is_turu", "tur", "yururluk_bas",
            "rg_tarih", "rg_sayi", "kaynak_url", "sira", "guncel"]
 
@@ -113,6 +114,71 @@ def _kok(kelime):
     return kelime[:5]
 
 
+LISTE_SORUSU = re.compile(r"\byerli\b.{0,60}?avantaj|fiyat avantaj|yuksek teknoloji|teknolojili sanayi|"
+                          r"teknoloji listesi|\bcpv\b")             # sade metinde: teknoloji listesi sorusu
+CPV_NOKTALI = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\b")   # "48.82.00.00" yazımı
+CPV_NO = re.compile(r"\b(\d{7,8})\b")                               # CPV kodu (Excel'de baştaki 0 düşmüş olabilir)
+LISTE_DOLGU = ("yerli", "teklif", "eden", "fiyat", "avantaj", "zorunlu", "yuzde", "liste", "teknoloj", "yuksek", "orta",
+               "sanayi", "urun", "alim", "aliyor", "alaca", "verme", "veril", "kodlu", "cpv", "ihale", "nedir", "hangi",
+               "icin", "gerek", "uygula", "lazim", "acaba", "midir", "mudur", "kapsam", "dahil", "girer", "gecer", "olan",
+               "olarak", "saglan", "mecbur", "uyarin", "kanun", "belge", "deneyim", "nere", "alin",
+               "isten", "nasil", "kac")                             # sade önekler
+MAL_KELIMESI = {"mal", "mali", "malin", "malina", "malini", "mallar", "mallari", "var", "mi", "mu", "ve", "ile", "bu",
+                "orta", "madde", "maddesi", "durum", "durumu", "esya", "esyasi", "bilgi", "bilgisi", "bilgiyi"}   # tam kelime (önek değil: "ortam" kalsın)
+LISTE_EN_COK = 3                                                    # bir cevapta en çok liste parçası (kanun yer bulsun)
+_LISTE = {}                                                         # süreç önbelleği: (tarih, iş türleri) -> liste parçaları
+
+
+def _benzer(a, b):
+    """Türkçe harfsiz iki kelime aynı kökten mi: ortak önek >= max(4, kısa kelime - 3) ('makinesi' ~ 'makineleri')."""
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return n >= max(4, min(len(a), len(b)) - 3)
+
+
+def liste_sorusu_mu(soru):
+    """Yerli malı fiyat avantajı / yüksek teknoloji listesi / CPV sorusu mu (sade metinde)?"""
+    return bool(LISTE_SORUSU.search(kurallar.sade(rag._kucuk(soru or ""))))
+
+
+def _liste_eslesen(db, soru, param, en_cok=2):
+    """Teknoloji listesi sorusunda listeden doğrudan parça. Döner: (CPV kodunun geçtiği parçalar, ürün kelimeleri en çok
+    eşleşen satırların parçaları + Kanun 63 dayanağı). Liste sorusu değilse ([], [])."""
+    s = CPV_NOKTALI.sub(r"\1\2\3\4", kurallar.sade(rag._kucuk(soru)))   # Türkçe harfsiz ("sivisi" = "sıvısı"); 48.82.00.00 -> 48820000
+    if not LISTE_SORUSU.search(s):
+        return [], []
+    anahtar = (param["tarih"], tuple(param["turler"]))
+    if anahtar not in _LISTE:                                       # 86 parça, süreç boyunca bir kez okunur
+        _LISTE[anahtar] = _satirlar(db, f"{SECIM} WHERE {SUZGEC} AND b.tur = 'liste' ORDER BY p.sira", param)
+    parcalar = _LISTE[anahtar]
+    dayanak = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.tur = 'kanun' AND b.ad LIKE '4734%%' AND p.madde = '63'
+                               AND p.metin LIKE %(t)s ORDER BY p.sira LIMIT 1""", {**param, "t": "%teknolojili sanayi%"})
+    if not parcalar:                                                # liste yüklü değil: sadece kanun dayanağı
+        return [], dayanak
+    kodlu = []
+    for kod in CPV_NO.findall(s):                                   # "48820000", "9211600"
+        kodlu += [p for p in parcalar if f"CPV {kod.zfill(8)} – " in p["metin"] and p not in kodlu][:1]
+    bulunan = list(kodlu)
+    kelimeler = [k for k in re.findall(r"[a-z]{3,}", s)
+                 if k not in MAL_KELIMESI and not any(k.startswith(d) for d in LISTE_DOLGU)]   # ürün kelimeleri
+    if kelimeler:
+        puanli = []                                                 # (satırdaki eşleşen kelime sayısı, parça sırası)
+        for i, p in enumerate(parcalar):
+            for satir in p["metin"].split("\n")[1:]:                # ilk satır başlık
+                ad = re.findall(r"[a-z]{3,}", kurallar.sade(rag._kucuk(satir.split(" – ", 2)[-1])))   # kalem adı
+                puan = sum(1 for k in kelimeler if any(_benzer(k, a) for a in ad))
+                if puan:
+                    puanli.append((-puan, i))
+        for _, i in sorted(puanli):                                 # en çok kelime eşleşen satırın parçası önce
+            if len(bulunan) >= en_cok + 1:
+                break
+            if parcalar[i] not in bulunan:
+                bulunan.append(parcalar[i])
+    bulunan = bulunan[:en_cok + 1]
+    return bulunan[:len(kodlu)], bulunan[len(kodlu):] + dayanak     # Kanun 63 (%15 zorunluluğu) her liste sorusunda
+
+
 def _baslik_eslesen(db, soru, param, en_cok=2):
     """Soru, en az iki kelimelik bir MADDE BAŞLIĞINI tamamen kapsıyorsa o maddenin ilk parçası (ekler hariç; önce kanun,
     sonra yönetmelik, tebliğ). Mevzuatta başlık en güçlü işarettir; kelime/anlam aramasında asıl kural boğulmasın."""
@@ -130,11 +196,30 @@ def _baslik_eslesen(db, soru, param, en_cok=2):
     return uyan[:en_cok]
 
 
+def _gerekce_ekle(db, sonuc, param, en_cok=3):
+    """İlk sıralardaki 4734/4735 maddelerinin gerekçe parçasını hemen arkalarına ekler (en çok `en_cok` madde)."""
+    yeni, sayi = [], 0
+    for i, s in enumerate(sonuc):
+        yeni.append(s)
+        kanun = re.match(r"kanun_(4734|4735)__", s["belge_id"])
+        if i < 5 and s["tur"] == "kanun" and kanun and s["madde"] and sayi < en_cok:
+            g = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.id = %(g)s AND p.madde = %(m)s ORDER BY p.sira LIMIT 1""",
+                          {**param, "g": f"gerekce_{kanun.group(1)}", "m": s["madde"]})
+            yeni += g
+            sayi += bool(g)
+    tekil = []
+    for s in yeni:                                                  # aynı parça iki kez olmasın (ilk yer korunur)
+        if s["id"] not in {x["id"] for x in tekil}:
+            tekil.append(s)
+    return tekil
+
+
 def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
     """Soruya en uygun en çok k parça. Süzgeç: iş türü (verildiyse o + ortak) ve tarih (o gün yürürlükteki metin).
     Sıra: sorudaki madde numarası (doğrudan) > vektör + kelime aramasının birleşimi > ilk sonuçların atıfları."""
     db = db or mevzuat_db.baglan()
-    param = {"turler": [is_turu, "ortak"] if is_turu else TURLER, "tarih": tarih or date.today()}
+    param = {"turler": [is_turu, "ortak"] if is_turu else TURLER, "tarih": tarih or date.today(),
+             "gerekce": gerekce_sorusu_mu(soru)}                 # "neden / gerekçesi / amacı ne" sorusu mu
     dogrudan = []
     for m in MADDE_NO.finditer(soru):                               # "10. madde", "madde 38"
         no = m.group(1) or m.group(2)
@@ -143,6 +228,8 @@ def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
         dogrudan += _satirlar(db, f"{SECIM} WHERE {SUZGEC} AND p.madde = %(no)s{ek} ORDER BY b.tur = 'ek', p.sira LIMIT 2",
                               {**param, "no": no, "kanun": f"kanun_{kanun.group(1)}__0" if kanun else None})
     dogrudan += _baslik_eslesen(db, soru, param)                    # "kesin teminat oranı" -> "Madde 43 - Kesin teminat"
+    kodlu, urun = _liste_eslesen(db, soru, param)                   # teknoloji listesi: sorulan CPV en başa,
+    dogrudan = kodlu + dogrudan + urun                              # ürün adı eşleşmesi asıl maddelerden sonra
     if PARASAL.search(rag._kucuk(soru)):                            # tutar sorusu: güncel Eşik Değerler Tebliği'nin
         dogrudan += _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.ad LIKE %(esik)s AND p.madde = '3'
                                      ORDER BY p.sira""", {**param, "esik": ESIK_BASLIGI + "%"})   # tutar maddesi her zaman
@@ -159,8 +246,11 @@ def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
             satir[s["id"]] = s
     sonuc = []
     for s in dogrudan + sorted(satir.values(), key=lambda s: -puan[s["id"]]):
-        if s["id"] not in {x["id"] for x in sonuc}:
+        if s["id"] not in {x["id"] for x in sonuc} and \
+                (s["tur"] != "liste" or sum(x["tur"] == "liste" for x in sonuc) < LISTE_EN_COK):   # liste taşmasın
             sonuc.append(s)
+    if param["gerekce"]:                                            # "neden" sorusu: üstteki kanun maddelerinin gerekçesi
+        sonuc = _gerekce_ekle(db, sonuc, param)
     ilk = sonuc[:max(1, k - 2)]                                     # 2 yer atıflara ayrılır
     for s in list(ilk):                                             # atıf takibi (bir kademe)
         for a in s["atiflar"][:2]:
@@ -253,6 +343,12 @@ def _tarih_yazi(t):
 def _metin_turu(p):
     """Etiketteki metin bilgisi: güncel kanun -> 'güncel metin' (değişiklikler işlenmiş; 2002 ilk yayın tarihi yanıltır);
     güncel yönetmelik/tebliğ -> 'güncel metin, yürürlük 09.05.2026'; eski sürüm (B) -> '15.03.2023 tarihli metin'."""
+    if p.get("tur") == "not":                                       # EKAP notu: mevzuat metni değil, derleme
+        return f"KİK kılavuzlarından derleme, {_tarih_yazi(p['yururluk_bas'])}"
+    if p.get("tur") == "gerekce":                                   # yasama gerekçesi: hüküm değil
+        return "kanun gerekçesi"
+    if p.get("tur") == "liste":                                     # teknoloji listesi: güncelliği teyitsiz, tarih açık
+        return f"KİK listesi, dosya tarihi {_tarih_yazi(p['yururluk_bas'])}"
     if p.get("guncel") and p.get("tur") == "kanun":
         return "güncel metin"
     if p.get("guncel"):
@@ -330,7 +426,8 @@ def yaziyla_sayilar(metin):
 def _dogrulanmayan_sayilar(metin, gecerli, soru):
     """Metindeki sayılardan alıntılarda ve soruda geçmeyenler (yıl, oran, tutar uydurmasın). Alıntıda yazıyla geçen
     sayı ('son beş yıl') rakamla yazılırsa ('5 yıl') doğrulanmış sayılır."""
-    izinli = " ".join([soru] + [g["alinti"] for g in gecerli])
+    izinli = " ".join([soru] + [g["alinti"] for g in gecerli if g.get("parca", {}).get("tur") != "gerekce"])   # gerekçedeki eski
+    # oran/tutar ("% 10" taslak oranı) bugünkü hüküm gibi gösterilmesin: sayı kaynağı sadece madde metni
     sade = lambda s: s.replace(".", "").replace(",", "")
     izin = {sade(x) for x in SAYI.findall(izinli)} | {str(x) for x in yaziyla_sayilar(izinli)}
     return [x for x in SAYI.findall(metin or "") if sade(x) not in izin]
@@ -388,6 +485,8 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         elif kural is None:
             kural = next((a for a in adaylar if a), None)           # devre dışı notu
     if kural and kural.get("cevap"):
+        if gerekce_sorusu_mu(metinler[0]):                          # "neden %6": önce kuralın sonucu, gerekçe arkasına
+            kural = _gerekce_ekle_cevaba(kural, _model_cevabi(soru, is_turu, tarih, bugun, db))
         return kural
     sonuc = _model_cevabi(soru, is_turu, tarih, bugun, db)
     if tur_notu:
@@ -410,6 +509,46 @@ def _birlestir(cevaplar):
             "kaynaklar": kaynaklar, "soru_sor": " ".join(sorular) or None, "kural": True}
 
 
+GEREKCE_YONU = re.compile(r"\b(neden(?!\s+ol)|niye|nicin|gerekce(?:si|sini|leri\w*)?|mantig\w*)\b|\bamaci\s+(?:ne|nedir)\b"
+                          r"|\bhangi nedenle\b|\bsebebi\s+(?:ne|nedir)\b")   # sade metinde ("gerekçeli karar", "neden olur",
+#                                                                     "mücbir sebep", "amacıyla" gerekçe sorusu DEĞİL)
+
+
+def gerekce_sorusu_mu(metin, bugun=None):
+    """Mesaj bir 'neden / gerekçesi / amacı ne' sorusu mu? (Kural motoru yine önce çalışır; gerekçe arkasına eklenir.)"""
+    return bool(GEREKCE_YONU.search(kurallar.sade(rag._kucuk(metin or ""))))
+
+
+def _gerekce_ekle_cevaba(kural, model):
+    """Kural cevabının arkasına modelin gerekçe açıklamasını ekler; model bir kanun gerekçesine dayanmadıysa kural aynen
+    döner (modelin hüküm cevabı kuralı tekrar etmesin / onunla çelişmesin). SON_NOT bir kez, en sonda."""
+    if not (model.get("bulundu") and any("kanun gerekçesi" in k["etiket"] for k in model["kaynaklar"])):
+        return kural
+    govde = kural["cevap"].replace("\n\n" + SON_NOT, "").replace(SON_NOT, "").strip()
+    ek = model["cevap"].replace("\n\n" + SON_NOT, "").replace(SON_NOT, "").strip()
+    kaynaklar = kural["kaynaklar"] + [k for k in model["kaynaklar"] if k not in kural["kaynaklar"]]
+    return {**kural, "cevap": f"{govde}\n\n---\n\n**Gerekçe:** {ek}\n\n{SON_NOT}", "kaynaklar": kaynaklar}
+
+
+GEREKCE_NOTU = ("Not: Kanun gerekçesi, maddenin kabul edildiği ya da değiştirildiği tarihteki yasama gerekçesidir; "
+                "yorumda yol gösterir, bağlayıcı olan maddenin kendisidir. Madde sonradan değişmiş olabilir.")
+
+
+LISTE_GENEL_NOTU = ("Not: Bir malın Orta ve Yüksek Teknolojili Sanayi Ürünleri Listesi'nde olup olmadığı, malın CPV "
+                    "koduyla KİK sitesindeki güncel listeden kontrol edilmelidir.")
+
+
+def liste_notu(parcalar, soru=""):
+    """Teknoloji listesi parçası modele gittiyse kodun eklediği sabit not (model 'listede yok' derse de kullanıcı bilsin).
+    Liste sorusunda ürün listede bulunamadıysa (parça yok) tarihsiz genel not."""
+    liste = [p for p in parcalar if p.get("tur") == "liste"]
+    if not liste:
+        return LISTE_GENEL_NOTU if liste_sorusu_mu(soru) else ""
+    return (f"Not: Orta ve Yüksek Teknolojili Sanayi Ürünleri Listesi'nin elimizdeki sürümü "
+            f"{_tarih_yazi(liste[0]['yururluk_bas'])} tarihli dosyadır; güncel liste KİK sitesinden teyit edilmelidir. "
+            "Bir malın burada bulunamaması listede olmadığı anlamına gelmeyebilir; kontrolü malın CPV koduyla yapın.")
+
+
 def _model_cevabi(soru, is_turu, tarih, bugun, db):
     """Alıntılı model cevabı (kural yolu dışındaki sorular)."""
     bos = {"bulundu": False, "cevap": "", "sonuc": None, "kaynaklar": [], "soru_sor": None}
@@ -423,10 +562,17 @@ def _model_cevabi(soru, is_turu, tarih, bugun, db):
                       "aşağıdaki bilgi GÜNCEL metne göredir ve o tarihte kural farklı olabilir.")
     if not parcalar:
         return {**bos, "cevap": BULUNAMADI + " " + SON_NOT}
+    lnot = [liste_notu(parcalar, soru)] if liste_notu(parcalar, soru) else []   # teknoloji listesi: güncellik + "bulunamadı ≠ yok"
+    if any(p.get("tur") == "gerekce" for p in parcalar):            # gerekçe hüküm değildir
+        lnot.append(GEREKCE_NOTU)
     gecmis_notu_ = ("\n\nNOT: Kullanıcı geçmiş bir tarihi soruyor ama elimizde sadece GÜNCEL metin var. Kuralı güncel "
                     "metne göre (şimdiki zamanla) anlat; 'o tarihte de böyleydi' ya da 'o tarihte geçerli oran …ydı' gibi "
                     "geçmişe dair hüküm verme (program kullanıcıya ayrıca uyarı gösteriyor).") if notlar else ""
-    girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}{gecmis_notu_}\n\nSORU: {soru}"
+    gerekce_notu_ = ("\n\nNOT: 'kanun gerekçesi' parçaları maddenin ilk kabul ya da değişiklik tarihindeki yasama "
+                     "gerekçesidir; içlerindeki oran, tutar ve süreler bugün geçerli olmayabilir. Oran, tutar ve süreyi SADECE "
+                     "madde metninden ver; gerekçeyi yalnızca 'neden' sorusunu açıklamak için kullan."
+                     ) if any(p.get("tur") == "gerekce" for p in parcalar) else ""
+    girdi = f"MEVZUAT PARÇALARI:\n{_girdi(parcalar)}{gecmis_notu_}{gerekce_notu_}\n\nSORU: {soru}"
     model = os.getenv("MODEL")
     sonuc = _eksik_bilgi_suz(_json_iste(TALIMAT, girdi, CEVAP_SEMASI, "mevzuat_cevabi", model=model))
     gecerli, gecersiz = _dogrula(sonuc["dayanaklar"], parcalar)
@@ -445,18 +591,18 @@ def _model_cevabi(soru, is_turu, tarih, bugun, db):
         aciklama = ic_terim_temizle(sonuc["cevap"]) if gecerli else ""
         if aciklama and _dogrulanmayan_sayilar(aciklama, gecerli, soru):
             aciklama = ""                                           # sayısı doğrulanamayan açıklama gösterilmez
-        return {**bos, "cevap": "\n\n".join(x for x in (aciklama, sonuc["eksik_bilgi"], SON_NOT if gecerli else "") if x),
+        return {**bos, "cevap": "\n\n".join(x for x in (aciklama, sonuc["eksik_bilgi"], *lnot, SON_NOT if gecerli else "") if x),
                 "soru_sor": sonuc["eksik_bilgi"],
                 "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
     if not gecerli:                                                 # doğrulanmış dayanak yok: uydurma yerine "bulamadım"
-        return {**bos, "cevap": " ".join([BULUNAMADI] + notlar + [SON_NOT])}
+        return {**bos, "cevap": " ".join([BULUNAMADI] + notlar + lnot + [SON_NOT])}
     sonuc["cevap"] = ic_terim_temizle(sonuc["cevap"]) or "İlgili mevzuat hükümleri aşağıda alıntılandı."
     sonuc["sonuc"] = (ic_terim_temizle(sonuc["sonuc"]) or None) if sonuc["sonuc"] else None   # iç terimli sonuç cümlesi atılır
     cevap_metni = sonuc["cevap"] if not _dogrulanmayan_sayilar(sonuc["cevap"], gecerli, soru) else \
         "İlgili mevzuat hükümleri aşağıda alıntılandı."              # sayısı doğrulanamayan açıklama gösterilmez
     sonuc_cumlesi = sonuc["sonuc"] if sonuc["sonuc"] and not _dogrulanmayan_sayilar(sonuc["sonuc"], gecerli, soru) else None
     parcalar_ = [cevap_metni] + ([f"**Sonuç:** {sonuc_cumlesi}"] if sonuc_cumlesi else [])
-    parcalar_ += notlar + [SON_NOT]                                 # metnin türü/tarihi her alıntının etiketinde (tekrar yok)
+    parcalar_ += notlar + lnot + [SON_NOT]                          # metnin türü/tarihi her alıntının etiketinde (tekrar yok)
     return {"bulundu": True, "cevap": "\n\n".join(parcalar_), "sonuc": sonuc_cumlesi, "soru_sor": None,
             "kaynaklar": [{"etiket": etiket(g["parca"]), "alinti": g["alinti"]} for g in gecerli]}
 
@@ -465,8 +611,8 @@ def _model_cevabi(soru, is_turu, tarih, bugun, db):
 
 ISD_KONU = re.compile(r"iş deneyim|iş bitirme|iş durum belgesi")      # iş deneyimi zaman şartı sorusu
 ISD_KONU_GUNLUK = re.compile(r"(?:işin|işinin|işimizin|işimin)\s+(?:iş\s+)?belge|bitirdiğ\w*\s+\w+\s+işin")   # "temizlik işinin belgesi"
-ISD_DURUM = re.compile(r"geçerli|kullan|sayıl|geçer mi|olur mu|uygun mu|eski|kaç yıl|yeterli|koyabilir|girebilir|"
-                       r"sunabilir|işe yarar")
+ISD_DURUM = re.compile(r"geçerli|geçersiz|kullan|sayıl|geçer mi|olur mu|uygun mu|eski|kaç yıl|yeterli|koyabilir|"
+                       r"girebilir|sunabilir|işe yarar|kabul edilme|kabul etme|reddedil")   # "neden kabul edilmedi" de durum sorusu
 ISD_KAPSAM_DISI = re.compile(r"teknolojik ürün")                   # kendi geçerlilik kuralı var: bu hesap uygulanmaz
 ISD_EK_KONU = {"iş ortaklığı": r"iş ortaklığı|ortak girişim|pilot ortak|konsorsiyum", "alt yüklenici": r"alt yüklenici",
                "tutar": r"tutar|güncelle|yüzde|oran", "benzer iş": r"benzer iş"}   # süre hesabı yapılır, bu kısım ayrıca

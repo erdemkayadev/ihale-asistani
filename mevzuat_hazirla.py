@@ -220,6 +220,178 @@ def yerel_belgeler(bugun=None):
              "kaynak_url": bilgi["kaynak_url"], "metin": metin}]
 
 
+NOT_DOSYA = Path("docs/ekap_notlari.docx")                          # KİK kılavuzlarından kendi cümlelerimizle notlar (git'te)
+NOT_ZINCIR = "EKAP Uygulama Notları"                                # sürüm zinciri anahtarı
+NOT_AD = "EKAP Uygulama Notları (KİK kullanım kılavuzlarından derleme; mevzuat değildir)"   # ekran adı
+NOT_BASLIK = re.compile(r"(?m)^Not (\d+) – (.+)$")                  # "Not 7 – Başlık" satırı
+NOT_TARIH = re.compile(r"Derleme tarihi:\s*(\d{2})\.(\d{2})\.(\d{4})")   # giriş paragrafındaki tarih
+
+
+def ekap_notlari():
+    """docs/ekap_notlari.docx -> tek belge (dokumanlar() ile aynı anahtarlar, tur='not'). Dosya yok/bozuksa boş liste."""
+    import mevzuat_indir                                            # docx metin çıkarıcı (geç içe aktarma)
+    try:
+        metin = mevzuat_indir._metin(NOT_DOSYA.read_bytes(), ".docx")   # paragraflar satır satır
+        metin = OZEL_BOSLUK.sub(" ", metin)                         # bölünmez boşluk temizliği
+        g, a, y = NOT_TARIH.search(metin).groups()                  # derleme tarihi yoksa hata -> yüklenmez
+        if len(NOT_BASLIK.findall(metin)) < 1:                      # hiç not yok: bozuk dosya
+            raise ValueError("not başlığı yok")
+    except Exception as e:                                          # notlar yüklenmez, mevzuat yüklemesi sürer
+        print(f"[notlar] atlandı: {e!r}")
+        return []
+    return [{"id": "ekap_notlari", "ust_id": "ekap_notlari", "zincir": NOT_ZINCIR, "dosya": NOT_DOSYA.name, "ek": False,
+             "ad": NOT_AD, "metin_adi": NOT_AD, "tur": "not", "is_turu": "ortak", "yururluk": date(int(y), int(a), int(g)),
+             "rg_tarih": None, "rg_sayi": None, "kaynak_url": "https://www.kik.gov.tr", "metin": metin}]
+
+
+def _not_parcalari(metin, dok):
+    """EKAP notları: her 'Not N – Başlık' tek parça (madde numarası YOK: mevzuat maddesi gibi etiketlenmez)."""
+    es = list(NOT_BASLIK.finditer(metin))
+    parcalar = []
+    for i, e in enumerate(es):
+        govde = metin[e.end():es[i + 1].start() if i + 1 < len(es) else len(metin)].strip()   # sonraki nota kadar
+        bolum = f"Not {e.group(1)} – {e.group(2).strip()}"           # etikette görünen ad
+        parcalar.append({"madde": "", "fikra": "", "bolum": bolum, "metin": f"{dok['metin_adi']} - {bolum}\n{govde}",
+                         "atiflar": atiflar(govde)})
+    return parcalar
+
+
+LISTE_KLASOR = Path("belgeler/mevzuat/teknoloji_listesi")           # liste.pdf + bilgi.json (git dışı)
+LISTE_SATIR = re.compile(r"^(\d+) (\d{7,8}) (Orta Yüksek Teknoloji|Yüksek Teknoloji) (.+)$")   # "3130 48820000 Yüksek Teknoloji Sunucular"
+LISTE_GRUP = 40                                                     # bir parçada en çok satır
+
+
+def liste_satirlari(metin):
+    """Liste metni -> [{sira, cpv (8 hane), sinif, ad}]. Satır başı olmayan satır önceki kalemin adının devamıdır."""
+    satirlar = []
+    for satir in metin.splitlines():
+        s = satir.strip()
+        e = LISTE_SATIR.match(s)
+        if e:
+            satirlar.append({"sira": int(e.group(1)), "cpv": e.group(2).zfill(8), "sinif": e.group(3),
+                             "ad": e.group(4).strip()})             # CPV baştaki sıfırı Excel'de düşmüş: geri konur
+        elif satirlar and s and not s.startswith("SIRA") and s != s.upper():   # sarılmış kalem adı (BÜYÜK harfli sayfa başlığı değil)
+            satirlar[-1]["ad"] += " " + s
+    return satirlar
+
+
+def teknoloji_listesi():
+    """Orta ve Yüksek Teknolojili Sanayi Ürünleri Listesi (Kanun 63) -> tek belge, tur='liste'. Yok/bozuksa boş liste.
+    Satır sırası bitişik değilse (satır kaybı) yüklenmez."""
+    import mevzuat_indir                                            # PDF metin çıkarıcı (geç içe aktarma)
+    try:
+        bilgi = json.loads((LISTE_KLASOR / "bilgi.json").read_text(encoding="utf-8"))   # ad, dosya_tarihi, kaynak_url
+        metin = mevzuat_indir._metin((LISTE_KLASOR / "liste.pdf").read_bytes(), ".pdf")
+        satirlar = liste_satirlari(metin)
+        if not satirlar or [s["sira"] for s in satirlar] != list(range(1, len(satirlar) + 1)):
+            raise ValueError("liste satırları eksik ya da sırasız")
+        tarih = date.fromisoformat(bilgi["dosya_tarihi"])
+    except Exception as e:                                          # liste yüklenmez, mevzuat yüklemesi sürer
+        print(f"[liste] atlandı: {e!r}")
+        return []
+    return [{"id": "teknoloji_listesi", "ust_id": "teknoloji_listesi", "zincir": bilgi["ad"], "dosya": "liste.pdf",
+             "ek": False, "ad": bilgi["ad"], "metin_adi": bilgi["ad"], "tur": "liste", "is_turu": "mal",
+             "yururluk": tarih, "rg_tarih": None, "rg_sayi": None, "kaynak_url": bilgi["kaynak_url"], "metin": metin}]
+
+
+def _liste_parcalari(metin, dok):
+    """Liste: CPV sırasına göre LISTE_GRUP satırlık parçalar; her satır 'CPV 48820000 – Yüksek Teknoloji – Sunucular'."""
+    satirlar = sorted(liste_satirlari(metin), key=lambda s: (s["cpv"], s["sira"]))   # yakın kodlar aynı parçada
+    gruplar, grup, boy = [], [], 0
+    for s in satirlar:                                              # en çok LISTE_GRUP satır ve EN_UZUN karakter
+        n = len(s["ad"]) + 40
+        if grup and (len(grup) >= LISTE_GRUP or boy + n > EN_UZUN):
+            gruplar.append(grup); grup, boy = [], 0
+        grup.append(s); boy += n
+    if grup:
+        gruplar.append(grup)
+    parcalar = []
+    for grup in gruplar:
+        bolum = f"CPV {grup[0]['cpv']}–{grup[-1]['cpv']}"            # etikette görünen aralık
+        govde = "\n".join(f"CPV {s['cpv']} – {s['sinif']} – {s['ad']}" for s in grup)
+        parcalar.append({"madde": "", "fikra": "", "bolum": bolum,
+                         "metin": f"{dok['metin_adi']} - {bolum}\n{govde}", "atiflar": []})
+    return parcalar
+
+
+GEREKCE_KANUN = {"4734": "4734 sayılı Kamu İhale Kanunu", "4735": "4735 sayılı Kamu İhale Sözleşmeleri Kanunu"}
+GEREKCE_BASLIK = re.compile(r"(?m)^[ \t]*(EK MADDE|GEÇİCİ MADDE|Ek Madde|Geçici Madde|MADDE|Madde)\s*(\d+)\s*[-–]")   # kanun maddesi
+GEREKCE_ISARET = re.compile(r"(?m)^[ \t]*(?:\(\s*(\d{3,4})\s*/\s*(?:Geçici\s+md\.\s*)?(\d+)\s*\)"
+                            r"|(?=Gerekçe\s+(?:(?:geçici|ek)\s+)?madde\s+\d+))[ \t]*")   # "(4734/33)", "(678/31)",
+# "(4734/Geçici md.4)" ya da işaretsiz "Gerekçe madde 9." satırı: gerekçe paragrafı başı (madde hedefi metinden okunur)
+GEREKCE_HEDEF = [re.compile(r"^Gerekçe\s+(?:(geçici|ek)\s+)?madde\s+(\d+)", re.IGNORECASE),   # asıl gerekçe
+                 re.compile(rf"^(?:(geçici|ek)\s+)?(\d+)\s*['’]?\s*{SIRA}\s+madde", re.IGNORECASE),   # "22 nci maddede"
+                 re.compile(rf"eklenen\s+(?:(geçici|ek)\s+)?(\d+)\s*['’]?\s*{SIRA}?\s*madde", re.IGNORECASE)]   # "eklenen geçici 6 ncı madde"
+
+
+def _gerekce_madde(tur_, no):
+    """('GEÇİCİ MADDE' / 'geçici' / 'Ek' / '', 4) -> 'Geçici 4' / 'Ek 4' / '4' (kanun parçalarıyla aynı biçim)."""
+    t = rag._kucuk(tur_ or "")
+    on = "Geçici " if t.startswith("geçici") else "Ek " if t.startswith("ek") else ""
+    return f"{on}{int(no)}"
+
+
+def gerekce_belgeleri():
+    """4734 / 4735 gerekçeli metinlerinden (KİK, belgeler/mevzuat/metin) gerekçe belgeleri, tur='gerekce'.
+    Metin dosyası yoksa o kanun atlanır."""
+    sonuc = []
+    for kanun, ad in GEREKCE_KANUN.items():
+        yol = METIN / f"kanun_{kanun}_Gerekceli__0.txt"
+        try:
+            bas, govde = yol.read_text(encoding="utf-8").split("=" * 60, 1)   # mevzuat_indir başlığı / metin
+            kaynak = re.search(r"(?m)^KAYNAK:\s*(\S+)", bas).group(1)
+            if len(GEREKCE_ISARET.findall(govde)) < 10:              # bozuk / boş metin
+                raise ValueError("gerekçe paragrafı yok")
+        except Exception as e:
+            print(f"[gerekçe] {kanun} atlandı: {e!r}")
+            continue
+        sonuc.append({"id": f"gerekce_{kanun}", "ust_id": f"gerekce_{kanun}", "zincir": f"{ad} Gerekçesi",
+                      "dosya": yol.name, "ek": False, "ad": f"{ad} – Gerekçe", "metin_adi": f"{ad} – Gerekçe",
+                      "tur": "gerekce", "is_turu": "ortak", "yururluk": date(2002, 1, 22), "rg_tarih": "22.01.2002",
+                      "rg_sayi": "24648", "kaynak_url": kaynak, "metin": OZEL_BOSLUK.sub(" ", govde)})
+    return sonuc
+
+
+def _gerekce_parcalari(metin, dok):
+    """Gerekçe paragrafları (işaretten sonraki başlığa/işarete kadar) maddesine bağlanır: önce paragrafın kendi ifadesi
+    ('Gerekçe madde 33', 'Geçici 4 üncü maddeye', 'eklenen geçici 19 uncu madde'), yoksa önündeki kanun maddesi.
+    Kanun madde metni ALINMAZ (asıl kanun parçalarıyla yarışmasın). Madde 1'den önceki metin 'Genel gerekçe'."""
+    olaylar = sorted([(e.start(), "b", _gerekce_madde(e.group(1) if "madde" != rag._kucuk(e.group(1)) else "", e.group(2)))
+                      for e in GEREKCE_BASLIK.finditer(metin)] + [(e.start(), "i", e) for e in GEREKCE_ISARET.finditer(metin)],
+                     key=lambda x: x[0])
+    gruplar, son = {}, None                                         # madde -> paragraflar (sıra korunur)
+    ilk = olaylar[0][0] if olaylar else len(metin)
+    genel = metin[:ilk].strip()                                     # genel gerekçe (4734'te var)
+    if len(genel) > 200:
+        gruplar["Genel gerekçe"] = [genel]
+    for i, (yer, tur_, x) in enumerate(olaylar):
+        if tur_ == "b":
+            son = x
+            continue
+        bitis = olaylar[i + 1][0] if i + 1 < len(olaylar) else len(metin)
+        govde = metin[yer:bitis].strip()
+        if i + 1 < len(olaylar) and olaylar[i + 1][1] == "b" and "\n" in govde:   # sonraki maddenin başlık satırı yapışmasın
+            ust, son_satir = govde.rsplit("\n", 1)
+            if len(son_satir.strip()) < 100 and not re.search(r"[.:;)…]\s*$", son_satir):
+                govde = ust.rstrip()
+        icerik = metin[x.end():bitis]
+        hedef = None
+        for j, kalip in enumerate(GEREKCE_HEDEF):
+            e = kalip.search(icerik[:300]) if j == 2 else kalip.match(icerik)
+            if e:
+                hedef = _gerekce_madde(e.group(1), e.group(2))
+                break
+        gruplar.setdefault(hedef or son or "Genel gerekçe", []).append(govde)
+    parcalar = []
+    for madde, paragraflar in gruplar.items():
+        no = "" if madde == "Genel gerekçe" else madde
+        bolum = "Genel gerekçe" if not no else "Gerekçe"
+        for p in _paketle("\n".join(paragraflar)):
+            ust = f"{dok['metin_adi']} - " + (f"Madde {no}" if no else bolum)
+            parcalar.append({"madde": no, "fikra": "", "bolum": bolum, "metin": f"{ust}\n{p}", "atiflar": []})
+    return parcalar
+
+
 def atiflar(metin):
     """Metindeki madde atıfları: '4734 sayılı Kanunun 38 inci maddesi' -> '4734:38'; 'bu Yönetmeliğin 63 üncü
     maddesi' -> '@:63' (aynı belge). Sıra korunur, tekrar yok."""
@@ -324,6 +496,12 @@ def _maddeler(metin):
 def parcala(metin, dok):
     """Metni madde / alt madde (Genel Tebliğ: '3.1.') / fıkra ('(2)') parçalarına böler; metin KAYBOLMAZ. Her parçanın
     başına belge adı ve madde başlığı eklenir (aramada bağlam kaybolmasın). Döner: [{madde, fikra, bolum, metin, atiflar}]."""
+    if dok.get("tur") == "not":                                     # EKAP notları: not başına bir parça
+        return _not_parcalari(metin, dok)
+    if dok.get("tur") == "liste":                                   # teknoloji listesi: CPV grupları
+        return _liste_parcalari(metin, dok)
+    if dok.get("tur") == "gerekce":                                 # kanun gerekçeleri: madde başına
+        return _gerekce_parcalari(metin, dok)
     maddeler = _maddeler(metin)
     parcalar = []
 
