@@ -1,5 +1,6 @@
 # ihale-asistani — proje notları (Claude Code için)
-Son güncelleme: 2026-12-05. Yeni oturum: önce "Durum", "Alt ajanla test", "Kural motoru" ve "Sıradaki işler" bölümlerini oku.
+Son güncelleme: 2026-12-05 (akşam). Yeni oturum: önce "Durum (2026-12-05)", "Alt ajanla test" ve "Sıradaki işler"
+bölümlerini oku; diğer bölümlere sadece ilgili iş için bak (token tasarrufu).
 
 ## Kullanıcı ve çalışma kuralları
 - Kullanıcı: Erdem. Türkçe, kısa ve doğrudan yaz. Kodu sen yaz; kodda her satıra kısa Türkçe açıklama yorumu koy.
@@ -228,6 +229,21 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
+## Durum (2026-12-05) — YENİ OTURUM BURADAN BAŞLASIN
+- Her şey commit'li ve PUSH EDİLDİ (2026-12-05, main 1e2882b; öncesinde Terra ui_testi 10/10, ~$0,3). Çalışma ağacı temiz.
+- Bu oturumda yapılan (ayrıntı aşağıdaki "Mevzuat ekleri" bölümünde): EKAP uygulama notları (docs/ekap_notlari.docx,
+  Erdem okudu, OK), Orta-Yüksek Teknoloji listesi (KİK sitesindeki dosyayla birebir aynı, doğrulandı), 4734/4735 kanun
+  gerekçeleri ("neden" soruları), Doğrudan Temin Tebliği (Word iç tablo okuma düzeltmesiyle), DT yönlendirmesi (DT'de
+  ihale kuralı hesaplanmaz), uzun madde başlıkları, harfli ek maddeler (58/A, 20/B). Veritabanı (yerel Docker ihale-pg)
+  güncel: 56 belge, 6130 parça, hepsi vektörlü; kural kanıtları 64/64 etkin.
+- Son test durumu: pytest testler 271 geçti (2 atlandı), API 133/133, kural_testi_yerel 14 bölüm, mevzuat_testi_yerel
+  6 bölüm, sql_tarayici 0, toplu_kontrol 10 şartname beklendiği gibi, Terra ui_testi 10/10.
+- Oturum OpenAI harcaması: ~$0,3 (Terra testi) + ~$0,01 (vektörler).
+- Mevzuat güncellemeleri SADECE yerel Docker'da; sunucuya taşınmadı (Sıradaki işler 2).
+- Erdem'de bekleyen: KİK başvurusu (docs/kik_basvuru.md, doldurup gönderecek); şartname test seti s11+ indirme
+  (docs/sartname_test_seti.md). Teknoloji listesi her OCAK yeniden kontrol edilecek (KİK sayfası tarih vermiyor).
+- Brave/Chrome eklentisi VS Code oturumunda görünmedi; web için WebSearch + web-fetch ajanı kullanıldı.
+
 ## Mevzuat ekleri (2026-12-05): EKAP notları, teknoloji listesi, kanun gerekçeleri
 - Yeni mevzuat_belge.tur değerleri (mevzuat_hazirla.py okur, mevzuat_yukle.py yükler; parçalama/etiket türe göre):
   - 'not' = `docs/ekap_notlari.docx` (git'te): KİK EKAP kılavuzlarından KENDİ CÜMLELERİMİZLE 22 not, her notta "Kaynak: KİK
@@ -275,7 +291,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
     vMerge hücredeki iç tablo tekrar yazılabilir (bugün yüklü belgede yok); DT takip mesajı ("peki bölebilir miyiz")
     tebliği getirmez; soruda geçen tarih yüzünden geçmiş tarih uyarısı ("01.12.2026 bildirildi") model yolunda gereksiz.
 
-## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
+## Durum (2026-12-04)
 - BÜLTEN OKUYUCU DÜZELTMESİ YAPILDI (2026-12-04; spec specs/2026-12-04-bulten-bolum-duzeltme-design.md):
   - Başlık = "N. BAŞLIK" (+ en çok 2 devam satırı, arada boş satır olabilir) + "N.1. ... BÜLTENİ" işareti; ilan_turu
     KİK'in TAM başlığı (`bulten.BILINEN`, 26 başlık); `YAZIM_HATASI` ("İHLE"); tanınmayan -> "BİLİNMEYEN: ..." + red.
@@ -619,7 +635,11 @@ asla sessizce cevap vermez (ileride güncelleme hattı + Erdem'e bildirim).
 5. Mevzuat B aşaması (2022+ eski sürümler, ~$0,18). 6. Web -> mobil (API hazır: Django + Ninja).
 7. 2. yön: şartname denetimi. 8. firma.ad_tablosu'nu PostgreSQL trigram'a taşı (613 MB / 8 sn).
 9. Satıştan önce: bir ihale uzmanı docs/kurallar.md ve örnek seti onaylasın; bilişim/KVKK avukatı (1 saat).
-(Yapılanlar: push, sınır değer, API omurgası, PostgreSQL taşıması, ihalesiz alımlar, sunucu kiralama + güvenlik.)
+(Yapılanlar: push, sınır değer, API omurgası, PostgreSQL taşıması, ihalesiz alımlar, sunucu kiralama + güvenlik,
+2026-12-05 mevzuat ekleri: EKAP notları, teknoloji listesi, gerekçeler, Doğrudan Temin Tebliği, harfli maddeler.)
+Küçük açıklar (mevzuat, yanlış rakam yok): mücavir alan kuralı (DT tebliği 14/5); 60+ karakterlik başlıklar başlık
+eşleşmesine girmiyor; DT takip mesajı tebliği getirmiyor; model yolunda sorudaki tarih gereksiz "geçmiş tarih" uyarısı
+çıkarabiliyor; MADDE_NO "58/A" yazımını aramıyor.
 
 ## Veritabanı ve altyapı
 - KARAR (Erdem, 2026-11-30): "C seçeneği", her adım kendi testiyle: (1) PostgreSQL + pgvector Docker — YAPILDI;
