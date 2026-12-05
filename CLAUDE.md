@@ -234,7 +234,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
     … kılavuzu (tarih)". TELİF: kılavuz metni birebir saklanmaz/kopyalanmaz (kılavuzlar yasaklıyor; Erdem onayı). Etiket
     "KİK kılavuzlarından derleme, <derleme tarihi>"; yürürlük = docx'teki "Derleme tarihi". Docx değişince yükle.
   - 'liste' = Orta ve Yüksek Teknolojili Sanayi Ürünleri Listesi (`belgeler/mevzuat/teknoloji_listesi/liste.pdf` +
-    bilgi.json, git dışı; dosya tarihi 13.01.2023, KİK'te GÜNCELLİĞİ TEYİT EDİLMEDİ — Erdem bakacak). 3142 satır, sıra
+    bilgi.json, git dışı; dosya tarihi 13.01.2023; 05.12.2026 KİK sitesindeki dosyayla birebir aynı — KİK sayfası güncelleme tarihi vermiyor, Ocak aylarında yeniden bak). 3142 satır, sıra
     bitişik değilse yüklenmez. Arama: `mevzuat.liste_sorusu_mu` (yerli…avantaj / fiyat avantajı / yüksek teknoloji /
     teknoloji listesi / cpv); sorulan CPV (noktalı yazım dahil) en başa, ürün adı eşleşmesi asıl maddelerden sonra,
     en çok 3 liste parçası + Kanun 63 dayanağı her zaman. Not kodla eklenir (dosya tarihi + "bulunamaması listede
