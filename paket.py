@@ -32,6 +32,8 @@ SESSIZ = re.compile(r"ihaleyekatilim|teklif_?cetvel|teklif_?mektub|teminat|kefal
 NEDEN = {".rar": "arşiv (.rar/.7z) açılamıyor", ".7z": "arşiv (.rar/.7z) açılamıyor", ".dwg": "çizim (.dwg)",
          ".dxf": "çizim (.dwg)", ".xls": "tablo (.xls/.xlsx)", ".xlsx": "tablo (.xls/.xlsx)", ".ods": "tablo (.xls/.xlsx)",
          ".csv": "tablo (.xls/.xlsx)", ".rtf": "RTF"}                 # uzantıya göre okunmama nedeni
+ACILMAZ = {".rar", ".7z", ".dwg", ".dxf", ".xls", ".xlsx", ".ods", ".csv"}   # hiç açılmadan "okunmadı" (dev proje arşivleri)
+BUYUK = "çok büyük (40 MB üstü)"                                     # okunabilir türde ama tek dosya sınırını aşan
 ESKI_WORD = ("Eski Word (.doc) biçimi okunamıyor. Belgeyi Word'de açıp PDF ya da .docx olarak kaydedip yükleyin.")
 DESTEKSIZ = "Desteklenmeyen dosya türü. PDF, Word (.docx) ya da EKAP ihale dokümanı (.zip) yükleyin."
 _TR = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosucgiosuaiu")             # Türkçe harfsiz karşılaştırma için
@@ -220,12 +222,19 @@ def _gez(zbayt, derinlik, d):
             d.girdi += 1
             if d.girdi > MAKS_GIRDI:
                 raise PaketHatasi(f"Pakette çok fazla dosya var (en fazla {MAKS_GIRDI}).")
-            if i.file_size > MAKS_TEK or (i.file_size > ORAN_ALT and i.file_size / max(i.compress_size, 1) > MAKS_ORAN):
-                raise PaketHatasi("Paket açıldığında çok büyük (güvenlik sınırı). Belgeleri ayrı ayrı yükleyin.")
             tam_ad = _ad_coz(i).replace("\\", "/")
             klasor, ad = posixpath.dirname(tam_ad), posixpath.basename(tam_ad)[:120]   # sadece ad: yol kaçışı yok
             if not ad or "__macosx" in _sade(klasor) or SESSIZ.search(_sade(ad)):
                 continue                                             # boş form / sistem dosyası: sessizce atla
+            uzanti = posixpath.splitext(ad.lower())[1]
+            if uzanti in ACILMAZ:                                    # okuyamadığımız tür: AÇILMAZ, boyut sınırına sayılmaz
+                d.okunmayan.append((ad, NEDEN[uzanti]))
+                continue
+            if i.file_size > MAKS_TEK:                               # tek dosya çok büyük: açılmadan atlanır
+                d.okunmayan.append((ad, BUYUK))
+                continue
+            if i.file_size > ORAN_ALT and i.file_size / max(i.compress_size, 1) > MAKS_ORAN:
+                raise PaketHatasi("Paket açıldığında çok büyük (güvenlik sınırı). Belgeleri ayrı ayrı yükleyin.")   # bomba şüphesi
             if i.flag_bits & 0x1:
                 d.okunmayan.append((ad, "şifreli"))
                 continue

@@ -136,3 +136,13 @@ def test_kart_dogrulamasi_dosya_adina_bakmaz(tmp_path):
     alinti = "Malzemeler TSE belgeli olacak ve depoya teslim edilecektir."
     assert rag.gercek_etiket(alinti, b).startswith("Teknik Şartname (Ödeme_Planı_teknik.doc)")
     assert not rag._alan_uyuyor_mu("odeme", "Hakediş ile", alinti, b)   # "ödeme" sadece dosya adında
+
+
+def test_tutarli_deneyim_cumlesi():
+    # danışmanlık ön yeterlik (gerçek 2026_1942505): oran yerine TL tutarı, "teklif edilen bedel" yok
+    c = ("Aday tarafından 200.000.000 TRY (Türk Lirası) 'den, az olmamak üzere, ihale konusu iş veya benzer işlere ait tek "
+         "sözleşmeye ilişkin iş deneyimini gösteren belgelerin sunulması gerekir.")
+    istenen = {"etiket": "Ön Yeterlik Şartnamesi Madde 8", "maddeler": [
+        {"bent": "8.2.1 d)", "metin": "Devredilen işlerde ilk sözleşme bedelinin en az % 80'inin gerçekleştirilmesi. " + c,
+         "kisa": "x"}]}
+    assert [x["metin"] for x in rag._oran_cumleleri(istenen)] == [c]

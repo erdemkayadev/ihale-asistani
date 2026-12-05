@@ -93,7 +93,7 @@ def test_kucuk_pakette_not_yok(tmp_path, monkeypatch):
 
 
 def test_tam_giden_cok_buyuk(tmp_path):
-    b = _hazirla(tmp_path, _paket(idari_boy=200_000, soz_boy=100_000, teknik_boy=20_000, madde=10))
+    b = _hazirla(tmp_path, _paket(idari_boy=300_000, soz_boy=20_000, teknik_boy=20_000, madde=10))   # idari tek başına > TAM_SINIR
     b["db"] = SahteDb([0, 1, 2])
     metin, okunan, secilen = rag._baglam(b, "kalem005 nedir")
     assert secilen is None and isinstance(okunan, list)              # bugünkü genel seçmeli yol
@@ -146,3 +146,27 @@ def test_kisa_maddesiz_belge_tek_bolum(tmp_path):
     yol.write_bytes(y.html("KISA", "<p>" + "Kısa metin. " * 300 + "</p>"))
     b = rag.belge_hazirla(str(yol), "k.doc", vektor=False)
     assert [x["etiket"] for x in b["bolumler"]] == ["Belge"]
+
+
+def test_sozlesme_buyukse_secmeli(tmp_path):
+    # gerçek 2025_1623899: idari 182 bin + sözleşme 115 bin > TAM_SINIR; idari yine TAM gitmeli
+    b = _hazirla(tmp_path, _paket(idari_boy=180_000, soz_boy=120_000, teknik_boy=20_000, madde=10))
+    metin, _, secilen = rag._baglam(b, "kalem110 nedir")
+    icerde = _turleri(b, metin)
+    assert all(x in icerde for x in b["bolumler"] if x["belge"] == paket.IDARI)       # idari tam
+    soz = [x for x in b["bolumler"] if x["belge"] == paket.SOZLESME]
+    assert 0 < len([x for x in icerde if x in soz]) < len(soz)                        # sözleşme seçmeli
+    assert any("kalem110" in x["metin"] for x in icerde)
+    assert rag.karma_notu_yaz(secilen).startswith("Not: Belge paketi uzun olduğu için sözleşme tasarısı ve ekler")
+
+
+def test_karma_butce(tmp_path):
+    # gerçek 2026_2371131: seçilen teknik/ek bölümler çok uzun (35 bin karakterlik sayfalar) -> bağlam 250 bini aşıyordu
+    b = _hazirla(tmp_path, _paket(idari_boy=100_000, soz_boy=40_000, teknik_boy=600_000, madde=15))
+    metin, _, secilen = rag._baglam(b, "kalem205 kalem206 kalem207 kalem208 kalem209 kalem210")
+    assert secilen and len(metin) <= rag.TAM_SINIR
+
+
+def test_karma_not_bos():
+    assert rag.karma_notu_yaz([]) == ("Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakılır; "
+                                      "bu soruyla ilgili bölüm bulunamadı")

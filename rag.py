@@ -366,6 +366,7 @@ def is_deneyim_bentleri(istenen):
 
 
 BEDEL = ["teklif edilen bedel", "teklif ettiği bedel", "teklif ettikleri bedel", "yaklaşık maliyet"]
+TUTAR_SARTI = re.compile(r"\d[\d.]*(?:,\d+)?\s*(?:TRY|TL|Türk Lirası)\b.{0,40}?az olmamak")   # danışmanlık: "200.000.000 TRY'den az olmamak"
 CUMLE_KURALI = KURAL_BASI + ["konsorsiyum", "ancak"]                # "Konsorsiyumda ise...", "Ancak ... aranmaz" asıl hüküm değil
 
 
@@ -381,7 +382,7 @@ def _oran_cumleleri(istenen):
     bulunan = []
     for x in istenen["maddeler"]:
         for c in CUMLE.split(x["metin"]):
-            if (_iceriyor(c, IS_DENEYIM_BELGESI) and _iceriyor(c, BEDEL) and _somut_mu(c)
+            if (_iceriyor(c, IS_DENEYIM_BELGESI) and (_iceriyor(c, BEDEL) or TUTAR_SARTI.search(c)) and _somut_mu(c)
                     and not _basliyor(c, CUMLE_KURALI) and all(c != y["metin"] for y in bulunan)):
                 bulunan.append({"bent": _ust_etiket(x["bent"]), "metin": c, "kisa": c[:300] + ("..." if len(c) > 300 else "")})
     return bulunan
@@ -537,36 +538,48 @@ def _anahtar_kelimeyle_bul(belge, soru, k):
     return [i for p, i in sorted(puanlar, reverse=True)[:k] if p > 0]
 
 
-KARMA_NOT_ETIKET = 6           # karma notta en çok kaç teknik bölüm adı yazılır (fazlası "ve N bölüm daha")
+KARMA_NOT_ETIKET = 6           # karma notta en çok kaç seçmeli bölüm adı yazılır (fazlası "ve N bölüm daha")
+ONCELIKLI = {paket.IDARI, paket.ONYET, paket.ZEYIL}                # büyük pakette HER ZAMAN tam giden belgeler
 
 
 def karma_notu_yaz(etiketler):
-    """Büyük pakette teknik şartnamenin yalnız seçilen bölümlerine bakıldığını söyleyen not (kod yazar, model değil)."""
+    """Büyük pakette bazı belgelerin yalnız seçilen bölümlerine bakıldığını söyleyen not (kod yazar, model değil).
+    Sözleşme tasarısı da seçmeliyse not bunu söyler."""
+    if any(e.startswith(paket.SOZLESME) for e in etiketler):
+        bas = "Not: Belge paketi uzun olduğu için sözleşme tasarısı ve eklerin yalnızca ilgili bölümlerine bakıldı"
+    else:
+        bas = "Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakıldı"
+    if not etiketler:
+        return "Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakılır; bu soruyla ilgili bölüm bulunamadı"
     fazla = len(etiketler) - KARMA_NOT_ETIKET
-    return ("Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakıldı: "
-            + "; ".join(etiketler[:KARMA_NOT_ETIKET]) + (f" ve {fazla} bölüm daha" if fazla > 0 else ""))
+    return f"{bas}: " + "; ".join(etiketler[:KARMA_NOT_ETIKET]) + (f" ve {fazla} bölüm daha" if fazla > 0 else "")
 
 
 def _karma_secim(belge, soru):
-    """Büyük pakette: idari / ön yeterlik / sözleşme / zeyilname bölümleri TAM, teknik ve ek bölümlerden soruya en
-    ilgili SECILEN_BOLUM tanesi. Tam giden kısım yoksa ya da tek başına TAM_SINIR'ı aşıyorsa None (genel seçmeli yol)."""
+    """Büyük pakette: idari / ön yeterlik / zeyilname (ve sığarsa sözleşme) bölümleri TAM; kalan (teknik, ek, sığmazsa
+    sözleşme) bölümlerden soruya en ilgili en çok SECILEN_BOLUM tanesi, toplam bağlam TAM_SINIR'ı aşmadan (en ilgili
+    ilk bölüm her durumda girer). Öncelikli kısım yoksa ya da tek başına TAM_SINIR'ı aşıyorsa None (genel seçmeli yol)."""
     bolumler = belge["bolumler"]
-    tam = [i for i, b in enumerate(bolumler) if b.get("belge") in paket.TAM_GIDEN]
-    secmeli = set(range(len(bolumler))) - set(tam)                  # teknik şartname ve ek belgeler
-    if not tam or not secmeli or sum(len(_bolum_metni(bolumler[i])) for i in tam) > TAM_SINIR:
+    boy = [len(_bolum_metni(b)) + 2 for b in bolumler]               # "\n\n" ayracı dahil
+    oncelikli = [i for i, b in enumerate(bolumler) if b.get("belge") in ONCELIKLI]
+    sozlesme = [i for i, b in enumerate(bolumler) if b.get("belge") == paket.SOZLESME]
+    if not oncelikli or sum(boy[i] for i in oncelikli) > TAM_SINIR:
         return None
-    adaylar = [i for i in _anahtar_kelimeyle_bul(belge, soru, len(bolumler)) if i in secmeli][:SECILEN_BOLUM // 2]
-    for d in belge["db"].similarity_search(soru, k=SECILEN_BOLUM * 3):   # vektör tüm bölümleri döner: teknik/ek'e süz
-        i = d.metadata["sira"]
+    tam = oncelikli + sozlesme if sum(boy[i] for i in oncelikli + sozlesme) <= TAM_SINIR else oncelikli
+    secmeli = set(range(len(bolumler))) - set(tam)                   # teknik şartname, ekler (ve sığmazsa sözleşme)
+    if not secmeli:
+        return None
+    butce = TAM_SINIR - sum(boy[i] for i in tam)
+    kelime = [i for i in _anahtar_kelimeyle_bul(belge, soru, len(bolumler)) if i in secmeli]
+    vektor = [d.metadata["sira"] for d in belge["db"].similarity_search(soru, k=SECILEN_BOLUM * 3)]
+    sira = kelime[:SECILEN_BOLUM // 2] + [i for i in vektor if i in secmeli] + kelime[SECILEN_BOLUM // 2:]
+    adaylar = []
+    for i in dict.fromkeys(sira):                                    # sırayı koruyarak tekrarsız
         if len(adaylar) >= SECILEN_BOLUM:
             break
-        if i in secmeli and i not in adaylar:
+        if boy[i] <= butce or not adaylar:                           # en ilgili ilk bölüm bütçeyi aşsa da girer
             adaylar.append(i)
-    for i in _anahtar_kelimeyle_bul(belge, soru, len(bolumler)):     # vektör az döndüyse anahtar kelimeyle tamamla
-        if len(adaylar) >= SECILEN_BOLUM:
-            break
-        if i in secmeli and i not in adaylar:
-            adaylar.append(i)
+            butce -= boy[i]
     return tam, sorted(adaylar)
 
 

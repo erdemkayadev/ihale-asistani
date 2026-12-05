@@ -182,3 +182,17 @@ def test_ots_kisaltmasi_teknik():
 def test_sozlesme_taslagi_adi():
     z = y.zip_yap({"hizmet_idari_sartname_acik.pdf": y.S02.read_bytes(), "hizmet_sozlesme_taslagi.pdf": y.S04.read_bytes()})
     assert _turler(paket.paket_oku(z, "p.zip")) == ["İdari Şartname", "Sözleşme Tasarısı"]
+
+
+def test_dev_rar_paketi_reddetmez():
+    # gerçek yapım paketleri: 45-190 MB proje .rar'ı; okunmayan dosya açılmadan atlanmalı, paket reddedilmemeli
+    z = y.zip_yap({"a_idari_sartname.doc": y.IDARI, "PROJE.rar": b"Rar!\x1a\x07\x00" + b"\x00" * (120 * 1024 * 1024)})
+    s = paket.paket_oku(z, "p.zip")
+    assert _turler(s) == ["İdari Şartname"] and ("PROJE.rar", "arşiv (.rar/.7z) açılamıyor") in _okunmayan(s)
+    assert paket.on_kontrol(z, "p.zip") == "zip"
+
+
+def test_cok_buyuk_okunur_dosya_atlanir():
+    z = y.zip_yap({"a_idari_sartname.doc": y.IDARI, "TEKNİK.pdf": b"%PDF-1.4" + b"\x00" * (paket.MAKS_TEK + 10)})
+    s = paket.paket_oku(z, "p.zip")
+    assert _turler(s) == ["İdari Şartname"] and ("TEKNİK.pdf", "çok büyük (40 MB üstü)") in _okunmayan(s)

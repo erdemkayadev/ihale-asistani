@@ -40,3 +40,10 @@ def test_maskelenmeyenler():
 def test_eposta():
     assert kisisel.maskele("e-posta: ali.veli@gmail.com;") == f"e-posta: {M};"
     assert kisisel.maskele("bilgi@meb.gov.tr") == M
+
+
+def test_personel_yazim_cesitleri():
+    # gerçek EKAP paketlerinde (10/12) görülen yazımlar: büyük harf, "Ünvanı", unvansız, "ve"siz
+    for bas in ["ç) İlgili Personelinin Adı, Soyadı ve Ünvanı:", "e) İLGİLİ PERSONELİNİN ADI, SOYADI VE ÜNVANI:",
+                "İlgili personelin adı soyadı:", "İlgili Personelin Adı Soyadı Unvanı:", "İlgili personelin adı-soyadı ve unvanı :"]:
+        assert kisisel.maskele(f"{bas} Murat OZULU(Şube Müd.)\n1.2. x") == f"{bas} {M}\n1.2. x", bas

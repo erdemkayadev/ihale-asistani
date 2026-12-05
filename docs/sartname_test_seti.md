@@ -78,3 +78,13 @@ bakanlık taşra, KİT / genel müdürlük, il özel idaresi / su idaresi. En az
    CLAUDE.md'deki "Beklenen iş deneyimi tespitleri" listesine eklerim.
 2. Belge listesi (`rag.liste_ozeti`, model yok) kontrolü.
 3. Model gereken testler (ihale kartı, sorular) Luna ile; tahmini maliyet koşmadan önce söylenir.
+
+## s11+ : gerçek EKAP paketleri (2026-12-06)
+- Erdem'in indirdiği 71 EKAP paketinden 12'si (`Desktop/ekap şartnameler`), `belgeler/ekap_paketleri/` klasöründe
+  (git DIŞI: kişisel veri ve telif). Beklenen değerler `testler/veri/ekap_beklenen.json` (idari / ön yeterlik ham
+  metninden ELLE okundu); test `testler/test_ekap_gercek.py` (ücretsiz; klasör yoksa atlanır).
+- Çeşit: eski biçim hizmet (2023_1518913 istenmiyor, 2025_990011 %25 + zeyilname), hizmet %25/%15 (1140182, 2207639,
+  2371347 zeyilname, 2396948), yapım %70/%75 (1716117, 2299867), mal %20 (1824919), mal istenmiyor (2252202, 2399122),
+  danışmanlık ön yeterlik 200.000.000 TRY (1942505).
+- Kontrol edilenler: iş deneyimi durumu, dayanak madde, oran/tutar, istenen belgelerin kaynağı (idari / ön yeterlik),
+  okunmayan dosya sayısı, "İlgili personel" satırının maskesi, zeyilnameli idari şartnamenin güncel hâli.

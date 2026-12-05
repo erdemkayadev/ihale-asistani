@@ -7,7 +7,8 @@ MASKE = "[kişisel veri gizlendi]"                                    # gizlenen
 _I = "[ıiIİ]"                                                        # Türkçe ı/i büyük-küçük dört biçim (IGNORECASE İ'yi tutmaz)
 
 PERSONEL = re.compile(                                               # EKAP Madde 1.1 e) satırı: değer satır sonuna kadar
-    rf"({_I}lg{_I}l{_I}\s+personel\w*\s+ad{_I},?\s+soyad{_I}\s+ve\s+unvan{_I}\s*:)[ \t]*(\S[^\n]*)", re.IGNORECASE)
+    rf"({_I}lg{_I}l{_I}\s+personel\w*\s+ad{_I}(?![a-zçğıöşü])[^:\n]{{0,40}}?:)[ \t]*(\S[^\n]*)",   # "Adı, Soyadı ve Ünvanı:"
+    re.IGNORECASE)                                                   # yazım çeşitleri: unvansız, "ve"siz, büyük harf
 TC = re.compile(r"(?<![\d.,/])[1-9]\d{10}(?![\d,])")                  # 11 haneli aday; kontrol hanesiyle süzülür
 _AYRAC = r"[ \t.-]"                                                  # telefon hane grupları arasındaki ayraç
 CEP = re.compile(                                                    # cep telefonu: önekli (0 / +90) ya da ayraçlı 5xx

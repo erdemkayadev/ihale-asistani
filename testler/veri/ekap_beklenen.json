@@ -1,0 +1,15 @@
+{
+  "_aciklama": "Gerçek EKAP paketleri (belgeler/ekap_paketleri/, git dışı). Değerler idari / ön yeterlik şartnamesinin ham metninden ELLE okundu (2026-12-06). madde: ilk dayanak bendi (null = istenmiyor; kod listede iş deneyimi bendi bulamaz, s04 gibi). oran: dayanak metninde geçmesi gereken ifade (null = yok).",
+  "ihale_dokumani_2023_1518913.zip": {"durum": "istenmiyor", "madde": null, "oran": null, "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 1},
+  "ihale_dokumani_2025_990011.zip": {"durum": "isteniyor", "madde": "7.5.1", "oran": "%25", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 2},
+  "ihale_dokumani_2025_1140182.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%25", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0},
+  "ihale_dokumani_2025_1716117.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%70", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0},
+  "ihale_dokumani_2026_1824919.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%20", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0},
+  "ihale_dokumani_2026_1942505.zip": {"durum": "isteniyor", "madde": "8.2.1", "oran": "200.000.000", "kaynak_turu": "Ön Yeterlik Şartnamesi", "okunmayan_sayisi": 1},
+  "ihale_dokumani_2026_2207639.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%25", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 4},
+  "ihale_dokumani_2026_2252202.zip": {"durum": "istenmiyor", "madde": null, "oran": null, "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0},
+  "ihale_dokumani_2026_2299867.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%75", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 1},
+  "ihale_dokumani_2026_2371347.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%25", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 1},
+  "ihale_dokumani_2026_2396948.zip": {"durum": "isteniyor", "madde": "7.3.1", "oran": "%15", "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0},
+  "ihale_dokumani_2026_2399122.zip": {"durum": "istenmiyor", "madde": null, "oran": null, "kaynak_turu": "İdari Şartname", "okunmayan_sayisi": 0}
+}
