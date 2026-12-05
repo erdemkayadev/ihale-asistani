@@ -37,16 +37,31 @@ class DosyaGecersiz(Exception):
     """Kullanıcıya gösterilecek sade mesajla."""
 
 
+UZANTILAR = (".pdf", ".docx", ".doc", ".zip")                         # PDF, Word, EKAP HTML .doc, EKAP paketi
+SAKLANAN = {"pdf": ".pdf", "docx": ".docx", "html": ".doc", "zip": ".zip"}   # içerik imzasından saklanan uzantı
+BUYUK_PAKET = ("Dosya 10 MB'tan büyük. EKAP paketindeki proje/çizim dosyaları büyütüyor olabilir: paketin içinden idari "
+               "şartnameyi (…_idari_sartname.doc) ve teknik şartnameyi ayrı yükleyebilirsiniz.")
+
+
+def buyuk_mesaji(ad):
+    """10 MB üstü dosya mesajı; zip'te ne yapılacağı da söylenir."""
+    return BUYUK_PAKET if (ad or "").lower().endswith(".zip") else "Dosya 10 MB'tan büyük."
+
+
 def dosya_dogrula(bayt, ad):
-    """Uzantı, içerik imzası, boyut, sayfa. Döner: (uzantı, sayfa ya da None)."""
+    """Uzantı, içerik imzası (paket.on_kontrol: tek kaynak), boyut, sayfa. Döner: (saklanan uzantı, sayfa ya da None).
+    Uzantı içerikten belirlenir: .doc uzantılı EKAP HTML'i ".doc", zip ".zip" olarak saklanır."""
+    import paket                                                      # imza ve zip sınırları çekirdekte
     uzanti = os.path.splitext(ad or "")[1].lower()
-    if uzanti not in (".pdf", ".docx"):
-        raise DosyaGecersiz("Sadece PDF ya da Word (.docx) yüklenebilir.")
+    if uzanti not in UZANTILAR:
+        raise DosyaGecersiz("Sadece PDF, Word (.docx) ya da EKAP ihale dokümanı (.zip / .doc) yüklenebilir.")
     if len(bayt) > MAKS_BAYT:
-        raise DosyaGecersiz("Dosya 10 MB'tan büyük.")
-    if uzanti == ".pdf":
-        if not bayt.startswith(b"%PDF"):
-            raise DosyaGecersiz("Dosya geçerli bir PDF değil.")
+        raise DosyaGecersiz(buyuk_mesaji(ad))
+    try:
+        tur = paket.on_kontrol(bayt, ad)                              # eski Word, bomba, okunabilir belgesiz paket -> hata
+    except paket.PaketHatasi as e:
+        raise DosyaGecersiz(str(e))
+    if tur == "pdf":
         try:
             from pypdf import PdfReader                               # sayfa sayısı
             okuyucu = PdfReader(io.BytesIO(bayt))
@@ -61,18 +76,17 @@ def dosya_dogrula(bayt, ad):
             raise DosyaGecersiz("PDF'te sayfa yok.")
         if sayfa > MAKS_SAYFA:
             raise DosyaGecersiz(f"Belge {sayfa} sayfa; en fazla {MAKS_SAYFA} sayfa yüklenebilir.")
-        return uzanti, sayfa
-    if not bayt.startswith(b"PK\x03\x04"):                             # docx bir zip dosyasıdır
-        raise DosyaGecersiz("Dosya geçerli bir Word (.docx) belgesi değil.")
-    try:
-        with zipfile.ZipFile(io.BytesIO(bayt)) as z:
-            if sum(i.file_size for i in z.infolist()) > MAKS_ACIK_DOCX:   # açılınca devleşen dosya
-                raise DosyaGecersiz("Word belgesi çok büyük.")
-            if "word/document.xml" not in z.namelist():
-                raise DosyaGecersiz("Dosya geçerli bir Word (.docx) belgesi değil.")
-    except zipfile.BadZipFile:
-        raise DosyaGecersiz("Word belgesi okunamadı.")
-    return uzanti, None
+        return SAKLANAN[tur], sayfa
+    if tur == "docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(bayt)) as z:
+                if sum(i.file_size for i in z.infolist()) > MAKS_ACIK_DOCX:   # açılınca devleşen dosya
+                    raise DosyaGecersiz("Word belgesi çok büyük.")
+                if "word/document.xml" not in z.namelist():
+                    raise DosyaGecersiz("Dosya geçerli bir Word (.docx) belgesi değil.")
+        except zipfile.BadZipFile:
+            raise DosyaGecersiz("Word belgesi okunamadı.")
+    return SAKLANAN[tur], None
 
 
 def yukle(kullanici, bayt, ad):

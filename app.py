@@ -7,6 +7,7 @@ import streamlit as st                              # web arayüzü
 from pypdf import PdfReader                         # sayfa sayısını kontrol etmek için
 import rag                                          # şartname okuma, ihale kartı, alıntılı cevap
 import ajan                                         # soruyu cevaplayan ajan (veritabanı + şartname araçları)
+import paket                                        # dosya türü (imza) ve EKAP paketi güvenlik kontrolü
 
 MAKS_MB = 10                                        # en fazla 10 MB dosya (config.toml'daki maxUploadSize ile aynı)
 MAKS_SAYFA = 150                                    # en fazla 150 sayfa
@@ -38,16 +39,23 @@ st.session_state.setdefault("belge", None)                       # yüklenen şa
 # ---------- yan menü: isteğe bağlı şartname ----------
 with st.sidebar:
     st.subheader("Şartname (isteğe bağlı)")
-    yuklenen = st.file_uploader(f"PDF ya da Word (en fazla {MAKS_MB} MB, {MAKS_SAYFA} sayfa)", type=["pdf", "docx"])
+    yuklenen = st.file_uploader(f"PDF, Word ya da EKAP ihale dokümanı (.zip), en fazla {MAKS_MB} MB",
+                                type=["pdf", "docx", "doc", "zip"])
     if yuklenen:
         icerik = yuklenen.getvalue()                             # dosyanın baytları
         kimlik = hashlib.md5(icerik).hexdigest()[:12]            # aynı dosya mı, farklı mı anlamak için
         if len(icerik) > MAKS_MB * 1024 * 1024:                  # boyut kontrolü
-            st.error(f"Dosya {MAKS_MB} MB'tan büyük.")
+            st.error(f"Dosya {MAKS_MB} MB'tan büyük. EKAP paketindeki proje/çizim dosyaları büyütüyor olabilir: paketin "
+                     "içinden idari şartnameyi (…_idari_sartname.doc) ve teknik şartnameyi ayrı yükleyebilirsiniz."
+                     if yuklenen.name.lower().endswith(".zip") else f"Dosya {MAKS_MB} MB'tan büyük.")
         elif st.session_state.get("kimlik") != kimlik:           # yeni bir dosya yüklendiyse
-            uzanti = ".docx" if yuklenen.name.lower().endswith(".docx") else ".pdf"
-            hata = None
-            if uzanti == ".pdf":
+            hata, tur = None, None
+            try:
+                tur = paket.on_kontrol(icerik, yuklenen.name)    # içerik imzası: pdf / docx / html (.doc) / zip
+            except paket.PaketHatasi as e:                       # eski Word, bomba, okunabilir belgesiz paket
+                hata = str(e)
+            uzanti = {"pdf": ".pdf", "docx": ".docx", "html": ".doc", "zip": ".zip"}.get(tur, ".pdf")
+            if tur == "pdf":
                 try:
                     sayfa = len(PdfReader(io.BytesIO(icerik)).pages)   # sayfa sayısını oku
                     if sayfa > MAKS_SAYFA:
@@ -62,6 +70,8 @@ with st.sidebar:
                         f.write(icerik)                          # dosyayı geçici olarak diske yaz
                     try:
                         belge = rag.belge_hazirla(f.name, yuklenen.name)   # maddelere ayır
+                    except paket.PaketHatasi as e:               # paket okunurken sınır aşıldı
+                        belge, hata = None, str(e)
                     except Exception:
                         belge = None
                     finally:
@@ -69,7 +79,7 @@ with st.sidebar:
                     if belge is not None:
                         belge["kart_hatasi"] = ajan.kart_hazirla(belge)   # kart çıkmazsa çökmez; API hatasında sade mesaj
                 if belge is None:                                # bozuk ya da taranmış (metinsiz) belge
-                    st.error("Belgede okunabilir metin bulunamadı. Taranmış (resim) PDF olabilir.")
+                    st.error(hata or "Belgede okunabilir metin bulunamadı. Taranmış (resim) PDF olabilir.")
                 else:
                     st.session_state.belge = belge
                     st.session_state.kimlik = kimlik
@@ -78,6 +88,10 @@ with st.sidebar:
     belge = st.session_state.belge
     if belge is not None:
         st.success(f"Yüklü: {belge['ad']}")
+        if any(x["tur"] for x in belge.get("belgeler", [])):     # EKAP paketi: hangi belgeler okundu
+            st.caption("Okunan: " + ", ".join(f"{x['tur']} ({x['ad']})" for x in belge["belgeler"]))
+        if belge.get("okunmayanlar"):                            # okunamayan dosyalar: kullanıcı bilsin
+            st.warning("Okunmayan dosyalar: " + ", ".join(f"{x['ad']} ({x['neden']})" for x in belge["okunmayanlar"]))
         if belge.get("kart"):
             st.subheader("İhale kartı")
             eksik = []

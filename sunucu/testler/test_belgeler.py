@@ -256,3 +256,81 @@ def test_esz_ayni_dosya_tek_is(sahteler, bellek_kuyruk, settings, tmp_path):
     assert sorted(durumlar) == [202, 202] or sorted(durumlar) == [200, 202]
     assert BelgeIcerik.objects.count() == 1 and BelgeYukleme.objects.count() == 2
     assert sum(1 for j in bellek_kuyruk.jobs.values() if j["task_name"] == "belge_isi") == 1
+
+
+# ---------- EKAP paketi (zip) ve EKAP HTML .doc (2026-12-06) ----------
+
+def _ekap_html(baslik, maddeler):
+    """EKAP'ın .doc uzantılı HTML belgesi (iso-8859-9)."""
+    govde = "".join(f"<p>Madde {no} - {b}</p><p>{g}</p>" for no, b, g in maddeler)
+    return (f'<html><head><meta http-equiv="Content-Type" content="text/html; charset=iso-8859-9"/></head><body>'
+            f"<p>{baslik}</p>{govde}</body></html>").encode("iso-8859-9")
+
+
+UZUN = "Bu maddede ilgili bilgiler ayrıntılı olarak yer almaktadır. " * 3
+IDARI = _ekap_html("X İHALESİNE AİT İDARİ ŞARTNAME", [
+    (1, "İdareye ilişkin bilgiler", "e) İlgili personelinin adı, soyadı ve unvanı: Ali VELİ - Mühendis"),
+    (2, "İhale konusu işe ilişkin bilgiler", UZUN), (3, "İhaleye ilişkin bilgiler", UZUN),
+    (7, "Katılım ve yeterlik kriterleri", "7.1. İstekliler aşağıdaki belgeleri sunar: a) Teklif mektubu b) Geçici teminat")])
+
+
+def _zip(dosyalar):
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
+        for ad, icerik in dosyalar.items():
+            z.writestr(ad, icerik)
+    return tampon.getvalue()
+
+
+def test_zip_kabul(client, a, sahteler, bellek_kuyruk, django_capture_on_commit_callbacks):
+    paket = _zip({"a_idari_sartname.doc": IDARI, "proje.rar": b"Rar!\x1a\x07\x00" + b"x" * 50})
+    with django_capture_on_commit_callbacks(execute=True):
+        r = _yukle(client, a, paket, "ihale_dokumani_2026_1.zip")
+    assert r.status_code == 202
+    ic = BelgeIcerik.objects.get()
+    assert ic.uzanti == ".zip" and ic.sayfa is None
+    _isle_hepsi(bellek_kuyruk)
+    d = client.get(f"/api/v1/belgeler/{r.json()['id']}", HTTP_X_SESSION_TOKEN=a).json()
+    assert d["durum"] == "hazir" and d["istenen"]
+    assert d["okunmayanlar"] == [{"ad": "proje.rar", "neden": "arşiv (.rar/.7z) açılamıyor"}]
+    assert [x["tur"] for x in d["belgeler"]] == ["İdari Şartname"]
+    assert "Ali VELİ" not in str(BelgeIcerik.objects.get().kayit)    # kişisel veri ortak kayda girmez
+
+
+def test_html_doc_kabul(client, a, sahteler, bellek_kuyruk, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        r = _yukle(client, a, IDARI, "2026-1_idari_sartname.doc")
+    assert r.status_code == 202 and BelgeIcerik.objects.get().uzanti == ".doc"
+    _isle_hepsi(bellek_kuyruk)
+    assert BelgeIcerik.objects.get().durum == "hazir"
+
+
+def test_ole_doc_red_422_mesaj(client, a, sahteler, bellek_kuyruk):
+    r = _yukle(client, a, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"x" * 100, "eski.doc")
+    assert r.status_code == 422 and "eski word" in r.json()["mesaj"].lower() and not BelgeIcerik.objects.exists()
+
+
+def test_paket_bombasi_422(client, a, sahteler, bellek_kuyruk):
+    r = _yukle(client, a, _zip({"Teknik.docx": b"\x00" * (5 * 1024 * 1024)}), "p.zip")   # oran > 100
+    assert r.status_code == 422 and not BelgeIcerik.objects.exists()
+
+
+def test_okunabilir_belgesiz_paket_422(client, a, sahteler, bellek_kuyruk):
+    r = _yukle(client, a, _zip({"proje.rar": b"Rar!" + b"x" * 30}), "p.zip")
+    assert r.status_code == 422 and "okunabilir" in r.json()["mesaj"]
+
+
+def test_buyuk_zip_mesaji(client, a, sahteler, bellek_kuyruk):
+    r = _yukle(client, a, b"PK\x03\x04" + b"0" * (10 * 1024 * 1024), "ihale_dokumani.zip")
+    assert r.status_code == 422 and "idari şartnameyi" in r.json()["mesaj"]
+
+
+def test_eski_kayit_okunmayanlar_bos(client, a, sahteler, bellek_kuyruk, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        r = _yukle(client, a, _bayt(ORNEK_PDF))
+    _isle_hepsi(bellek_kuyruk)
+    ic = BelgeIcerik.objects.get()
+    ic.kayit = {k: v for k, v in ic.kayit.items() if k not in ("okunmayanlar", "belgeler")}   # değişiklik öncesi kayıt
+    ic.save()
+    d = client.get(f"/api/v1/belgeler/{r.json()['id']}", HTTP_X_SESSION_TOKEN=a).json()
+    assert d["okunmayanlar"] == [] and d["belgeler"] == []
