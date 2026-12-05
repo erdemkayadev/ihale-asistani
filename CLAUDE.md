@@ -269,8 +269,9 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
     süre hesaplanıyordu, bölme sorusu limit tablosuyla yutuluyordu) + inceleme (tebliğ başlıkları ihale sorularına
     karışıyordu) -> düzeltildi.
   - Ertelenen: mücavir alan kuralı (tebliğ 14/5) kodda yok (iki limit de gösterilir, yanlış rakam yok);
-    gibi eklenmiş maddeler önceki maddenin etiketiyle saklanıyor (Mal 58/A-B, Hizmet 59/A, Başvurular 20/A-C; ESKİ hata,
-    alıntı etiketi yanlış madde gösterir — düzeltilmeli); 60+ karakterlik başlıklar başlık eşleşmesine girmiyor;
+    [DÜZELTİLDİ 2026-12-05: harfli ek maddeler ("MADDE 58/A –") artık kendi numarasıyla ("58/A"); `mevzuat_hazirla.
+    MADDE_BASLIK/MADDE_HARF`, harf SADECE numaranın hemen arkasından ("30453/m" RG sayısı harf değil); 48/A, 58/A-B,
+    59/A-B, 60/A-B, 18/A, 20/A-C, 62/A, 89/A, 97/A ayrıldı; mülga 57/A öncekine katılır]; 60+ karakterlik başlıklar başlık eşleşmesine girmiyor;
     vMerge hücredeki iç tablo tekrar yazılabilir (bugün yüklü belgede yok); DT takip mesajı ("peki bölebilir miyiz")
     tebliği getirmez; soruda geçen tarih yüzünden geçmiş tarih uyarısı ("01.12.2026 bildirildi") model yolunda gereksiz.
 
