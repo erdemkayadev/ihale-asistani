@@ -10,7 +10,9 @@ from bisect import bisect_right                                     # bir konumu
 from collections import Counter                                     # her sayfada tekrar eden satırları saymak için
 from dotenv import load_dotenv                                      # .env dosyasını okuyacak araç
 from openai import OpenAI                                           # cevabı yazacak model
+import kisisel                                                      # kişisel veri maskeleme (KVKK): metin modele gitmeden
 import kullanim                                                     # model çağrısı token sayacı (API maliyet kaydı)
+import paket                                                        # PDF / Word / EKAP HTML .doc / EKAP zip okuyucu
 
 load_dotenv()
 client = OpenAI()
@@ -31,17 +33,12 @@ def _embedding():
 # ---------- 1) Belgeyi oku ----------
 
 def sayfalari_oku(yol):
-    """PDF'i sayfa sayfa, Word'ü tek parça olarak okur. Sayfa metinlerinin listesini döndürür."""
+    """PDF'i sayfa sayfa, Word'ü tek parça olarak okur. Sayfa metinlerinin listesini döndürür (okuyucu paket.py'de)."""
+    with open(yol, "rb") as f:
+        bayt = f.read()
     if str(yol).lower().endswith(".docx"):
-        import docx                                                 # Word okuyucu (python-docx)
-        belge = docx.Document(yol)
-        satirlar = [p.text for p in belge.paragraphs]               # normal paragraflar
-        for tablo in belge.tables:                                  # tablolardaki yazılar da kaybolmasın
-            for satir in tablo.rows:
-                satirlar.append(" | ".join(h.text.strip() for h in satir.cells))
-        return ["\n".join(satirlar)]                                # Word'de sayfa yok: tek "sayfa"
-    from pypdf import PdfReader
-    return [(s.extract_text() or "") for s in PdfReader(yol).pages]
+        return [paket.docx_metni(bayt)]                             # Word'de sayfa yok: tek "sayfa"
+    return paket.pdf_sayfalari(bayt)
 
 
 def _ust_alt_bilgiyi_sil(sayfalar):
@@ -128,10 +125,39 @@ def maddeleri_bul(metin):
     return [m for d in diziler for m in d]
 
 
+def _oku_paket(yol):
+    """Yüklenen dosyayı (PDF, Word, EKAP HTML .doc ya da EKAP zip) okur. Kişisel veriler maskelenir; paketteki her belge
+    AYRI maddelere bölünür (madde numaraları karışmaz) ve etikete belge adı öneklenir ("İdari Şartname Madde 7 - ...").
+    Döner: (tam metin, bölümler, özet). Bölüm = {"etiket", "metin", "sayfa", "belge"}; özet = {"belgeler", "okunmayanlar"}.
+    Okunamayan dosyada paket.PaketHatasi."""
+    with open(yol, "rb") as f:
+        p = paket.paket_oku(f.read(), os.path.basename(str(yol)))
+    metinler, bolumler, belgeler = [], [], []
+    for b in p["belgeler"]:
+        sayfalar = [kisisel.maskele(s) for s in b["sayfalar"]]       # KVKK: modele/vektöre gitmeden önce
+        metin, bols = _tek_belge(sayfalar)
+        onek = b["tur"] + (f" ({b['ad']})" if b["tur"] in (paket.TEKNIK, paket.EK) else "")   # teknik/ekte dosya adı
+        for x in bols:
+            x["belge"] = b["tur"]                                    # kaynak türü: kart / istenen / karma seçim için
+            if onek:
+                x["etiket"] = f"{onek} {x['etiket']}"
+                x["onek"] = f"{onek} "                               # etiket desenleri önek hariç aransın
+        metinler.append(f"=== {onek} ===\n{metin}" if onek else metin)   # tek PDF/docx: metin bugünkü gibi
+        bolumler += bols
+        belgeler.append({"tur": b["tur"], "ad": b["ad"], "bolum": len(bols)})
+    return "\n".join(metinler), bolumler, {"belgeler": belgeler, "okunmayanlar": p["okunmayanlar"]}
+
+
 def _metin_ve_bolumler(yol):
-    """Belgeyi okur. Döner: (tam metin, bölümler). Bölüm = {"etiket", "metin", "sayfa"}: madde varsa madde madde,
-    yoksa sayfa sayfa."""
-    sayfalar = _ust_alt_bilgiyi_sil(sayfalari_oku(yol))
+    """Belgeyi okur. Döner: (tam metin, bölümler). Bölüm = {"etiket", "metin", "sayfa", "belge"}: madde varsa madde
+    madde, yoksa sayfa sayfa. Paket ayrıntısı (okunmayanlar) için _oku_paket."""
+    metin, bolumler, _ = _oku_paket(yol)
+    return metin, bolumler
+
+
+def _tek_belge(sayfalar):
+    """Tek bir belgenin sayfa metinlerinden (tam metin, bölümler)."""
+    sayfalar = _ust_alt_bilgiyi_sil(sayfalar)
     tam_metin, sayfa_baslangiclari = "", []
     for s in sayfalar:
         sayfa_baslangiclari.append(len(tam_metin))                  # her sayfanın metindeki başlangıç konumu
@@ -182,12 +208,17 @@ def alinti_belgede_mi(alinti, belge):
     return all(f" {p} " in belge["duz"] for p in parcalar)
 
 
-def gercek_etiket(alinti, belge):
-    """Alıntının gerçekten geçtiği bölümün etiketi (sayfa ile). Model etiketi yanlış yazsa da doğrusu gösterilir."""
+def gercek_etiket(alinti, belge, model_etiketi=None, onek_haric=False):
+    """Alıntının gerçekten geçtiği bölümün etiketi (sayfa ile). Model etiketi yanlış yazsa da doğrusu gösterilir.
+    Aynı cümle paketin iki belgesinde geçiyorsa (EKAP kalıp cümleleri) modelin gösterdiği belge tercih edilir.
+    onek_haric: belge adı / dosya adı öneki olmadan (etikette kelime arayan kontroller için)."""
     parca = max((_duz(p).strip() for p in re.split(r"\.\.\.|…", alinti or "")), key=len, default="")
-    for b in belge["bolumler"]:
+    tur = next((t for t in paket.SIRA if (model_etiketi or "").startswith(t)), None)   # modelin işaret ettiği belge
+    sira = sorted(belge["bolumler"], key=lambda b: b.get("belge") != tur) if tur else belge["bolumler"]   # önce o belge
+    for b in sira:
         if parca and f" {parca} " in _duz(b["metin"]):
-            return b["etiket"] + (f", Sayfa {b['sayfa']}" if b["sayfa"] else "")
+            etiket = b["etiket"][len(b.get("onek", "")):] if onek_haric else b["etiket"]
+            return etiket + (f", Sayfa {b['sayfa']}" if b["sayfa"] else "")
     return None                                                     # bölüm sınırına denk gelen alıntı: bulunamadı
 
 
@@ -226,7 +257,8 @@ def istenen_belgeler(bolumler):
     """İhaleye katılım için istenen belgeler maddesini (genelde Madde 7) bulur, bentlerini ve alt maddelerini tek tek
     listeler. Model uzun metinde aramak yerine bu düzenli listeye bakar; "listede var mı" sorusunu kod cevaplar.
     Döner: {"etiket", "maddeler": [{"bent", "metin"}]} ya da None."""
-    b = next((b for b in bolumler if YETERLIK.search(_kucuk(b["etiket"]))), None)
+    b = next((b for b in bolumler                                  # önek hariç: "Ön Yeterlik Şartnamesi" eşleşmesin
+              if YETERLIK.search(_kucuk(b["etiket"][len(b.get("onek", "")):]))), None)
     if b is None:
         return None
     maddeler, simdiki, ust, ilk_ust = [], None, None, None
@@ -392,14 +424,15 @@ def _kokler(metin):
 def belge_hazirla(yol, ad="belge", vektor=True):
     """Belgeyi okur ve sorulara hazır hale getirir. Döner: belge sözlüğü. Metinsiz (taranmış) belgede None.
     vektor=False: büyük belgede de Chroma kurulmaz (API vektörleri kendisi pgvector'e yazar; db=None kalır)."""
-    tam_metin, bolumler = _metin_ve_bolumler(yol)
+    tam_metin, bolumler, ozet = _oku_paket(yol)
     if len(tam_metin.strip()) < 200:                                # taranmış PDF: metin yok
         return None
     for b in bolumler:
         b["kokler"] = _kokler(b["metin"])                           # anahtar kelime araması için
     belge = {"ad": ad, "metin": tam_metin, "duz": _duz(tam_metin), "bolumler": bolumler,
              "tam": len(tam_metin) <= TAM_SINIR, "db": None, "kart": None,
-             "istenen": istenen_belgeler(bolumler)}
+             "istenen": None, "kaynak_turu": None, **ozet}             # belgeler, okunmayanlar: paket özeti
+    belge["istenen"], belge["kaynak_turu"] = _istenen_bul(bolumler)   # idari / ön yeterlik; sözleşme ya da teknik değil
     if not belge["tam"] and vektor:                                 # büyük belge: anlam araması için vektör veritabanı da kur
         from langchain_core.documents import Document
         from langchain_chroma import Chroma
@@ -413,7 +446,8 @@ def parca_metinleri(belge):
     return [b["metin"][:6000] for b in belge["bolumler"]]
 
 
-KAYIT_ANAHTARLARI = ("ad", "metin", "duz", "bolumler", "tam", "kart", "istenen")   # veritabanına yazılan alanlar
+KAYIT_ANAHTARLARI = ("ad", "metin", "duz", "bolumler", "tam", "kart", "istenen",   # veritabanına yazılan alanlar
+                     "okunmayanlar", "belgeler", "kaynak_turu")
 
 
 def belge_kaydi(belge):
@@ -427,15 +461,45 @@ def belge_yukle(kayit, vektor_arama=None):
     """belge_kaydi çıktısından belge_hazirla ile aynı sözlüğü kurar. vektor_arama: similarity_search(soru, k) veren nesne."""
     belge = {k: kayit.get(k) for k in KAYIT_ANAHTARLARI}             # kopya
     belge["bolumler"] = [dict(b) for b in kayit["bolumler"]]          # kaydı değiştirmemek için kopya
+    belge["okunmayanlar"] = belge["okunmayanlar"] or []              # eski kayıtta (paket öncesi) yok
+    belge["belgeler"] = belge["belgeler"] or []
     for b in belge["bolumler"]:
         b["kokler"] = _kokler(b["metin"])                            # anahtar kelime araması için yeniden hesapla
     belge["db"] = vektor_arama                                       # büyük belgede anlam araması (küçükte kullanılmaz)
     return belge
 
 
+ZEYIL_NOTU = ("(Not: Bu belge zeyilnamede neyin değiştiğini gösterir; 'Zeyilname Öncesi' sütunu ESKİ hâldir, "
+              "güncel hüküm ilgili belgededir.)")
+
+
 def _bolum_metni(b):
-    """Modele giden bölüm: başta etiket (sayfa varsa sayfa ile), sonra gövde."""
-    return f"[{b['etiket']}{', Sayfa ' + str(b['sayfa']) if b['sayfa'] else ''}]\n{b['metin']}"
+    """Modele giden bölüm: başta etiket (sayfa varsa sayfa ile), sonra gövde. Zeyilname farkında eski değer uyarısı."""
+    not_ = f"{ZEYIL_NOTU}\n" if b.get("belge") == paket.ZEYIL else ""   # eski değerle karıştırılmasın
+    return f"[{b['etiket']}{', Sayfa ' + str(b['sayfa']) if b['sayfa'] else ''}]\n{not_}{b['metin']}"
+
+
+def _kart_bolumleri(bolumler):
+    """İhale kartının kaynağı: idari şartname; yoksa ön yeterlik; o da yoksa (tek dosya / kendi zip'i) hepsi."""
+    for tur in (paket.IDARI, paket.ONYET):
+        secilen = [b for b in bolumler if b.get("belge") == tur]
+        if secilen:
+            return secilen
+    return bolumler
+
+
+def _istenen_bul(bolumler):
+    """İstenen belgeler listesi ve kaynağı. Ön yeterlik varsa önce ondan (danışmanlıkta iş deneyimi orada), sonra idari.
+    EKAP idari/ön yeterlik varsa sözleşme ya da teknik şartnameye bakılmaz. Döner: (istenen ya da None, kaynak türü)."""
+    ekap = False
+    for tur in (paket.ONYET, paket.IDARI):
+        secilen = [b for b in bolumler if b.get("belge") == tur]
+        if secilen:
+            ekap = True
+            istenen = istenen_belgeler(secilen)
+            if istenen:
+                return istenen, tur
+    return (None, None) if ekap else (istenen_belgeler(bolumler), None)
 
 
 def _anahtar_kelimeyle_bul(belge, soru, k):
@@ -599,7 +663,7 @@ def _alan_uyuyor_mu(anahtar, deger, alinti, belge):
         return True
     if anahtar == "is_deneyimi" and _kucuk(deger or "").startswith("istenm"):
         return True                                                 # "İstenmiyor": alıntı listenin başı olabilir
-    metin = _duz(alinti) + _duz(gercek_etiket(alinti, belge) or "")
+    metin = _duz(alinti) + _duz(gercek_etiket(alinti, belge, onek_haric=True) or "")   # dosya adındaki kelime sayılmaz
     if any(f" {_duz(k).strip()}" in metin for k in KART_YASAK.get(anahtar, [])):
         return False                                                # "Madde 24 - Tekliflerin geçerlilik süresi" işin süresi değildir
     return any(f" {_duz(k).strip()}" in metin for k in kelimeler)
@@ -623,7 +687,7 @@ Belgede bu bilgi yoksa üçünü de null yap. Tahmin etme, belgeye dayanmayan bi
 def ihale_karti(belge):
     """Kartı çıkarır ve her alanın alıntısını belgede doğrular. Döner: {anahtar: {"ad", "deger", "etiket", "alinti", "durum"}}.
     durum: "dogrulandi" / "bulunamadi" / "dogrulanamadi"."""
-    metin = "\n\n".join(_bolum_metni(b) for b in belge["bolumler"])[:TAM_SINIR]   # büyük belgede baştaki kısım (künye orada)
+    metin = "\n\n".join(_bolum_metni(b) for b in _kart_bolumleri(belge["bolumler"]))[:TAM_SINIR]   # idari şartname (künye orada)
     ham = _json_iste(KART_TALIMAT, f"BELGE:\n{metin}", KART_SEMASI, "ihale_karti")   # belge başına bir kez: önbelleğe yazılmaz
     kart = {}
     for anahtar, ad, _ in KART_ALANLARI:
@@ -637,7 +701,7 @@ def ihale_karti(belge):
         else:
             durum = "dogrulanamadi"                                 # model alıntı uydurdu ya da değiştirdi: gösterme
         kart[anahtar] = {"ad": ad, "deger": a.get("deger") if durum == "dogrulandi" else None,
-                         "etiket": (gercek_etiket(a.get("alinti"), belge) or a.get("etiket")) if durum == "dogrulandi" else None,
+                         "etiket": (gercek_etiket(a.get("alinti"), belge, a.get("etiket")) or a.get("etiket")) if durum == "dogrulandi" else None,
                          "alinti": a.get("alinti") if durum == "dogrulandi" else None, "durum": durum}
     istenen = belge.get("istenen")
     durum, is_bentleri = is_deneyim_durumu(istenen)
@@ -724,7 +788,7 @@ def sartname_cevapla(belge, soru, liste_sorusu=None):
         gecerli = [k for k in sonuc["kaynaklar"] if alinti_belgede_mi(k["alinti"], belge)]
         gecersiz = [k for k in sonuc["kaynaklar"] if k not in gecerli]
     for k in gecerli:                                               # etiketi model değil kod koyar: alıntının geçtiği madde
-        k["etiket"] = gercek_etiket(k["alinti"], belge) or k["etiket"]
+        k["etiket"] = gercek_etiket(k["alinti"], belge, k["etiket"]) or k["etiket"]
     istenen = belge.get("istenen")
     if istenen and _kokler(soru) & DENEYIM_KOKLERI:                 # deneyim sorusu: ilgili bentleri kod ekler
         _, is_bentleri = is_deneyim_durumu(istenen)

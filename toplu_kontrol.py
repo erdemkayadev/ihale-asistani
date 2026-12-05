@@ -7,21 +7,25 @@ import rag                                                          # belge okum
 
 klasor = Path(sys.argv[1] if len(sys.argv) > 1 else "belgeler/sartnameler")
 for yol in sorted(klasor.glob("*")):
-    if yol.suffix.lower() not in (".pdf", ".docx"):                 # sadece şartname dosyaları
+    if yol.suffix.lower() not in (".pdf", ".docx", ".doc", ".zip"):  # şartname dosyaları ve EKAP paketleri
         continue
     print("=" * 100)
     try:
-        metin, bolumler = rag._metin_ve_bolumler(str(yol))          # API çağırmadan okur
+        metin, bolumler, ozet = rag._oku_paket(str(yol))            # API çağırmadan okur (paket: tüm belgeler)
     except Exception as hata:
         print(f"{yol.name}: OKUNAMADI ({type(hata).__name__}: {hata})")
         continue
     madde = sum(1 for b in bolumler if "Madde" in b["etiket"])
     print(f"{yol.name}: {len(metin):,} karakter, {len(bolumler)} bölüm ({madde} madde), "
           f"{'tamamı modele gider' if len(metin) <= rag.TAM_SINIR else 'BÜYÜK: seçilen maddeler gider'}")
+    if any(b["tur"] for b in ozet["belgeler"]) or ozet["okunmayanlar"]:   # paket: hangi belgeler okundu / okunmadı
+        print("  Belgeler: " + ", ".join(f"{b['tur']} ({b['ad']})" for b in ozet["belgeler"]))
+        if ozet["okunmayanlar"]:
+            print("  Okunmadı: " + ", ".join(f"{x['ad']} ({x['neden']})" for x in ozet["okunmayanlar"]))
     if len(metin.strip()) < 200:
         print("  !! Metin yok: taranmış (resim) PDF olabilir")
         continue
-    istenen = rag.istenen_belgeler(bolumler)
+    istenen, kaynak = rag._istenen_bul(bolumler)                     # idari / ön yeterlik; sözleşme ya da teknik değil
     if not istenen:
         print("  !! İstenen belgeler maddesi BULUNAMADI. Madde başlıkları:")
         for b in bolumler[:40]:
