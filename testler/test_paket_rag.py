@@ -185,3 +185,12 @@ def test_danismanlik_tutar_cumlesi_once():
         {"bent": "8.2.1 d)", "kisa": "x", "metin": "Devredilen işlerde % 80. sunması zorunludur. " + c}]}
     _, bentler = rag.is_deneyim_durumu(istenen)
     assert bentler[0]["metin"] == c
+
+
+def test_madde_tamamla_numarasiz_alinti():
+    # Luna ui_testi s04: model alıntıyı "20.1." öneki olmadan kopyaladı -> "Madde 20" kaldı; numara belgeden bulunmalı
+    import ajan
+    b = rag.belge_hazirla(str(y.S04), "s04.pdf", vektor=False)
+    al = [{"etiket": "Madde 20 - Kısmi teklif verilmesi, Sayfa 7", "alinti": "Bu ihalede işin tamamı için teklif verilecektir."}]
+    assert ajan.madde_tamamla("Dayanak: Madde 20.", al, b) == "Dayanak: Madde 20.1."
+    assert ajan.madde_tamamla("Dayanak: Madde 20.", al) == "Dayanak: Madde 20."      # belge yoksa eski davranış

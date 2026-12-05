@@ -1,5 +1,5 @@
 # ihale-asistani — proje notları (Claude Code için)
-Son güncelleme: 2026-12-05 (akşam). Yeni oturum: önce "Durum (2026-12-05)", "Alt ajanla test" ve "Sıradaki işler"
+Son güncelleme: 2026-12-06. Yeni oturum: önce "Durum (2026-12-06)", "Alt ajanla test" ve "Sıradaki işler"
 bölümlerini oku; diğer bölümlere sadece ilgili iş için bak (token tasarrufu).
 
 ## Kullanıcı ve çalışma kuralları
@@ -42,6 +42,8 @@ alıntılı okuma.
   veri_notlari, teklifi_sil, acik_ozeti.
 - `araclar.py`: Veritabanı araçları (model SQL yazmaz). Dönem metni Türkçe ay adlarıyla ("Haziran 2024 – Kasım 2026").
 - `rag.py`: Şartname okuma, madde bulma, alıntı doğrulama, ihale kartı, iş deneyimi tespiti (kodla), liste özeti.
+- `paket.py`: EKAP ihale dokümanı paketi (.zip) ve EKAP HTML .doc okuyucu (bellekte, güvenli sınırlar), PDF/docx okuyucu.
+- `kisisel.py`: KVKK maskesi (ilgili personel, geçerli TC, cep, e-posta -> "[kişisel veri gizlendi]").
 - `firma.py`: Firma / rakip profili. Ad eşleştirme (bellekte ad tablosu: ilk çağrıda ~8 sn, işçi başına ~613 MB), profil hesabı, profil metni
   (`ozet`, kod yazar).
 - `veri.py`, `bulten.py`, `bulten_indir.py`: SQL yardımcıları, bülten PDF okuyucu, bülten indirici.
@@ -175,7 +177,7 @@ SARTNAME_MODEL=gpt-6-luna .venv/Scripts/python.exe -u ui_testi.py 2>&1 | grep "\
 .venv/Scripts/python.exe -u mevzuat_testi.py 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # mevzuat + kural, 64 soru (Luna, ~$0,08)
 .venv/Scripts/python.exe -u mevzuat_testi.py --son 10 2>&1 | grep "\[ OK \]\|\[HATA\]\|test geçti\|  - "   # sadece son 10 soru (eşik), ~$0,01
 .venv/Scripts/python.exe -u simulasyon.py --sohbet 200 --paralel 6 --sartnamesiz                # simülasyon (Luna, ~$0,2)
-.venv/Scripts/python.exe -m pytest testler -q                                                   # çekirdek pytest (kullanım sayacı, belge kaydı), ücretsiz
+.venv/Scripts/python.exe -m pytest testler -q                                                   # çekirdek pytest (paket, maske, karma, gerçek EKAP paketleri dahil), ücretsiz ~3 dk
 cd sunucu && ../.venv/Scripts/python.exe -m pytest -q                                           # API (Django) testleri, ücretsiz, Docker ihale-pg açık
 .venv/Scripts/python.exe sql_tarayici.py                                                        # K1: riskli bülten SQL'i (0 olmalı)
 .venv/Scripts/python.exe bulten_tasi.py --dogrula                                               # K2: SQLite yedeği ile PostgreSQL hücre hücre
@@ -229,7 +231,38 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   şartnameye bağlı sohbet belgesiz cevaplanır ve kullanıcıya söylenmez; giriş kilidi (allauth 5 deneme) başkasının
   hesabını 5 dk kilitletebilir; kalıcı temizlik dosyayı satırdan önce siler; kesilen dosya adında uzantı düşer.
 
-## Durum (2026-12-05) — YENİ OTURUM BURADAN BAŞLASIN
+## Durum (2026-12-06) — YENİ OTURUM BURADAN BAŞLASIN
+- EKAP PAKETİ (dal `ekap-paket`, PUSH EDİLMEDİ, main'e birleşmedi): spec specs/2026-12-05-ekap-paket-design.md, plan
+  plans/2026-12-05-ekap-paket.md. Kullanıcı EKAP'tan indirdiği zip'i (ya da tek .doc/.pdf/.docx) yükler; hepsi birlikte okunur.
+  - Okuma (`paket.paket_oku`): zip YALNIZ bellekte, sadece dosya adı; sınırlar 300 girdi, okunan dosyaların açılmış toplamı
+    100 MB, tek dosya 40 MB (üstü açılmadan "çok büyük"), oran>100 (1 MB üstü) = bomba -> red, derinlik 2; rar/7z/dwg/dxf/
+    xls/xlsx/ods/csv açılmadan "okunmadı"; bozuk girdi -> PaketHatasi (API 422). Tür İÇERİKTEN (HTML başlığı), olmazsa
+    addan; EKAP HTML idari varsa "idari" adlı PDF/Word ek belge olur. Okunmayanlar kullanıcıya listelenir.
+  - KVKK (`kisisel.maskele`, her yolda, modele/vektöre/kayda gitmeden önce): "İlgili personel… adı…" değeri (":", ";",
+    "|" ya da zeyilname tablosunda alt satır), kontrol hanesi tutan TC, cep (05xx/+90/ayraçlı 5xx), tüm e-postalar.
+    İKN, tutar, vergi no, sabit hat maskelenmez. Bilinen: boşluklu "532 1234567" / "123 456 789 50" maskelenmez.
+  - Etiket: bölüm etiketine belge türü öneki ("İdari Şartname Madde 7 - …"; teknik/ekte dosya adı da). Etiket desenleri
+    ÖNEK HARİÇ aranır (`onek` alanı). İstenen belgeler ön yeterlik -> idari; EKAP belgesi varsa sözleşme/teknikten ASLA.
+    Kart idari şartnameden. Zeyilname farkı bölümüne "Zeyilname Öncesi eski hâldir" notu (sadece modele).
+  - KARMA BAĞLAM (Erdem "A+"): toplam <= 250 bin tam; üstünde idari/ön yeterlik/zeyilname TAM, sözleşme sığarsa tam,
+    teknik/ek (sığmazsa sözleşme) en çok 12 bölüm, 250 bin bütçe; cevabın sonuna KOD not ekler ("Not: Teknik şartname
+    uzun olduğu için yalnızca ilgili bölümlerine bakıldı: …"; not modele gitmez). Maddesiz uzun Word/HTML 6000'lik
+    "Bölüm N" parçalarına bölünür (450 bin karakterlik RfP her soruda gidiyordu).
+  - İş deneyimi: bende gömülü asıl oran/tutar cümlesi dayanakta ÖNE (yapımda "%80" kuralı ilk görünüyordu); danışmanlıkta
+    "N TRY'den az olmamak" tutarı da oran cümlesi. `madde_tamamla` numarasız alıntıda alt maddeyi belgeden bulur.
+  - Arayüz/API: pdf/docx/doc/zip kabul; 10 MB üstü zip'te "idari ve teknik şartnameyi ayrı yükleyin"; belge çıktısında
+    `okunmayanlar`, `belgeler`; işçi paket hatasının asıl nedenini yazar.
+  - Gerçek örnekler: `belgeler/ekap_paketleri/` (12 paket, GIT DIŞI) + `testler/veri/ekap_beklenen.json` (elle okundu);
+    Erdem'in 71 paketi `Desktop/ekap şartnameler` (65 tam, 5 karma, 1 genel; çökme 0, yanlış "istenmiyor" 0).
+  - Testler: çekirdek 377 geçti, API 141, sql_tarayici 0, toplu_kontrol s01–s10 aynı (taban testler/veri/
+    toplu_kontrol_taban.txt), Luna ui_testi 9/10 (s04 "20.1" model alıntıyı numarasız kopyaladı -> kodla düzeltildi,
+    yerel testle doğrulandı; Luna yeniden koşulmadı). Alt ajanlar: inceleme 1 kritik + 2 önemli, zorlayıcı ~320 kontrol
+    3 kritik + 4 önemli -> düzeltildi. Harcama: ~$0,04.
+  - PUSH ÖNCESİ (Erdem onayıyla): Terra ui_testi (~$0,3) + gerçek EKAP paketiyle uçtan uca (kart Terra ~$0,03).
+  - Ertelenen: danışmanlıkta puanlama bentleri (8.6.x) dayanakta; idari tek başına >250 bin ise not yok; OLE .doc / rar /
+    taranmış teknik okunmaz (71'de 9 eski Word, 19 rar, 31 taranmış); on_kontrol paketi web sürecinde açar.
+
+## Durum (2026-12-05)
 - Her şey commit'li ve PUSH EDİLDİ (2026-12-05, main 1e2882b; öncesinde Terra ui_testi 10/10, ~$0,3). Çalışma ağacı temiz.
 - Bu oturumda yapılan (ayrıntı aşağıdaki "Mevzuat ekleri" bölümünde): EKAP uygulama notları (docs/ekap_notlari.docx,
   Erdem okudu, OK), Orta-Yüksek Teknoloji listesi (KİK sitesindeki dosyayla birebir aynı, doğrulandı), 4734/4735 kanun

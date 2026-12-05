@@ -461,12 +461,31 @@ def deneyim_tamamla(cevap, soru, belge):
 ALT_MADDE = re.compile(r"^\s*(\d+)((?:\.\d+)+)\.?\s")                # alıntının başındaki alt madde no: "20.1. Bu ihalede"
 
 
-def madde_tamamla(cevap, alintilar):
+def _belgedeki_alt_madde(alinti, belge):
+    """Alıntı numarasız kopyalandıysa ("Bu ihalede ...") belgedeki yerinden hemen önceki alt madde numarası
+    ("20.1. Bu ihalede ..."). Bulunamazsa None."""
+    bas = " ".join(alinti.split())[:40]                             # alıntının başı, boşluklar sadeleşmiş
+    if not belge or len(bas) < 15:
+        return None
+    for b in belge.get("bolumler", []):
+        metin = " ".join(b["metin"].split())
+        i = metin.find(bas)
+        if i < 0:
+            continue
+        onceki = list(re.finditer(r"(?:^| )(\d+)((?:\.\d+)+)\.? ", metin[:i + 1]))   # alıntıdan önceki "20.1." başlangıçları
+        if onceki and metin[onceki[-1].end():i].strip() == "":     # numara alıntının HEMEN önünde olmalı
+            return onceki[-1]
+        return None
+    return None
+
+
+def madde_tamamla(cevap, alintilar, belge=None):
     """Model 'Madde 20' yazıp alt maddeyi atladıysa, doğrulanmış alıntıdaki numarayla 'Madde 20.1' yapar.
-    Numara modelden değil belgeden gelir. Aynı maddeden birden çok alt madde alıntılandıysa (7.3.1, 7.3.7) dokunmaz."""
+    Numara modelden değil belgeden gelir: alıntının başından, alıntı numarasızsa belgede alıntının hemen önünden.
+    Aynı maddeden birden çok alt madde alıntılandıysa (7.3.1, 7.3.7) dokunmaz."""
     altlar = {}                                                     # ana madde -> alıntılardaki alt madde numaraları
     for k in alintilar:
-        m = ALT_MADDE.match(k.get("alinti", ""))
+        m = ALT_MADDE.match(k.get("alinti", "")) or _belgedeki_alt_madde(k.get("alinti", ""), belge)
         if m:
             altlar.setdefault(m.group(1), set()).add(m.group(1) + m.group(2))
     for ana, numaralar in altlar.items():
@@ -730,7 +749,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     cevap = ic_terim_sil(cevap)                                     # "araç çıktısında yok" gibi iç terim cümlesini at
     cevap = veri_notlari(cevap, [x for s in son_silinen.values() for x in s], donem_yok)   # filtre / dönem notları
     if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
-        cevap = madde_tamamla(cevap, alintilar)                     # "Madde 20" -> alıntıdaki "Madde 20.1"
+        cevap = madde_tamamla(cevap, alintilar, belge)              # "Madde 20" -> alıntıdaki / belgedeki "Madde 20.1"
         cevap = deneyim_tamamla(cevap, soru, belge)                 # oran / diğer deneyim şartı atlandıysa kod ekler
         cevap = karma_notu(cevap, karma_notlari)                    # büyük paket: teknik şartnamenin seçilen bölümleri
     return {"cevap": cevap, "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar, "dogrulanmayan": supheli}
