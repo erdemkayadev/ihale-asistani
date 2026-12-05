@@ -191,12 +191,14 @@ def belge_isle(icerik_id, kullanici_id=None):
                 servis.yaz(cagrilar, _odeyen(icerik, odeyen_id), "kart", icerik=icerik)
         _bitir(icerik, kayit=derin_temizle(rag.belge_kaydi(belge)), tam=belge["tam"], durum="hazir",
                kart_hatasi=(kart_hatasi or "")[:300], hata_mesaji="")
-    except Exception:
+    except Exception as e:
         log.exception("belge işlenemedi (%s)", icerik_id)
+        import paket                                                  # paket hatası kullanıcıya sade mesajla gider
         if icerik.durum == "hazir":                                   # kart denemesi patladı: belge kullanılabilir kalsın
             _bitir(icerik)
         else:
-            _bitir(icerik, durum="hata", hata_mesaji=OKUNAMADI)
+            mesaj = str(e)[:300] if isinstance(e, paket.PaketHatasi) else OKUNAMADI   # ör. "151 sayfa", "şifreli"
+            _bitir(icerik, durum="hata", hata_mesaji=mesaj)
 
 
 def _oku(icerik):

@@ -49,9 +49,18 @@ def test_is_deneyimi(ad):
 def test_okunmayanlar_ve_maske(ad):
     b, bek = _belge(ad), BEKLENEN[ad]
     assert len(b["okunmayanlar"]) == bek["okunmayan_sayisi"]
-    idari = [x for x in b["bolumler"] if x["belge"] in (paket.IDARI, paket.ONYET)]
-    personel = [s for x in idari for s in x["metin"].split("\n") if re.search(r"(?i)[iİ]lgili personel\w* ad", s)]
-    assert personel and all(kisisel.MASKE in s for s in personel)    # ilgili personel adı maskeli
+    satirlar = b["metin"].split("\n")                                 # TÜM belgeler (zeyilname farkı dahil)
+    basliklar = [i for i, s in enumerate(satirlar) if re.search(r"(?i)[iİ]lgili personel\w* ad", s)]
+    assert basliklar                                                 # her pakette idari 1.1 satırı var
+    for i in basliklar:                                              # değer aynı satırda ya da alt satırda maskeli
+        sonraki = next((t for t in satirlar[i + 1:i + 5] if t.strip()), "")
+        assert kisisel.MASKE in satirlar[i] or kisisel.MASKE in sonraki or re.match(r"\s*\d+[.)]", sonraki), \
+            (satirlar[i], sonraki)
+
+
+def test_zeyilname_personeli_maskeli():
+    b = _belge("ihale_dokumani_2025_990011.zip")                     # fark tablosunda ad alt satırda (inceleme bulgusu)
+    assert "Berrin" not in b["metin"] and "GÜNGÖR" not in b["metin"]
 
 
 def test_zeyilname_guncel_metin():

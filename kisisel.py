@@ -7,12 +7,16 @@ MASKE = "[kişisel veri gizlendi]"                                    # gizlenen
 _I = "[ıiIİ]"                                                        # Türkçe ı/i büyük-küçük dört biçim (IGNORECASE İ'yi tutmaz)
 
 PERSONEL = re.compile(                                               # EKAP Madde 1.1 e) satırı: değer satır sonuna kadar
-    rf"({_I}lg{_I}l{_I}\s+personel\w*\s+ad{_I}(?![a-zçğıöşü])[^:\n]{{0,40}}?:)[ \t]*(\S[^\n]*)",   # "Adı, Soyadı ve Ünvanı:"
+    rf"({_I}lg{_I}l{_I}\s+personel\w*\s+ad{_I}(?![a-zçğıöşü])[^:;|\n]{{0,80}}?[ \t]*[:;|])[ \t]*(\S[^\n]*)",   # ":", ";" ya da tablo "|"
     re.IGNORECASE)                                                   # yazım çeşitleri: unvansız, "ve"siz, büyük harf
-TC = re.compile(r"(?<![\d.,/])[1-9]\d{10}(?![\d,])")                  # 11 haneli aday; kontrol hanesiyle süzülür
+PERSONEL_ALT = re.compile(                                           # zeyilname fark tablosu: başlık ':'siz, değer alt satırda
+    rf"(^[^\n]*{_I}lg{_I}l{_I}\s+personel\w*\s+ad{_I}(?![a-zçğıöşü])[^:;|\n]{{0,80}}(?:soyad|unvan|ünvan){_I}[ \t]*[:;]?[ \t]*\n(?:[ \t]*\n){{0,3}}[ \t]*)"   # satır başlıkla BİTER
+    rf"(?!\d+[.)\s]|[a-zçğıöşü]\)\s)(\S[^\n]*)",                     # numaralı satır ("1.2.", "a) ") değer değildir
+    re.IGNORECASE | re.MULTILINE)
+TC = re.compile(r"(?<!\d)(?<!\d[.,/])[1-9]\d{10}(?!\d|[.,]\d)")      # 11 haneli aday ("T.C.<no>", "<no>, " dahil); kontrol hanesiyle süzülür
 _AYRAC = r"[ \t.-]"                                                  # telefon hane grupları arasındaki ayraç
 CEP = re.compile(                                                    # cep telefonu: önekli (0 / +90) ya da ayraçlı 5xx
-    rf"(?<![\w/.,+])(?:(?:\+90|0){_AYRAC}?\(?5\d{{2}}\)?{_AYRAC}?\d{{3}}{_AYRAC}?\d{{2}}{_AYRAC}?\d{{2}}"
+    rf"(?<![\w/,+])(?<!\d\.)(?:(?:\+90|0){_AYRAC}?\(?5\d{{2}}\)?{_AYRAC}?\d{{3}}{_AYRAC}?\d{{2}}{_AYRAC}?\d{{2}}"
     rf"|\(?5\d{{2}}\)?{_AYRAC}\d{{3}}{_AYRAC}\d{{2}}{_AYRAC}\d{{2}})(?!\d|,\d)")
 EPOSTA = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")                 # e-posta adresi (hepsi gizlenir)
 
@@ -31,6 +35,7 @@ def maskele(metin):
     if not metin:                                                    # boş metin: dokunma
         return metin
     metin = PERSONEL.sub(lambda e: f"{e.group(1)} {MASKE}", metin)   # ilgili personel adı-soyadı-unvanı
+    metin = PERSONEL_ALT.sub(lambda e: f"{e.group(1)}{MASKE}", metin)   # değer başlığın alt satırında (zeyilname)
     metin = EPOSTA.sub(MASKE, metin)                                 # e-posta (telefondan önce: adres içindeki rakamlar)
     metin = TC.sub(lambda e: MASKE if tc_gecerli(e.group()) else e.group(), metin)   # sadece geçerli TC
     return CEP.sub(MASKE, metin)                                     # cep telefonu

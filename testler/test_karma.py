@@ -170,3 +170,9 @@ def test_karma_butce(tmp_path):
 def test_karma_not_bos():
     assert rag.karma_notu_yaz([]) == ("Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakılır; "
                                       "bu soruyla ilgili bölüm bulunamadı")
+
+
+def test_karma_not_sozlesme_secilmediyse():
+    # zorlayıcı Ö3: sözleşme seçmeli ama hiç bölümü seçilmediyse not sözleşmeyi de söylemeli
+    assert rag.karma_notu_yaz(["Teknik Şartname (t.doc) Madde 1"], sozlesme_secmeli=True).startswith(
+        "Not: Belge paketi uzun olduğu için sözleşme tasarısı ve eklerin")

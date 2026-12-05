@@ -146,3 +146,42 @@ def test_tutarli_deneyim_cumlesi():
         {"bent": "8.2.1 d)", "metin": "Devredilen işlerde ilk sözleşme bedelinin en az % 80'inin gerçekleştirilmesi. " + c,
          "kisa": "x"}]}
     assert [x["metin"] for x in rag._oran_cumleleri(istenen)] == [c]
+
+
+def test_tek_dosya_belge_adi_gecici_ad_degil(tmp_path):
+    b = _hazirla(tmp_path, y.IDARI, "tmpdv5kz088.doc")               # app/API diske geçici adla yazar
+    b2 = rag.belge_hazirla(str(tmp_path / "tmpdv5kz088.doc"), "Motorin İdari.doc", vektor=False)
+    assert [x["ad"] for x in b2["belgeler"]] == ["Motorin İdari.doc"] and b["belgeler"][0]["tur"] == "İdari Şartname"
+
+
+def test_liste_ozeti_virgullu_onek(monkeypatch):
+    belge = {"istenen": {"etiket": "Teknik Şartname (Ek, 2.pdf) Madde 7 - Katılım, Sayfa 3",
+                         "maddeler": [{"bent": "a)", "metin": "Teklif mektubu", "kisa": "Teklif mektubu"}]}}
+    assert "(Teknik Şartname (Ek, 2.pdf) Madde 7 - Katılım)" in rag.liste_ozeti(belge)
+
+
+def test_oran_cumlesi_noktasiz_ayrilir():
+    # zorlayıcı Ö2: EKAP yapım metninde "...değerlendirilir İstekli tarafından teklif edilen bedelin % 70'inden az olmamak..."
+    # (arada nokta yok) -> ilk dayanak %80 kuralı görünüyordu; asıl oran cümlesi ayrı ve ÖNDE olmalı
+    istenen = {"etiket": "İdari Şartname Madde 7", "maddeler": [
+        {"bent": "7.3.1", "kisa": "x", "metin": "İsteklinin benzer işlere ilişkin deneyimini gösteren belgeleri sunması zorunludur."},
+        {"bent": "7.3.1 d)", "kisa": "x", "metin":
+         "Devredilen işlerde ilk sözleşme bedelinin en az % 80'inin gerçekleştirilmesi şartıyla geçici kabulü yapılan, "
+         "işlere ilişkin deneyimini gösteren belgeleri sunması zorunludur. Geçici kabul tarihi veya gerçekleşme oranının "
+         "toplam sözleşme bedelinin en az % 80ine ulaştığı tarihin, ilk ilan veya davet tarihi ile ihale tarihi arasında "
+         "olduğu işler de bu kapsamda değerlendirilir İstekli tarafından teklif edilen bedelin % 70'inden az olmamak üzere, "
+         "ihale konusu iş veya benzer işlere ait tek sözleşmeye ilişkin iş deneyimini gösteren belgelerin sunulması gerekir."}]}
+    durum, bentler = rag.is_deneyim_durumu(istenen)
+    assert durum == "isteniyor" and bentler[0]["metin"].startswith("İstekli tarafından teklif edilen bedelin % 70")
+
+
+def test_danismanlik_tutar_cumlesi_once():
+    # zorlayıcı Ö1: 200.000.000 TRY şartı 6. sıradaydı; liste_ozeti/deneyim_tamamla ilk 2'yi gösteriyor
+    c = ("Aday tarafından 200.000.000 TRY (Türk Lirası) 'den, az olmamak üzere, ihale konusu iş veya benzer işlere ait tek "
+         "sözleşmeye ilişkin iş deneyimini gösteren belgelerin sunulması gerekir.")
+    istenen = {"etiket": "Ön Yeterlik Şartnamesi Madde 8", "maddeler": [
+        {"bent": "8.2.1 b)", "kisa": "x", "metin": "İlk ilan veya davet tarihinden geriye doğru son onbeş yıl içinde kabul "
+         "işlemleri tamamlanan işlerde ilk sözleşme bedelinin en az % 80'i oranında denetlenen işlerle ilgili iş deneyimini gösteren belgeler"},
+        {"bent": "8.2.1 d)", "kisa": "x", "metin": "Devredilen işlerde % 80. sunması zorunludur. " + c}]}
+    _, bentler = rag.is_deneyim_durumu(istenen)
+    assert bentler[0]["metin"] == c

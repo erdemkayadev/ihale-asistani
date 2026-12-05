@@ -196,3 +196,51 @@ def test_cok_buyuk_okunur_dosya_atlanir():
     z = y.zip_yap({"a_idari_sartname.doc": y.IDARI, "TEKNİK.pdf": b"%PDF-1.4" + b"\x00" * (paket.MAKS_TEK + 10)})
     s = paket.paket_oku(z, "p.zip")
     assert _turler(s) == ["İdari Şartname"] and ("TEKNİK.pdf", "çok büyük (40 MB üstü)") in _okunmayan(s)
+
+
+def test_bozuk_uye_paket_hatasi():
+    # CRC bozuk girdi: çıplak BadZipFile değil PaketHatasi (API 422, arayüz sade mesaj)
+    z = bytearray(y.zip_yap({"a_idari_sartname.doc": y.IDARI}))
+    i = z.find(b"PK\x03\x04")
+    z[i + 14:i + 18] = b"\x00\x00\x00\x00"                           # yerel başlıkta CRC sıfır
+    j = z.find(b"PK\x01\x02")
+    z[j + 16:j + 20] = b"\x00\x00\x00\x00"                           # merkezi dizinde de
+    with pytest.raises(paket.PaketHatasi):
+        paket.paket_oku(bytes(z), "p.zip")
+    with pytest.raises(paket.PaketHatasi):
+        paket.on_kontrol(bytes(z), "p.zip")
+    ic = bytes(z)                                                    # bozuk iç zip: okunmayan olarak yazılır
+    s = paket.paket_oku(y.zip_yap({"b_idari_sartname.doc": y.IDARI, "ic.zip": ic}), "p.zip")
+    assert ("ic.zip", "okunamadı (bozuk dosya)") in _okunmayan(s)
+
+
+def test_head_kapanmayan_html():
+    b = b"<html><head><title>t</title><body><p>Madde 1 - Genel</p><p>Okunacak metin burada.</p></body></html>"
+    assert "Okunacak metin" in paket.html_metni(b)
+
+
+def test_html_icinde_pdf_yazisi():
+    b = b"<html><head><title>%PDF rehberi</title></head><body><p>X</p></body></html>"
+    assert paket.on_kontrol(b, "a.doc") == "html"
+
+
+def test_idari_adli_ek_gercek_idariyi_dusurmez():
+    # zorlayıcı K3: adı "idari şartname" geçen PDF ek, EKAP'ın HTML idari şartnamesini "eski sürüm" diye düşürüyordu
+    z = y.zip_yap({"Idari Sartname (imzali).pdf": y.S02.read_bytes(),
+                   "16433805_IhaleDokumani.zip": {"ihale_dokumani_2026-1/2026-1_idari_sartname.doc": y.IDARI}})
+    s = paket.paket_oku(z, "p.zip")
+    idari = [b for b in s["belgeler"] if b["tur"] == "İdari Şartname"]
+    assert len(idari) == 1 and idari[0]["ad"] == "2026-1_idari_sartname.doc"
+    assert "Idari Sartname (imzali).pdf" in [b["ad"] for b in s["belgeler"]]   # ek düşmez, ek belge olarak okunur
+
+
+def test_lzma_bozuk_uye():
+    import io
+    t = io.BytesIO()
+    with zipfile.ZipFile(t, "w", zipfile.ZIP_LZMA) as z:
+        z.writestr("a_idari_sartname.doc", y.IDARI)
+    b = bytearray(t.getvalue())
+    i = b.find(b"PK\x03\x04") + 30 + len("a_idari_sartname.doc") + 20
+    b[i:i + 8] = b"\xff" * 8                                          # sıkıştırılmış veriyi boz
+    with pytest.raises(paket.PaketHatasi):
+        paket.paket_oku(bytes(b), "p.zip")

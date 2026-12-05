@@ -321,7 +321,8 @@ DIGER_IZI = ["aktif olarak", "referans", "tecrübe"]                  # iş dene
 MALI = ["banka", "bilanço", "ciro", "kredi", "mevduat", "mali müşavir", "ekonomik ve mali", "likidite", "öz kaynak"]
 # ^ bu kelimeler geçen bent mali yeterliktir ("banka referans mektubu" gibi): deneyim şartı sayılmaz
 SOMUT = ["oranından", "oranında", "tutarında", "tutarlı", "asgari", "az olmamak"]   # iş deneyimi hükmünün somut olduğunu gösterir
-CUMLE = re.compile(r"(?<=\.)\s+(?=[A-ZÇĞİÖŞÜ(\d-])")             # ". " + büyük harf / "(2)" ile yeni cümle; "25.000.000" bölünmez
+CUMLE = re.compile(r"(?<=\.)\s+(?=[A-ZÇĞİÖŞÜ(\d-])"              # ". " + büyük harf / "(2)" ile yeni cümle; "25.000.000" bölünmez
+                   r"|(?<=[a-zçğıöşü])\s+(?=(?:İstekli|Aday) tarafından)")   # EKAP yapımda noktasız: "...değerlendirilir İstekli tarafından"
 
 
 def _iceriyor(metin, ifadeler):
@@ -414,7 +415,9 @@ def is_deneyim_durumu(istenen):
         if tur[id(x)] == "genel":
             somut += [y for y in _alt_bentler(istenen, x) if y not in somut and _somut_mu(y["metin"])
                       and not _basliyor(y["metin"], KURAL_BASI)]
-    somut += [c for c in _oran_cumleleri(istenen) if not any(c["metin"] in x["metin"] for x in somut)]
+    oranlar = [c for c in _oran_cumleleri(istenen)                  # bendin İÇİNE gömülü asıl oran/tutar cümlesi öne alınır
+               if not any(x["metin"].startswith(c["metin"]) for x in somut)]   # (ekranda ilk 2 gösterilir); başta ise zaten görünür
+    somut = oranlar + [x for x in somut if all(x["metin"] != c["metin"] for c in oranlar)]
     olumsuz = [x for x in bentler if tur[id(x)] == "olumsuz"]
     genel = [x for x in bentler if tur[id(x)] == "genel"]
     if somut:
@@ -452,6 +455,8 @@ def belge_hazirla(yol, ad="belge", vektor=True):
     """Belgeyi okur ve sorulara hazır hale getirir. Döner: belge sözlüğü. Metinsiz (taranmış) belgede None.
     vektor=False: büyük belgede de Chroma kurulmaz (API vektörleri kendisi pgvector'e yazar; db=None kalır)."""
     tam_metin, bolumler, ozet = _oku_paket(yol)
+    if len(ozet["belgeler"]) == 1 and ozet["belgeler"][0]["ad"] == os.path.basename(str(yol)):
+        ozet["belgeler"][0]["ad"] = ad                              # tek dosya: geçici dosya adı yerine yüklenen ad
     if len(tam_metin.strip()) < 200:                                # taranmış PDF: metin yok
         return None
     for b in bolumler:
@@ -542,10 +547,10 @@ KARMA_NOT_ETIKET = 6           # karma notta en çok kaç seçmeli bölüm adı 
 ONCELIKLI = {paket.IDARI, paket.ONYET, paket.ZEYIL}                # büyük pakette HER ZAMAN tam giden belgeler
 
 
-def karma_notu_yaz(etiketler):
+def karma_notu_yaz(etiketler, sozlesme_secmeli=False):
     """Büyük pakette bazı belgelerin yalnız seçilen bölümlerine bakıldığını söyleyen not (kod yazar, model değil).
-    Sözleşme tasarısı da seçmeliyse not bunu söyler."""
-    if any(e.startswith(paket.SOZLESME) for e in etiketler):
+    Sözleşme tasarısı da seçmeliyse (bu soruda bölümü seçilmese bile) not bunu söyler."""
+    if sozlesme_secmeli or any(e.startswith(paket.SOZLESME) for e in etiketler):
         bas = "Not: Belge paketi uzun olduğu için sözleşme tasarısı ve eklerin yalnızca ilgili bölümlerine bakıldı"
     else:
         bas = "Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakıldı"
@@ -553,6 +558,17 @@ def karma_notu_yaz(etiketler):
         return "Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakılır; bu soruyla ilgili bölüm bulunamadı"
     fazla = len(etiketler) - KARMA_NOT_ETIKET
     return f"{bas}: " + "; ".join(etiketler[:KARMA_NOT_ETIKET]) + (f" ve {fazla} bölüm daha" if fazla > 0 else "")
+
+
+def _sozlesme_secmeli(belge):
+    """Karma durumda sözleşme tasarısı tam gitmiyor mu (idari vb. ile birlikte TAM_SINIR'a sığmadı)? Not için."""
+    if belge["tam"]:
+        return False
+    bolumler = belge["bolumler"]
+    boy = [len(_bolum_metni(b)) + 2 for b in bolumler]
+    oncelikli = sum(boy[i] for i, b in enumerate(bolumler) if b.get("belge") in ONCELIKLI)
+    sozlesme = sum(boy[i] for i, b in enumerate(bolumler) if b.get("belge") == paket.SOZLESME)
+    return 0 < oncelikli <= TAM_SINIR and sozlesme > 0 and oncelikli + sozlesme > TAM_SINIR
 
 
 def _karma_secim(belge, soru):
@@ -892,7 +908,8 @@ def sartname_cevapla(belge, soru, liste_sorusu=None):
     sonuc_ = {"bulundu": sonuc["bulundu"], "cevap": sonuc["cevap"], "kaynaklar": gecerli,
               "okunan": None if sonuc["bulundu"] else okunan,        # "belgenin tamamı okundu" sadece bulunamadıysa gerekir
               "dogrulanamayan_alinti_sayisi": len(gecersiz),
-              "karma_not": karma_notu_yaz(secilen_teknik) if secilen_teknik is not None else None}   # bulunamadıda da
+              "karma_not": (karma_notu_yaz(secilen_teknik, _sozlesme_secmeli(belge))   # bulunamadıda da
+                            if secilen_teknik is not None else None)}
     if liste_sorusu is None:
         liste_sorusu = bool(LISTE_SORUSU.search(_kucuk(soru)))
     if istenen and liste_sorusu:                                    # "hangi belgeler": listeyi kod verir, ekranda tablo olur
@@ -908,7 +925,7 @@ def liste_ozeti(belge):
     """'Hangi belgeler isteniyor' sorusunun cevabı, modelsiz: tablo zaten ekranda; burada sadece sayısı, iş deneyimi
     kararı ve diğer deneyim şartı yazılır. Küçük model bu soruda listeyi tekrar edip alakasız bilgi eklediği için."""
     istenen = belge["istenen"]
-    madde = istenen["etiket"].split(",")[0]
+    madde = re.sub(r", Sayfa \d+$", "", istenen["etiket"])          # sadece sayfa eki atılır (önekte virgül olabilir)
     durum, bentler = is_deneyim_durumu(istenen)
     satirlar = [f"İhaleye katılım için istenen belgeler ve yeterlik kriterleri aşağıdaki tabloda ({madde})."]
     if durum == "isteniyor":

@@ -8,6 +8,8 @@ import io                                                            # bellek i�
 import posixpath                                                     # zip içi yol: klasör / ad ayırma
 import re                                                            # desenler
 import zipfile                                                       # zip okuma (bellekte)
+import lzma                                                          # bozuk LZMA hatası
+import zlib                                                          # bozuk deflate hatası
 from html.parser import HTMLParser                                   # HTML -> metin (standart kütüphane)
 
 MAKS_GIRDI = 300                                                     # pakette en çok dosya (iç zip'ler dahil)
@@ -64,7 +66,8 @@ def _imza(bayt):
         if "[Content_Types].xml" in adlar:                           # xlsx / pptx gibi Office dosyası: arşiv değil
             return "office"
         return "zip"
-    if b"%PDF" in bas:                                               # PDF başında birkaç bayt çöp olabilir
+    html_mi = re.match(rb"(\xef\xbb\xbf)?\s*<", bas) is not None     # HTML başlığında "%PDF" yazısı PDF yapmaz
+    if b"%PDF" in bas and not html_mi:                              # PDF başında birkaç bayt çöp olabilir
         return "pdf"
     if bas.startswith(b"\xd0\xcf\x11\xe0"):                          # eski Office (OLE) biçimi
         return "ole"
@@ -87,7 +90,9 @@ class _Okuyucu(HTMLParser):
         self.parca, self.atla = [], 0                                # toplanan metin, atlanan etiket derinliği
 
     def handle_starttag(self, etiket, nitelik):
-        if etiket in ("style", "script", "head"):
+        if etiket == "body":
+            self.atla = 0                                            # </head> kapanmamış olsa bile gövde okunur
+        elif etiket in ("style", "script", "head"):
             self.atla += 1                                           # bunların içi metne girmez
         elif etiket in self.BLOK:
             self.parca.append("\n")
@@ -238,8 +243,13 @@ def _gez(zbayt, derinlik, d):
             if i.flag_bits & 0x1:
                 d.okunmayan.append((ad, "şifreli"))
                 continue
-            with z.open(i) as f:
-                veri = f.read(MAKS_TEK + 1)                          # başlık yalan söylese de en çok bu kadar
+            try:
+                with z.open(i) as f:
+                    veri = f.read(MAKS_TEK + 1)                      # başlık yalan söylese de en çok bu kadar
+            except (zipfile.BadZipFile, NotImplementedError, zlib.error, lzma.LZMAError, EOFError, RuntimeError):
+                if derinlik == 0:                                    # bozuk / desteklenmeyen sıkıştırma
+                    raise PaketHatasi("Zip dosyası okunamadı; dosya bozuk olabilir.")
+                raise ValueError("bozuk")                            # iç zip: çağıran okunmayana yazar
             d.acik += len(veri)
             if len(veri) > MAKS_TEK or d.acik > MAKS_ACIK:
                 raise PaketHatasi("Paket açıldığında çok büyük (güvenlik sınırı). Belgeleri ayrı ayrı yükleyin.")
@@ -317,9 +327,13 @@ def paket_oku(bayt, ad):
         if tur is None:
             d.okunmayan.append((dad, sonuc))
         else:
-            okunan.append((tur, klasor, dad, sonuc))
+            okunan.append((tur, klasor, dad, sonuc, dimza))
     for tur in SURUMLU:                                              # aynı belgenin birden çok sürümü: en yenisi
         ayni = [x for x in okunan if x[0] == tur]
+        if any(x[4] == "html" for x in ayni):                        # EKAP'ın kendi HTML belgesi varsa adı "idari
+            for x in [x for x in ayni if x[4] != "html"]:             # şartname" olan PDF/Word ek belgedir, onu düşürmez
+                okunan[okunan.index(x)] = (EK,) + x[1:]
+            ayni = [x for x in ayni if x[4] == "html"]
         if len(ayni) > 1:
             secilen = max(ayni, key=lambda x: _surum_puani(x[1]))
             for x in ayni:
@@ -338,7 +352,7 @@ def paket_oku(bayt, ad):
         liste = ", ".join(f"{a} ({n})" for a, n in d.okunmayan[:8])
         raise PaketHatasi("Pakette okunabilir şartname bulunamadı." + (f" Okunmayan dosyalar: {liste}." if liste else ""))
     belgeler, adlar = [], {}
-    for tur, _, dad, sayfalar in okunan:
+    for tur, _, dad, sayfalar, _ in okunan:
         adlar[dad] = adlar.get(dad, 0) + 1                           # aynı ad: "ad (2)" ile ayrışır
         belgeler.append({"tur": tur, "ad": dad if adlar[dad] == 1 else f"{dad} ({adlar[dad]})", "sayfalar": sayfalar})
     return {"belgeler": belgeler, "okunmayanlar": [{"ad": a, "neden": n} for a, n in d.okunmayan]}

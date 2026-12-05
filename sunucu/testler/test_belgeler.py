@@ -334,3 +334,16 @@ def test_eski_kayit_okunmayanlar_bos(client, a, sahteler, bellek_kuyruk, django_
     ic.save()
     d = client.get(f"/api/v1/belgeler/{r.json()['id']}", HTTP_X_SESSION_TOKEN=a).json()
     assert d["okunmayanlar"] == [] and d["belgeler"] == []
+
+
+def test_iscide_paket_hatasi_mesaji(client, a, sahteler, bellek_kuyruk, monkeypatch, django_capture_on_commit_callbacks):
+    # on_kontrol'ü geçip işçide reddedilen paket (ör. 151 sayfalık PDF): "tekrar yükleyin" değil asıl neden yazılır
+    import paket
+    def patla(*a, **k):
+        raise paket.PaketHatasi("Belge 151 sayfa; en fazla 150 sayfa okunur.")
+    monkeypatch.setattr(rag, "belge_hazirla", patla)
+    with django_capture_on_commit_callbacks(execute=True):
+        r = _yukle(client, a, _zip({"a_idari_sartname.doc": IDARI}), "p.zip")
+    _isle_hepsi(bellek_kuyruk)
+    d = client.get(f"/api/v1/belgeler/{r.json()['id']}", HTTP_X_SESSION_TOKEN=a).json()
+    assert d["durum"] == "hata" and "151 sayfa" in d["hata_mesaji"]
