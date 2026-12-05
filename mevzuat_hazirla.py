@@ -11,6 +11,10 @@ import rag                                                          # madde bulu
 METIN = Path("belgeler/mevzuat/metin")
 KAYNAK = "https://www.kik.gov.tr/DokumanDownload.aspx?DokumanID="
 EN_UZUN = 2500                                                      # bir parçanın en uzun gövdesi (karakter)
+MADDE_BASLIK = re.compile(r"^[ \t]*(?:(Ek|Geçici)[ \t]+)?Madde[ \t]*(\d+)(?:[ \t]*/[ \t]*[A-ZÇĞİÖŞÜ](?![\wçğıöşü]))?"
+                          r"[ \t]*[-–—.):](?!\d)[ \t]*([^\n]*)", re.IGNORECASE | re.MULTILINE)   # rag.BASLIK ile aynı gruplar
+MADDE_HARF = re.compile(r"^[ \t]*(?:(?:Ek|Geçici)[ \t]+)?Madde[ \t]*\d+[ \t]*/[ \t]*([A-ZÇĞİÖŞÜ])(?![\wçğıöşü])",
+                        re.IGNORECASE)                              # numaranın HEMEN arkasındaki "/A" ("30453/m" değil)
 EN_UZUN_BASLIK = 130                                                # madde başlığı en çok (Doğrudan Temin Tebliği m.14: 108 karakter)
 EN_KISA_DOSYA = 1000                                                # bundan kısa metin: boş form şablonu, atlanır
 
@@ -458,11 +462,11 @@ def _maddeler(metin):
     her madde bir sonrakinin başına kadar sürer; ilk maddeden önceki metin 'Giriş'; içi boş madde (içindekiler satırı)
     atılmaz, önceki parçaya katılır; numara başa dönünce (ekler) bölüm adı verilir.
     Döner: [{"no", "tur", "baslik", "bolum", "govde"}] (no=None: giriş / madde dışı metin)."""
-    es = list(rag.BASLIK.finditer(metin))
+    es = list(MADDE_BASLIK.finditer(metin))                         # rag.BASLIK + harfli ek madde ("MADDE 58/A –")
     if len(es) < 3:
         return []
     ust = [rag._ust_satir_basligi(metin, e, en_uzun=EN_UZUN_BASLIK) for e in es]   # başlık üst satırda mı (kanun düzeni) aynı satırda mı
-    ust = [("", None) if b and rag.BASLIK.match(b) else (b, k) for b, k in ust]   # üstteki madde satırı ("GEÇİCİ MADDE 17- (Mülga…") başlık değil
+    ust = [("", None) if b and MADDE_BASLIK.match(b) else (b, k) for b, k in ust]   # üstteki madde satırı ("GEÇİCİ MADDE 17- (Mülga…") başlık değil
     ayni = [rag._ayni_satir_basligi(e) for e in es]
     kanun_tipi = sum(1 for b, _ in ust if b) > sum(1 for b in ayni if b)
     baslar, basliklar = [], []
@@ -488,7 +492,8 @@ def _maddeler(metin):
             onceki = no
         bolum = (rag._bolum_adi(metin, baslar[i]) or f"Bölüm {dizi + 1}") if dizi else ""
         ek = EK_BASLIGI.search(govde, e.end() - baslar[i])          # maddeden sonra gelen "EK" bölümü maddeye ait değil
-        sonuc.append({"no": no, "tur": tur_, "baslik": (basliklar[i] or "").strip(), "bolum": bolum,
+        harf = MADDE_HARF.match(e.group(0))                         # "58/A": ek madde kendi etiketini alır
+        sonuc.append({"no": no, "harf": harf.group(1).upper() if harf else "", "tur": tur_, "baslik": (basliklar[i] or "").strip(), "bolum": bolum,
                       "govde": govde[:ek.start()] if ek else govde})
         if ek:                                                      # "EK" / "EK-1" / "EKLER" tek başına satır: ayrı, maddesiz parça
             sonuc.append({"no": None, "tur": "", "baslik": "Ek", "bolum": "", "govde": govde[ek.start():]})
@@ -525,7 +530,7 @@ def parcala(metin, dok):
             if len(m["govde"].strip()) > 80:
                 ekle("", "", m["baslik"], m["govde"])
             continue
-        no = f"{m['tur']} {m['no']}".strip()                        # "Geçici 5", "Ek 1", "38"
+        no = f"{m['tur']} {m['no']}".strip() + (f"/{m['harf']}" if m.get("harf") else "")   # "Geçici 5", "Ek 1", "38", "58/A"
         baslik = " - ".join(x for x in (m["bolum"], m["baslik"]) if x)   # ekteki madde: "EK-1 ... - Amaç"
         govde = m["govde"]
         alt = []                                                    # alt maddeler; başka numaralı satır ATILMAZ, öncekine katılır

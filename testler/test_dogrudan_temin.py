@@ -150,3 +150,33 @@ def test_teblig_madde_numarasiyla_ve_kisa_yazimla():
         assert not mevzuat.dt_sorusu_mu("madde 22 de ne yazıyor") and not mevzuat.dt_sorusu_mu("doğrudan teminat")
     finally:
         mevzuat._vektor = eski
+
+
+def test_harfli_ek_madde_kendi_etiketiyle():
+    metin = ("Giriş\nBirinci\nMADDE 58 – (1) Elli sekizinci maddenin gövdesi yeterince uzun bir metindir ve okunur.\n"
+             "İkinci başlık\nMADDE 58/A – (1) Harfli ek maddenin gövdesi de yeterince uzun bir metindir ve okunur.\n"
+             "MADDE 58/B – (1) İkinci harfli ek maddenin gövdesi de yeterince uzun bir metindir ve okunur.\n"
+             "Son\nMADDE 59 – (1) Elli dokuzuncu maddenin gövdesi yeterince uzun bir metindir ve okunur.\n")
+    d = {"id": "x", "ad": "Deneme Yönetmeliği", "metin_adi": "Deneme Yönetmeliği", "tur": "yonetmelik"}
+    parcalar = {p["madde"]: p for p in mh.parcala(metin, d)}
+    assert set(parcalar) == {"58", "58/A", "58/B", "59"}
+    assert "Harfli ek" in parcalar["58/A"]["metin"] and "Harfli ek" not in parcalar["58"]["metin"]
+    assert parcalar["58/A"]["bolum"] == "İkinci başlık"
+    assert "Madde 58/A" in parcalar["58/A"]["metin"].split("\n")[0]
+
+
+def test_yuklu_yonetmelikte_harfli_maddeler():
+    import json
+    katalog = json.load(open("belgeler/mevzuat/katalog.json", encoding="utf-8"))
+    mal = next(b for b in mh.guncel_belgeler(katalog) if b["baslik"].strip() == "Mal Alımı İhaleleri Uygulama Yönetmeliği")
+    d = next(x for x in mh.dokumanlar(mal) if not x["ek"])
+    maddeler = {p["madde"] for p in mh.parcala(d["metin"], d)}
+    assert {"48/A", "58/A", "58/B"} <= maddeler and "57/A" not in maddeler   # 57/A mülga: öncekine katılır
+
+
+def test_satirdaki_rg_sayisi_harf_sanilmaz():
+    metin = ("Giriş\nMadde 10- Birinci madde yeterince uzun bir gövde metnine sahiptir ve okunur bunu.\n"
+             "Madde 11- Teklif hazırlama giderleri (Ek ibare: 19.06.2018-30453/m RG/ 20. md.) yeterince uzun gövde.\n"
+             "GEÇİCİ MADDE 2 – (Ek madde: 19.06.2018-30453/m RG/ 4. Md.) (1) Bu maddeyi yürürlüğe koyan metin uzun.\n"
+             "Madde 12- Üçüncü madde de yeterince uzun bir gövde metnine sahiptir ve okunur bunu.\n")
+    assert [x.get("harf") for x in mh._maddeler(metin) if x["no"]] == ["", "", "", ""]

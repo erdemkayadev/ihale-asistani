@@ -268,7 +268,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   - Testler: testler/test_dogrudan_temin.py (9). Alt ajanlar: zorlayıcı 101 kontrol (1 kritik + 2 önemli: DT'de teminat/
     süre hesaplanıyordu, bölme sorusu limit tablosuyla yutuluyordu) + inceleme (tebliğ başlıkları ihale sorularına
     karışıyordu) -> düzeltildi.
-  - Ertelenen: mücavir alan kuralı (tebliğ 14/5) kodda yok (iki limit de gösterilir, yanlış rakam yok); "MADDE 58/A"
+  - Ertelenen: mücavir alan kuralı (tebliğ 14/5) kodda yok (iki limit de gösterilir, yanlış rakam yok);
     gibi eklenmiş maddeler önceki maddenin etiketiyle saklanıyor (Mal 58/A-B, Hizmet 59/A, Başvurular 20/A-C; ESKİ hata,
     alıntı etiketi yanlış madde gösterir — düzeltilmeli); 60+ karakterlik başlıklar başlık eşleşmesine girmiyor;
     vMerge hücredeki iç tablo tekrar yazılabilir (bugün yüklü belgede yok); DT takip mesajı ("peki bölebilir miyiz")
