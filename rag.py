@@ -58,12 +58,13 @@ def _ust_alt_bilgiyi_sil(sayfalar):
 
 # ---------- 2) Madde başlıklarını bul ----------
 
-def _ust_satir_basligi(metin, e):
-    """Kanun tipi: başlık madde satırının ÜSTÜNDE ("Doğrudan temin" / "Madde 22- ..."). Döner: (başlık, konum)."""
+def _ust_satir_basligi(metin, e, en_uzun=100):
+    """Kanun tipi: başlık madde satırının ÜSTÜNDE ("Doğrudan temin" / "Madde 22- ..."). Döner: (başlık, konum).
+    en_uzun: başlığın en çok uzunluğu (şartnamede 100; mevzuat daha uzun başlık kullanabiliyor)."""
     onceki = metin[:e.start()].rstrip()
     satir_basi = onceki.rfind("\n") + 1                              # üstteki dolu satırın başladığı yer
     satir = re.sub(r"\s*\d+\s*$", "", onceki[satir_basi:].strip())   # sondaki sayfa/dipnot numarasını sil
-    kisa = satir and len(satir) <= 100 and not satir.endswith((".", ":", ";", ","))
+    kisa = satir and len(satir) <= en_uzun and not satir.endswith((".", ":", ";", ","))
     bolum_basligi = satir.upper() == satir or re.match(r"^[IVX]+\s*[-.]|^\d|^[a-zçğıöşü]{1,2}\)", satir)   # "II-", "3.1", "g)" başlık değildir
     return (satir, satir_basi) if kisa and not bolum_basligi else ("", None)
 

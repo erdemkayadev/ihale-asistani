@@ -11,6 +11,7 @@ import rag                                                          # madde bulu
 METIN = Path("belgeler/mevzuat/metin")
 KAYNAK = "https://www.kik.gov.tr/DokumanDownload.aspx?DokumanID="
 EN_UZUN = 2500                                                      # bir parçanın en uzun gövdesi (karakter)
+EN_UZUN_BASLIK = 130                                                # madde başlığı en çok (Doğrudan Temin Tebliği m.14: 108 karakter)
 EN_KISA_DOSYA = 1000                                                # bundan kısa metin: boş form şablonu, atlanır
 
 # Tek bir belgenin sürümleri olan başlıklar: her birinden bugün yürürlükteki EN SON tam metin alınır.
@@ -460,7 +461,8 @@ def _maddeler(metin):
     es = list(rag.BASLIK.finditer(metin))
     if len(es) < 3:
         return []
-    ust = [rag._ust_satir_basligi(metin, e) for e in es]            # başlık üst satırda mı (kanun düzeni) aynı satırda mı
+    ust = [rag._ust_satir_basligi(metin, e, en_uzun=EN_UZUN_BASLIK) for e in es]   # başlık üst satırda mı (kanun düzeni) aynı satırda mı
+    ust = [("", None) if b and rag.BASLIK.match(b) else (b, k) for b, k in ust]   # üstteki madde satırı ("GEÇİCİ MADDE 17- (Mülga…") başlık değil
     ayni = [rag._ayni_satir_basligi(e) for e in es]
     kanun_tipi = sum(1 for b, _ in ust if b) > sum(1 for b in ayni if b)
     baslar, basliklar = [], []

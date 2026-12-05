@@ -114,6 +114,19 @@ def _kok(kelime):
     return kelime[:5]
 
 
+DT_SORUSU = re.compile(r"\bdogrudan[\s-]*temin(?!at)")           # sade metinde ("doğrudan teminat" değil; "doğrudan-temin")
+DT_KISA = re.compile(r"\bdt\b|\b22\s*[/.-]?\s*d\b")                 # "DT", "22/d" yazımı (sade metinde)
+DT_ESIK_DISI = re.compile(r"\bbol|parca|kisim|\basil|\basar|\basma|ihale mi|ihale gerek|ne olur")   # bölme/aşma sorusu:
+#                                                                     limit tablosu değil tebliğ (14/3, 14/4) cevaplar
+
+
+def dt_sorusu_mu(metin):
+    """Mesaj doğrudan temin sorusu mu ("doğrudan temin", "DT", "22/d")? Kanun 22: ilan ve teminat yok, ihale değil."""
+    s = kurallar.sade(rag._kucuk(metin or ""))
+    return bool(DT_SORUSU.search(s) or DT_KISA.search(s))
+
+
+DT_TEBLIG = "Doğrudan Temin Yöntemiyle Yapılacak Alımlara İlişkin Tebliğ"   # mevzuat_belge.baslik (sürüm zinciri)
 LISTE_SORUSU = re.compile(r"\byerli\b.{0,60}?avantaj|fiyat avantaj|yuksek teknoloji|teknolojili sanayi|"
                           r"teknoloji listesi|\bcpv\b")             # sade metinde: teknoloji listesi sorusu
 CPV_NOKTALI = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\b")   # "48.82.00.00" yazımı
@@ -182,14 +195,16 @@ def _liste_eslesen(db, soru, param, en_cok=2):
 def _baslik_eslesen(db, soru, param, en_cok=2):
     """Soru, en az iki kelimelik bir MADDE BAŞLIĞINI tamamen kapsıyorsa o maddenin ilk parçası (ekler hariç; önce kanun,
     sonra yönetmelik, tebliğ). Mevzuatta başlık en güçlü işarettir; kelime/anlam aramasında asıl kural boğulmasın."""
-    sorudaki = {_kok(k) for k in KELIME.findall(rag._kucuk(soru))}
-    adaylar = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.tur <> 'ek' AND p.bolum <> '' AND length(p.bolum) <= 60
-                                ORDER BY p.sira""", param)
+    sorudaki = {_kok(kurallar.sade(k)) for k in KELIME.findall(rag._kucuk(soru))}   # Türkçe harfsiz: "dogrudan" ~ "doğrudan"
+    dt = "" if dt_sorusu_mu(soru) else " AND b.baslik <> %(dt)s"   # tebliğin genel
+    # başlıkları ("Tekliflerin istenmesi", "Diğer hususlar") sadece doğrudan temin sorusunda: ihale sorusuna karışmasın
+    adaylar = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.tur <> 'ek' AND p.bolum <> '' AND length(p.bolum) <= 60{dt}
+                                ORDER BY p.sira""", {**param, "dt": DT_TEBLIG})
     uyan, gorulen = [], set()
     for s in adaylar:
         kelimeler = [k for k in KELIME.findall(rag._kucuk(s["bolum"])) if k not in BASLIK_DOLGU]   # anlam taşıyan kelimeler
         anahtar = (s["belge_id"], s["madde"])
-        if len(kelimeler) >= 2 and anahtar not in gorulen and all(_kok(k) in sorudaki for k in kelimeler):
+        if len(kelimeler) >= 2 and anahtar not in gorulen and all(_kok(kurallar.sade(k)) in sorudaki for k in kelimeler):
             gorulen.add(anahtar)
             uyan.append(s)                                          # SIRA'ya göre geldiği için maddenin ilk parçası
     uyan.sort(key=lambda s: (BASLIK_SIRASI.get(s["tur"], 9), s["is_turu"] == "ortak"))
@@ -225,16 +240,24 @@ def ara(soru, is_turu=None, tarih=None, k=EN_COK, db=None):
         no = m.group(1) or m.group(2)
         kanun = KANUN_NO.search(soru)
         ek = " AND b.id = %(kanun)s" if kanun else ""
+        if not kanun and dt_sorusu_mu(soru) and "tebli" in kurallar.sade(rag._kucuk(soru)):   # "doğrudan temin tebliği madde 14"
+            ek = " AND b.baslik = %(dt)s"
         dogrudan += _satirlar(db, f"{SECIM} WHERE {SUZGEC} AND p.madde = %(no)s{ek} ORDER BY b.tur = 'ek', p.sira LIMIT 2",
-                              {**param, "no": no, "kanun": f"kanun_{kanun.group(1)}__0" if kanun else None})
+                              {**param, "no": no, "kanun": f"kanun_{kanun.group(1)}__0" if kanun else None, "dt": DT_TEBLIG})
     dogrudan += _baslik_eslesen(db, soru, param)                    # "kesin teminat oranı" -> "Madde 43 - Kesin teminat"
     kodlu, urun = _liste_eslesen(db, soru, param)                   # teknoloji listesi: sorulan CPV en başa,
     dogrudan = kodlu + dogrudan + urun                              # ürün adı eşleşmesi asıl maddelerden sonra
     if PARASAL.search(rag._kucuk(soru)):                            # tutar sorusu: güncel Eşik Değerler Tebliği'nin
         dogrudan += _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.ad LIKE %(esik)s AND p.madde = '3'
                                      ORDER BY p.sira""", {**param, "esik": ESIK_BASLIGI + "%"})   # tutar maddesi her zaman
+    v = _vektor(soru)                                               # soru vektörü bir kez (aşağıda iki aramada)
+    if dt_sorusu_mu(soru):                                          # doğrudan temin sorusu: kendi tebliğinin en yakın
+        dogrudan += _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND b.baslik = %(dt)s
+                                     AND p.bolum NOT IN ('Giriş', 'Yürürlük', 'Yürütme', 'Amaç ve kapsam', 'Dayanak')
+                                     ORDER BY p.embedding <=> %(v)s::vector LIMIT 2""", {**param, "dt": DT_TEBLIG, "v": v})
+        # 2 parçası (ihale yönetmelikleri araya girip ihale kuralı doğrudan temine uygulanıyor sanılmasın)
     vektor = _satirlar(db, f"{SECIM} WHERE {SUZGEC} ORDER BY p.embedding <=> %(v)s::vector LIMIT {ADAY}",
-                       {**param, "v": _vektor(soru)})
+                       {**param, "v": v})
     kelimeler = sorted(set(KELIME.findall(rag._kucuk(soru))))
     kelime = _satirlar(db, f"""{SECIM} WHERE {SUZGEC} AND p.arama @@ to_tsquery('turkish', %(q)s)
                               ORDER BY ts_rank_cd(p.arama, to_tsquery('turkish', %(q)s)) DESC LIMIT {ADAY}""",
@@ -464,18 +487,23 @@ def mevzuat_cevapla(soru, is_turu=None, tarih=None, bugun=None, db=None, kullani
         is_turu = "danismanlik"                                     # "yapımla ilgili danışmanlık" tek tür
     if is_turu is None and TURE_OZGU_SADE.search(kurallar.sade(tespit)) and not teminat_takip_mi(metinler) \
             and not teminat_turleri(metinler[0]) and not sure_sorusu(metinler, bugun)[0] and not esik_sorusu(metinler, bugun)[0] \
-            and not sinir_sorusu(metinler, bugun)[0]:
+            and not sinir_sorusu(metinler, bugun)[0] and not dt_sorusu_mu(metinler[0]):   # tebliğ türden bağımsız
         # kural türe göre değişiyor: model çağrılmadan sor (teminat/süre/eşik/sınır değer soruları iş türünü kendi sorar)
         return {**bos, "cevap": TUR_SORUSU, "soru_sor": TUR_SORUSU}
     db = db or mevzuat_db.baglan()
-    kural = kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir, model çağrılmaz
+    dt = dt_sorusu_mu(metinler[0])                                  # doğrudan temin: ihale kuralları (teminat, şikayet ve
+    # davet süresi, iş deneyimi, sınır değer) HESAPLANMAZ; sadece 22/d tutar sınırı kuralda, gerisi tebliğden model yolu
+    kural = None if dt else kural_cevabi(soru, is_turu, metinler, bugun, db, yapimla, tur_notu)   # kritik soru: sonucu KOD verir
     if not (kural and kural.get("cevap")):
         adaylar = []                                                # aynı mesajda birden çok konu: hepsi cevaplanır
-        if not sureler.gecmis_yil_mi(metinler[0], bugun):           # "2023'te oran neydi": eski metin yok, uyarılı model yolu
+        if not dt and not sureler.gecmis_yil_mi(metinler[0], bugun):   # "2023'te oran neydi": eski metin yok, uyarılı model yolu
             adaylar.append(teminat_cevabi(is_turu, metinler, bugun, db, tur_notu))
-        adaylar.append(sure_cevabi(metinler, bugun, db))            # süreler (geçmiş tam tarih olağan: bildirim geçen hafta)
-        adaylar.append(esik_cevabi(is_turu, metinler, bugun, db))   # eşik değerler / parasal limitler (tebliğden okunur)
-        adaylar.append(sinir_cevabi(is_turu, metinler, bugun, db))  # sınır değer (formül tebliğden, R karardan)
+        if not dt:
+            adaylar.append(sure_cevabi(metinler, bugun, db))        # süreler (geçmiş tam tarih olağan: bildirim geçen hafta)
+        if not (dt and DT_ESIK_DISI.search(kurallar.sade(rag._kucuk(metinler[0]))) and not kurallar.tutarlari_bul(metinler[0])[0]):
+            adaylar.append(esik_cevabi(is_turu, metinler, bugun, db))   # eşik değerler / parasal limitler (tebliğden okunur)
+        if not dt:
+            adaylar.append(sinir_cevabi(is_turu, metinler, bugun, db))  # sınır değer (formül tebliğden, R karardan)
         cevapli = [a for a in adaylar if a and a.get("cevap")]
         if cevapli:
             kural = _birlestir(cevapli)

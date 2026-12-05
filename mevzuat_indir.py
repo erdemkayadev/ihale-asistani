@@ -288,19 +288,30 @@ def _metin(veri, uzanti, formul=False):
         belge = Document(io.BytesIO(veri))
         parca = belge.part                                          # resim ilişkileri buradan
         p_metni = (lambda p: _paragraf_metni(p, parca)) if formul else (lambda p: Paragraph(p, belge).text)   # paragraf okuyucu
-        parcalar = []
-        for oge in belge.element.body.iterchildren():               # BELGEDEKİ SIRAYLA: tablo ait olduğu maddenin içinde kalır
-            if oge.tag.endswith("}p"):                              # paragraf
-                parcalar.append(p_metni(oge))
-            elif oge.tag.endswith("}tbl"):                          # tablo: satır satır, hücreler " | " ile
-                for satir in Table(oge, belge).rows:
-                    hucreler = []
-                    for h in satir.cells:
+        def tablo(oge):                                             # tablo: satır satır, hücreler " | " ile
+            satirlar = []
+            for satir in Table(oge, belge).rows:
+                hucreler = []
+                for h in satir.cells:
+                    if any(c.tag.endswith("}tbl") for c in h._tc.iterchildren()):   # hücre içinde tablo (bütün metni
+                        metin = govde(h._tc).strip()                # tablo hücresine koyan belgeler: Doğrudan Temin Tebliği)
+                    else:
                         metin = "\n".join(p_metni(p._p) for p in h.paragraphs).strip()   # hücre metni (_Cell.text ile aynı birleştirme)
-                        if not hucreler or metin != hucreler[-1]:   # birleştirilmiş hücre tekrar yazılmasın
-                            hucreler.append(metin)
-                    parcalar.append(" | ".join(hucreler))
-        return "\n".join(parcalar)
+                    if not hucreler or metin != hucreler[-1]:       # birleştirilmiş hücre tekrar yazılmasın
+                        hucreler.append(metin)
+                satirlar.append(" | ".join(hucreler))
+            return satirlar
+
+        def govde(kap):                                             # BELGEDEKİ SIRAYLA: tablo ait olduğu maddenin içinde kalır
+            parcalar = []
+            for oge in kap.iterchildren():
+                if oge.tag.endswith("}p"):                          # paragraf
+                    parcalar.append(p_metni(oge))
+                elif oge.tag.endswith("}tbl"):                      # tablo (iç içe tablolar da)
+                    parcalar += tablo(oge)
+            return "\n".join(parcalar)
+
+        return govde(belge.element.body)
     if uzanti == ".pdf":
         return "\n".join(s.extract_text() or "" for s in PdfReader(io.BytesIO(veri)).pages)
     return None

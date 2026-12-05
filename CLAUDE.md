@@ -252,7 +252,27 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
   yoksa atlanır). Alt ajanlar: zorlayıcı (61 soru, sahte vektörle 27 -> 46; kalan N grubu sahte vektörden, gerçek
   vektörle notlar bulunuyor; K grubunda harness modeli çağırınca "model" yazıyor, cevap kuralda) + inceleme (K1 yönlendirme,
   K2 eski oran, liste tetiği, kayıp gerekçeler, docx tarihleri) -> düzeltildi.
-- Eksik: Doğrudan Temin Tebliği (2026) mevzuat DB'de YOK.
+- DOĞRUDAN TEMİN TEBLİĞİ YÜKLENDİ (2026-12-05; KİK 1454, değişiklikler işlenmiş, RG 23.08.2024; 23 madde). Önceden
+  yüklenmemişti çünkü Word dosyası bütün gövdeyi tablo hücresindeki İÇ TABLODA tutuyor: `mevzuat_indir._metin` artık
+  hücre içindeki tabloları da sırayla okur (iç tablosuz hücrede çıktı aynı). Diskteki 317 metin dosyası değişti
+  (yalnız ekleme; kapsamdaki tek değişen bu tebliğ, kalanı eski sürümler -> B aşamasında daha dolu metin).
+  - Parçalayıcı: madde başlığı mevzuatta 130 karaktere kadar (`EN_UZUN_BASLIK`; rag şartname yolu 100, değişmedi),
+    üstteki madde satırı ("GEÇİCİ MADDE 17- (Mülga…") başlık sayılmaz -> 8 belgede başlıklar düzeldi.
+  - Arama: `mevzuat.dt_sorusu_mu` ("doğrudan temin", "doğrudan-temin", "DT", "22/d"; "doğrudan teminat" DEĞİL) ->
+    tebliğin en yakın 2 parçası eklenir; tebliğin genel başlıkları ("Tekliflerin istenmesi") SADECE DT sorusunda
+    başlık eşleşmesine girer; "doğrudan temin tebliği madde 14" tebliğin maddesini getirir. Başlık eşleşmesi Türkçe
+    harfsiz ("dogrudan temin" -> 4734/22).
+  - YÖNLENDİRME (bozma): DT sorusunda ihale kuralları HESAPLANMAZ (Kanun 22: ilan ve teminat yok): teminat, şikayet/davet
+    süresi, iş deneyimi, sınır değer kural yolları atlanır, iş türü sorulmaz; sadece 22/d tutar sınırı kuralda kalır
+    (bölme/aşma sorusu tutarsızsa o da model yoluna: tebliğ 14/3-14/4).
+  - Testler: testler/test_dogrudan_temin.py (9). Alt ajanlar: zorlayıcı 101 kontrol (1 kritik + 2 önemli: DT'de teminat/
+    süre hesaplanıyordu, bölme sorusu limit tablosuyla yutuluyordu) + inceleme (tebliğ başlıkları ihale sorularına
+    karışıyordu) -> düzeltildi.
+  - Ertelenen: mücavir alan kuralı (tebliğ 14/5) kodda yok (iki limit de gösterilir, yanlış rakam yok); "MADDE 58/A"
+    gibi eklenmiş maddeler önceki maddenin etiketiyle saklanıyor (Mal 58/A-B, Hizmet 59/A, Başvurular 20/A-C; ESKİ hata,
+    alıntı etiketi yanlış madde gösterir — düzeltilmeli); 60+ karakterlik başlıklar başlık eşleşmesine girmiyor;
+    vMerge hücredeki iç tablo tekrar yazılabilir (bugün yüklü belgede yok); DT takip mesajı ("peki bölebilir miyiz")
+    tebliği getirmez; Word'de bul geçen tarih geçmiş tarih uyarısı ("01.12.2026 bildirildi") model yolunda gereksiz.
 
 ## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
 - BÜLTEN OKUYUCU DÜZELTMESİ YAPILDI (2026-12-04; spec specs/2026-12-04-bulten-bolum-duzeltme-design.md):
