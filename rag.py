@@ -20,6 +20,7 @@ client = OpenAI()
 BASLIK = re.compile(r"^[ \t]*(?:(Ek|Geçici)[ \t]+)?Madde[ \t]*(\d+)[ \t]*[-–—.):](?!\d)[ \t]*([^\n]*)", re.IGNORECASE | re.MULTILINE)
 TAM_SINIR = 250_000            # belge metni bundan kısaysa her soruda belgenin TAMAMI modele gider (kaçırma riski yok)
 SECILEN_BOLUM = 12             # büyük belgede soruya en ilgili kaç madde gönderilir
+PARCA_BOY = 6000               # maddesiz Word/HTML belge bu boyda "Bölüm N" parçalarına bölünür (vektör de 6000 kapsar)
 EN_KISA_ALINTI = 15            # alıntının (ve '...' ile bölünmüş her parçasının) en az uzunluğu
 GECIS_SAYISI = 8               # sorudaki nadir kelimelerin belgede geçtiği yerlerden en fazla kaçı modele ayrıca gösterilir
 SARTNAME_MODEL = os.getenv("SARTNAME_MODEL") or os.getenv("MODEL")   # şartname okuma için daha güçlü model (yoksa MODEL)
@@ -155,6 +156,28 @@ def _metin_ve_bolumler(yol):
     return metin, bolumler
 
 
+def _parcala(metin, boy=None):
+    """Metni satır sınırlarından en çok `boy` karakterlik parçalara böler (çok uzun satır kesilir). Kayıpsız:
+    parçalar satır sonlarıyla birleşince metin geri gelir."""
+    boy = boy or PARCA_BOY
+    parcalar, simdiki = [], ""
+    for satir in metin.strip().split("\n"):
+        while len(satir) > boy:                                     # tek satır sınırdan uzunsa kes
+            if simdiki:
+                parcalar.append(simdiki)
+                simdiki = ""
+            parcalar.append(satir[:boy])
+            satir = satir[boy:]
+        if simdiki and len(simdiki) + 1 + len(satir) > boy:         # sığmıyorsa yeni parçaya geç
+            parcalar.append(simdiki)
+            simdiki = satir
+        else:
+            simdiki = f"{simdiki}\n{satir}" if simdiki else satir
+    if simdiki.strip():
+        parcalar.append(simdiki)
+    return [p.strip() for p in parcalar if p.strip()]
+
+
 def _tek_belge(sayfalar):
     """Tek bir belgenin sayfa metinlerinden (tam metin, bölümler)."""
     sayfalar = _ust_alt_bilgiyi_sil(sayfalar)
@@ -168,6 +191,9 @@ def _tek_belge(sayfalar):
     sayfali = len(sayfalar) > 1                                     # Word'de sayfa numarası yok
 
     maddeler = maddeleri_bul(tam_metin)
+    if len(maddeler) < 3 and not sayfali and len(sayfalar[0]) > PARCA_BOY:   # maddesiz uzun Word: parça parça
+        return tam_metin, [{"etiket": f"Bölüm {no}", "metin": p, "sayfa": 0}
+                           for no, p in enumerate(_parcala(sayfalar[0]), start=1)]
     if len(maddeler) < 3:                                           # madde yapısı yok: sayfa sayfa
         return tam_metin, [{"etiket": f"Sayfa {no}" if sayfali else "Belge", "metin": s.strip(), "sayfa": no if sayfali else 0}
                            for no, s in enumerate(sayfalar, start=1) if s.strip()]
@@ -511,15 +537,57 @@ def _anahtar_kelimeyle_bul(belge, soru, k):
     return [i for p, i in sorted(puanlar, reverse=True)[:k] if p > 0]
 
 
+KARMA_NOT_ETIKET = 6           # karma notta en çok kaç teknik bölüm adı yazılır (fazlası "ve N bölüm daha")
+
+
+def karma_notu_yaz(etiketler):
+    """Büyük pakette teknik şartnamenin yalnız seçilen bölümlerine bakıldığını söyleyen not (kod yazar, model değil)."""
+    fazla = len(etiketler) - KARMA_NOT_ETIKET
+    return ("Not: Teknik şartname uzun olduğu için yalnızca ilgili bölümlerine bakıldı: "
+            + "; ".join(etiketler[:KARMA_NOT_ETIKET]) + (f" ve {fazla} bölüm daha" if fazla > 0 else ""))
+
+
+def _karma_secim(belge, soru):
+    """Büyük pakette: idari / ön yeterlik / sözleşme / zeyilname bölümleri TAM, teknik ve ek bölümlerden soruya en
+    ilgili SECILEN_BOLUM tanesi. Tam giden kısım yoksa ya da tek başına TAM_SINIR'ı aşıyorsa None (genel seçmeli yol)."""
+    bolumler = belge["bolumler"]
+    tam = [i for i, b in enumerate(bolumler) if b.get("belge") in paket.TAM_GIDEN]
+    secmeli = set(range(len(bolumler))) - set(tam)                  # teknik şartname ve ek belgeler
+    if not tam or not secmeli or sum(len(_bolum_metni(bolumler[i])) for i in tam) > TAM_SINIR:
+        return None
+    adaylar = [i for i in _anahtar_kelimeyle_bul(belge, soru, len(bolumler)) if i in secmeli][:SECILEN_BOLUM // 2]
+    for d in belge["db"].similarity_search(soru, k=SECILEN_BOLUM * 3):   # vektör tüm bölümleri döner: teknik/ek'e süz
+        i = d.metadata["sira"]
+        if len(adaylar) >= SECILEN_BOLUM:
+            break
+        if i in secmeli and i not in adaylar:
+            adaylar.append(i)
+    for i in _anahtar_kelimeyle_bul(belge, soru, len(bolumler)):     # vektör az döndüyse anahtar kelimeyle tamamla
+        if len(adaylar) >= SECILEN_BOLUM:
+            break
+        if i in secmeli and i not in adaylar:
+            adaylar.append(i)
+    return tam, sorted(adaylar)
+
+
 def _baglam(belge, soru):
-    """Modele verilecek metin. Küçük belgede tamamı; büyükte künye (ilk 3 bölüm) + anahtar kelime + anlam araması."""
+    """Modele verilecek metin. Küçük belgede tamamı; büyük pakette karma (idari vb. tam + teknik seçmeli); diğer büyük
+    belgede künye (ilk 3 bölüm) + anahtar kelime + anlam araması.
+    Döner: (metin, okunan, secilen_teknik) — secilen_teknik sadece karma durumda dolu (karma notu için etiketler)."""
+    bolumler = belge["bolumler"]
     if belge["tam"]:
-        return "\n\n".join(_bolum_metni(b) for b in belge["bolumler"]), "belgenin tamamı"
-    secilen = list(range(min(3, len(belge["bolumler"]))))           # künye: idare, iş, ihale bilgileri
+        return "\n\n".join(_bolum_metni(b) for b in bolumler), "belgenin tamamı", None
+    karma = _karma_secim(belge, soru)
+    if karma:
+        tam, teknik = karma
+        secilen = sorted(tam + teknik)                              # belge sırası korunur
+        return ("\n\n".join(_bolum_metni(bolumler[i]) for i in secilen), [bolumler[i]["etiket"] for i in secilen],
+                [bolumler[i]["etiket"] for i in teknik])
+    secilen = list(range(min(3, len(bolumler))))                    # künye: idare, iş, ihale bilgileri
     secilen += _anahtar_kelimeyle_bul(belge, soru, SECILEN_BOLUM // 2)
     secilen += [d.metadata["sira"] for d in belge["db"].similarity_search(soru, k=SECILEN_BOLUM // 2)]
     secilen = sorted(set(secilen))
-    return "\n\n".join(_bolum_metni(belge["bolumler"][i]) for i in secilen), [belge["bolumler"][i]["etiket"] for i in secilen]
+    return ("\n\n".join(_bolum_metni(bolumler[i]) for i in secilen), [bolumler[i]["etiket"] for i in secilen], None)
 
 
 SORU_KELIMELERI = {"kadar", "nedir", "neler", "hangi", "nasıl", "mıdır", "midir", "isten", "gerek", "olmal", "belge",
@@ -766,7 +834,7 @@ def sartname_cevapla(belge, soru, liste_sorusu=None):
     """Soruyu belgeye sorar, alıntıları doğrular. Döner: {"bulundu", "cevap", "kaynaklar", "okunan", "dogrulanamayan"}.
     liste_sorusu: "hangi belgeler" sorusu mu? Ajan bunu KULLANICININ sorusuna bakarak verir (model "detay ver"i "istenen
     belgeler neler" diye yeniden yazınca liste cevabı çıkmasın). Verilmezse bu sorunun kendisine bakılır."""
-    baglam, okunan = _baglam(belge, soru)
+    baglam, okunan, secilen_teknik = _baglam(belge, soru)
     gecisler = _gecis_yerleri(belge, soru)
     ek = ("\n\nSORUDAKİ KELİMELERİN BELGEDE GEÇTİĞİ YERLER (dikkat: bir kelimenin geçmesi, o şeyin istendiği anlamına "
           "gelmez; bağlama bak):\n" + "\n".join(f"- ...{g}..." for g in gecisler)) if gecisler else ""
@@ -810,7 +878,8 @@ def sartname_cevapla(belge, soru, liste_sorusu=None):
         sonuc["cevap"] = "Bu soruya belgeden doğrulanabilir bir alıntıyla cevap bulunamadı."
     sonuc_ = {"bulundu": sonuc["bulundu"], "cevap": sonuc["cevap"], "kaynaklar": gecerli,
               "okunan": None if sonuc["bulundu"] else okunan,        # "belgenin tamamı okundu" sadece bulunamadıysa gerekir
-              "dogrulanamayan_alinti_sayisi": len(gecersiz)}
+              "dogrulanamayan_alinti_sayisi": len(gecersiz),
+              "karma_not": karma_notu_yaz(secilen_teknik) if secilen_teknik is not None else None}   # bulunamadıda da
     if liste_sorusu is None:
         liste_sorusu = bool(LISTE_SORUSU.search(_kucuk(soru)))
     if istenen and liste_sorusu:                                    # "hangi belgeler": listeyi kod verir, ekranda tablo olur

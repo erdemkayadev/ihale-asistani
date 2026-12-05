@@ -631,6 +631,7 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     son_cagri = {}                                                  # araç adı -> (parametreler, sonuç): son çağrı
     son_silinen, donem_yok = {}, False                              # kodun cevaba ekleyeceği notlar için
     firma_cagrilari = []                                            # firma_profili çağrıları: [(parametreler, sonuç)]
+    karma_notlari = []                                              # büyük pakette şartname cevaplarının karma notları
     mevzuat_sonucu = None                                           # mevzuat_sor'un kodla yazılmış cevabı
     araclar_ = [t for t in ARAC_TANIMLARI if belge is not None or t["name"] != "sartname_sor"]   # belge yoksa şartname aracı yok
     kullanici_metni = veri.arama_metni(" ".join([soru] + [m["content"] for m in (gecmis or []) if m["role"] == "user"]))
@@ -672,6 +673,8 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 if ham.get("durum") in ("aday", "oneri"):
                     ham["model_notu"] = MODELE_ADAY_NOTU           # kullanıcı seçecek: tahminle tekrar çağırmasın
                 firma_cagrilari.append((parametreler, ham))
+            if c.name == "sartname_sor" and isinstance(ham, dict) and ham.get("karma_not"):
+                karma_notlari.append(ham.pop("karma_not"))         # not modele gitmez: cevaba kod ekler
             if c.name == "mevzuat_sor" and isinstance(ham, dict) and "cevap" in ham:
                 mevzuat_sonucu = ham                                # cevabı ve alıntıları kod yazdı
             sonuc = json.dumps(ham, ensure_ascii=False, default=str)
@@ -705,7 +708,8 @@ def _sor(soru, gecmis=None, belge=None, model=None):
                 "kaynaklar": alintilar, "dogrulanmayan": []}
     if "sartname_sor" in tablolar and belge is not None:            # "hangi belgeler" sorusu: cevabı kod yazar, tablo altında
         import rag
-        return {"cevap": rag.liste_ozeti(belge), "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar,
+        return {"cevap": karma_notu(rag.liste_ozeti(belge), karma_notlari), "araclar": kullanilan, "tablolar": tablolar,
+                "kaynaklar": alintilar,
                 "dogrulanmayan": []}
     cevap = yanit.output_text
     supheli = dogrulanmayan_sayilar(cevap, kaynaklar)
@@ -728,7 +732,17 @@ def _sor(soru, gecmis=None, belge=None, model=None):
     if belge is not None and "sartname_sor" in [ad for ad, _ in kullanilan]:
         cevap = madde_tamamla(cevap, alintilar)                     # "Madde 20" -> alıntıdaki "Madde 20.1"
         cevap = deneyim_tamamla(cevap, soru, belge)                 # oran / diğer deneyim şartı atlandıysa kod ekler
+        cevap = karma_notu(cevap, karma_notlari)                    # büyük paket: teknik şartnamenin seçilen bölümleri
     return {"cevap": cevap, "araclar": kullanilan, "tablolar": tablolar, "kaynaklar": alintilar, "dogrulanmayan": supheli}
+
+
+def karma_notu(cevap, notlar):
+    """Büyük pakette teknik şartnamenin yalnız seçilen bölümlerine bakıldığı notunu cevabın sonuna ekler.
+    Birden çok şartname çağrısında aynı not bir kez; cevapta zaten varsa eklenmez."""
+    for n in dict.fromkeys(notlar):                                 # sırayı koruyarak tekrarsız
+        if n and n not in cevap:
+            cevap = f"{cevap}\n\n{n}"
+    return cevap
 
 
 def _firma_sonucu(ham, kullanilan, tablolar):
