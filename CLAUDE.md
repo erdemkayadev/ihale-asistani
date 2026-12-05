@@ -272,7 +272,7 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
     gibi eklenmiş maddeler önceki maddenin etiketiyle saklanıyor (Mal 58/A-B, Hizmet 59/A, Başvurular 20/A-C; ESKİ hata,
     alıntı etiketi yanlış madde gösterir — düzeltilmeli); 60+ karakterlik başlıklar başlık eşleşmesine girmiyor;
     vMerge hücredeki iç tablo tekrar yazılabilir (bugün yüklü belgede yok); DT takip mesajı ("peki bölebilir miyiz")
-    tebliği getirmez; Word'de bul geçen tarih geçmiş tarih uyarısı ("01.12.2026 bildirildi") model yolunda gereksiz.
+    tebliği getirmez; soruda geçen tarih yüzünden geçmiş tarih uyarısı ("01.12.2026 bildirildi") model yolunda gereksiz.
 
 ## Durum (2026-12-04) — YENİ OTURUM BURADAN BAŞLASIN
 - BÜLTEN OKUYUCU DÜZELTMESİ YAPILDI (2026-12-04; spec specs/2026-12-04-bulten-bolum-duzeltme-design.md):
