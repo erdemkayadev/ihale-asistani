@@ -258,7 +258,10 @@ s01 7.5.1 | s02 7.3.8 (+ diğer şart 7.3.5 "aktif olarak en az 2500 personel") 
     toplu_kontrol_taban.txt), Luna ui_testi 9/10 (s04 "20.1" model alıntıyı numarasız kopyaladı -> kodla düzeltildi,
     yerel testle doğrulandı; Luna yeniden koşulmadı). Alt ajanlar: inceleme 1 kritik + 2 önemli, zorlayıcı ~320 kontrol
     3 kritik + 4 önemli -> düzeltildi. Harcama: ~$0,04.
-  - PUSH ÖNCESİ (Erdem onayıyla): Terra ui_testi (~$0,3) + gerçek EKAP paketiyle uçtan uca (kart Terra ~$0,03).
+  - Push öncesi (2026-12-06, Erdem onayıyla): Terra ui_testi 10/10; gerçek paket 2026_2371347 uçtan uca: 3 belge okundu,
+    taranmış teknik "okunmadı" listesinde, 3 maske, kart 14 alanın 14'ü doğrulandı (zeyilnameyle gelen benzer iş dahil),
+    soru (benzer iş + oran) doğru, alıntılar idari şartnameden. Ölçülen: kart 19.198 girdi/1.281 çıktı token (~$0,026),
+    ilk soru 34.510/281 (~$0,036, önbelleksiz). Oturum harcaması toplam ~$0,40.
   - Ertelenen: danışmanlıkta puanlama bentleri (8.6.x) dayanakta; idari tek başına >250 bin ise not yok; OLE .doc / rar /
     taranmış teknik okunmaz (71'de 9 eski Word, 19 rar, 31 taranmış); on_kontrol paketi web sürecinde açar.
 
